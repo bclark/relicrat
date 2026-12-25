@@ -141,7 +141,12 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const rows=()=>page.locator('.collection .copy-row').evaluateAll(nodes=>nodes.map(node=>node.id.replace('copy-row-','')));
   const onPage=number=>page.locator('.pagination span').filter({hasText:new RegExp(`^Page ${number}$`)}).waitFor();
   const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies) on this page`)}).waitFor();
-  const find=async()=>{await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await page.getByRole('button',{name:'Search',exact:true}).click();await settled(Math.min(count,20));};
+  const find=async()=>{
+   await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
+   // The unfiltered page can show the same count, so wait for the filtered read first.
+   const filtered=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/inventory')&&new URL(r.url()).searchParams.get('q')===prefix);
+   await page.getByRole('button',{name:'Search',exact:true}).click();await filtered;await settled(Math.min(count,20));
+  };
   const beginSelection=async()=>{await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
   const pick=async(chosen,destination)=>{
    for(const copy of chosen)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id}`,exact:true}).check();
