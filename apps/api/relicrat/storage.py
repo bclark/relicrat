@@ -159,8 +159,16 @@ class SelectedCopy(BaseModel):
     expected_storage_revision: int = Field(ge=0, le=2147483646, strict=True)
 
 
+class PathStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    name: str = Field(max_length=250)
+
+
 class MoveCopies(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    # The complete destination path the owner reviewed, outermost location first.
+    expected_path: list[PathStep] = Field(min_length=1, max_length=100)
     copies: list[SelectedCopy] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
@@ -173,12 +181,33 @@ class MoveCopies(BaseModel):
 @router.post("/{location_id}/move-copies")
 def move_copies(location_id: UUID, payload: MoveCopies, db: Session = Depends(get_db)):
     try:
-        return assign_locations(db, location_id, payload.copies)
+        return assign_locations(db, location_id, payload.copies, payload.expected_path)
     except AssignmentError as error:
         raise HTTPException(error.status_code, error.detail) from None
 
 
-def assign_locations(db: Session, location_id: UUID, selection: list[SelectedCopy]):
+def lock_reviewed_path(db: Session, location_id: UUID, expected_path: list[PathStep]) -> None:
+    """Hold the destination and every ancestor as reviewed until the caller commits.
+
+    Shared row locks block renames, moves and deletion of these locations but not
+    other assignments. Take copy locks first, as every other movement does.
+    """
+    current: UUID | None = location_id
+    for step in reversed(expected_path):
+        place = None if current is None else db.scalar(
+            select(StorageLocation).where(StorageLocation.id == current)
+            .with_for_update(read=True).execution_options(populate_existing=True))
+        if place is None or (place.id, place.name) != (step.id, step.name):
+            break
+        current = place.parent_id
+    else:
+        if current is None:
+            return
+    raise AssignmentError(409, "The destination changed. No copies moved. Reload and review its current path.")
+
+
+def assign_locations(db: Session, location_id: UUID, selection: list[SelectedCopy],
+                     expected_path: list[PathStep]):
     """Move the reviewed selection atomically; reuse each copy's movement history."""
     try:
         if db.get(StorageLocation, location_id) is None:
@@ -193,6 +222,7 @@ def assign_locations(db: Session, location_id: UUID, selection: list[SelectedCop
             or copy.storage_revision != revisions[copy.id] for copy in copies
         ):
             raise AssignmentError(409, "Selection changed. No copies moved. Reload the copies and review a new selection.")
+        lock_reviewed_path(db, location_id, expected_path)
         moved = 0
         for copy in copies:
             if copy.storage_location_id != location_id:

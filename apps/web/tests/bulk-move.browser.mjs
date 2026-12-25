@@ -121,3 +121,136 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   assert.equal(submissions,3);
  });
 }
+
+for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{width:320,height:840}]]){
+ async function session(t,prefix,count){
+  const context=await browser.newContext({viewport});t.after(()=>context.close());
+  const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+  const get=async path=>{const r=await context.request.get(base+'/api/v1/'+path);assert.ok(r.ok(),await r.text());return r.json();};
+  await post('auth/login',{password:'synthetic-only-owner-password'});
+  const place=(name,parent=null)=>post('storage-locations',{name:`${prefix} ${name}`,parent_id:parent?.id??null});
+  const change=(location,name,parent)=>post(`storage-locations/${location.id}`,{name,parent_id:parent,expected_name:location.name,expected_parent_id:location.parent_id});
+  const start=await place('start');
+  const copies=[];
+  for(let i=0;i<count;i++){
+   const copy=await post('inventory',{title:`${prefix} copy ${String(i).padStart(2,'0')}`,collection_type:'other'});
+   await post(`inventory/${copy.id}/location`,{storage_location_id:start.id,expected_storage_revision:0});copies.push(copy);
+  }
+  const history=async copy=>(await get(`inventory/${copy.id}/locations`)).length;
+  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
+  const rows=()=>page.locator('.collection .copy-row').evaluateAll(nodes=>nodes.map(node=>node.id.replace('copy-row-','')));
+  const onPage=number=>page.locator('.pagination span').filter({hasText:new RegExp(`^Page ${number}$`)}).waitFor();
+  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies) on this page`)}).waitFor();
+  const find=async()=>{await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await page.getByRole('button',{name:'Search',exact:true}).click();await settled(Math.min(count,20));};
+  const beginSelection=async()=>{await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
+  const pick=async(chosen,destination)=>{
+   for(const copy of chosen)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id}`,exact:true}).check();
+   await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
+   await page.getByRole('button',{name:'Review move',exact:true}).click();
+  };
+  const reviewing=path=>page.getByRole('heading',{name:`Review move to ${path}`,exact:true}).waitFor();
+  const confirm=async number=>{await page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true}).check();await page.getByRole('button',{name:`Move ${number} copies`,exact:true}).click();};
+  const capture=async state=>{
+   if(!process.env.RELICRAT_SCREENSHOTS)return;
+   await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});
+   await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/bulk-${layout}-${state}.png`});
+  };
+  return {page,get,place,change,start,copies,history,rows,onPage,settled,find,beginSelection,pick,reviewing,confirm,capture};
+ }
+
+ test(`select copies on the visible page without jumping to page one on ${layout}`,async t=>{
+  const s=await session(t,`Synthetic paged ${layout}`,45);const {page}=s;
+  const target=await s.place('target');
+  await page.goto(base);await chooseCollection(page,'other');await s.find();
+  const first=await s.rows();
+  await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(2);await s.settled(20);
+  const second=await s.rows();
+  assert.equal(second.length,20);assert.ok(second.every(id=>!first.includes(id)));
+
+  await s.beginSelection();await s.onPage(2);
+  assert.deepEqual(await s.rows(),second,'Selection opens on the copies that were visible');
+  const chosen=second.slice(0,2).map(id=>s.copies.find(copy=>copy.id===id));
+  await s.pick(chosen,target);await s.reviewing(target.name);
+  assert.equal(await page.locator('.bulk-move-review li').count(),2);
+  for(const copy of chosen)await page.locator('.bulk-move-review li').filter({hasText:copy.title}).waitFor();
+  await s.capture('page-two-review');
+  await s.confirm(2);
+  await page.getByRole('status').filter({hasText:`Moved 2 copies to ${target.name}.`}).waitFor();
+  await s.onPage(2);await s.settled(20);
+  assert.deepEqual(await s.rows(),second,'The move returns to the same page');
+  await s.capture('page-two-moved');
+  for(const copy of s.copies){
+   const moved=chosen.includes(copy);
+   assert.equal((await s.get(`inventory/${copy.id}`)).storage_location_id,moved?target.id:s.start.id);
+   assert.equal(await s.history(copy),moved?2:1);
+  }
+
+  // Changing the page still clears a selection.
+  await s.beginSelection();
+  await page.getByRole('checkbox',{name:`Select ${chosen[0].title} · Copy ${chosen[0].id}`,exact:true}).check();
+  await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Previous',exact:true}).click();await s.onPage(1);
+  await page.getByRole('heading',{name:'0 copies selected',exact:true}).waitFor();
+  assert.deepEqual(await s.rows(),first);
+
+  // Emptying the last page says so, rather than claiming the location is empty.
+  await page.goto(`${base}/?location=${s.start.id}`);await s.settled(20);
+  await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(2);await s.settled(20);
+  await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(3);await s.settled(3);
+  await s.beginSelection();
+  await s.pick((await s.rows()).map(id=>s.copies.find(copy=>copy.id===id)),target);await s.reviewing(target.name);await s.confirm(3);
+  await page.getByRole('status').filter({hasText:'Moved 3 copies'}).waitFor();
+  await page.getByRole('heading',{name:'No more copies on this page',exact:true}).waitFor();
+
+  // Grouped browsing has no visible copy page, so an earlier list's page is not kept.
+  if(layout==='desktop'){
+   await page.goto(`${base}/?location=${s.start.id}`);await s.settled(20);
+   await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(2);await s.settled(20);
+   await chooseCollection(page,'');
+   assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'groups');
+   await s.beginSelection();await s.onPage(1);
+  }
+ });
+
+ test(`reject a destination whose path changed after review on ${layout}`,async t=>{
+  const s=await session(t,`Synthetic path ${layout}`,2);const {page}=s;
+  let room=await s.place('room');const attic=await s.place('attic');
+  let shelf=await s.place('shelf',room);const box=await s.place('box',shelf);
+  await page.goto(base);await chooseCollection(page,'other');await s.find();
+  let submissions=0;page.on('request',r=>{if(r.url().endsWith('/move-copies')&&r.method()==='POST')submissions++;});
+  async function rejected(path){
+   await s.confirm(2);
+   await page.locator('[role=alert]:focus').filter({hasText:'The destination changed. No copies moved.'}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Move 2 copies',exact:true}).isEnabled(),false);
+   for(const copy of s.copies){
+    assert.equal((await s.get(`inventory/${copy.id}`)).storage_location_id,s.start.id);
+    assert.equal(await s.history(copy),1);
+   }
+   await s.capture(path);
+   await page.getByRole('button',{name:'Reload copies to review',exact:true}).click();
+   await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();
+  }
+  await s.beginSelection();
+  await s.pick(s.copies,box);await s.reviewing([room,shelf,box].map(l=>l.name).join(' / '));
+  room=await s.change(room,`${room.name} renamed`,null);
+  await rejected('destination-renamed');
+  await s.pick(s.copies,box);await s.reviewing([room,shelf,box].map(l=>l.name).join(' / '));
+  shelf=await s.change(shelf,shelf.name,attic.id);
+  await rejected('destination-reparented');
+
+  // An ancestor outside the loaded destination list still appears in the review.
+  await page.route('**/api/v1/storage-locations?limit=100*',async route=>{
+   const response=await route.fetch();await route.fulfill({response,json:(await response.json()).filter(l=>l.id!==attic.id)});
+  });
+  await page.getByRole('button',{name:'Cancel selection',exact:true}).click();await s.beginSelection();
+  const path=[attic,shelf,box].map(l=>l.name).join(' / ');
+  await s.pick(s.copies,box);await s.reviewing(path);await s.capture('destination-rereviewed');await s.confirm(2);
+  await page.getByRole('status').filter({hasText:`Moved 2 copies to ${path}.`}).waitFor();
+  await s.capture('destination-moved');
+  for(const copy of s.copies){
+   assert.equal((await s.get(`inventory/${copy.id}`)).storage_location_id,box.id);
+   assert.equal(await s.history(copy),2);
+  }
+  assert.equal(submissions,3);
+ });
+}

@@ -19,7 +19,7 @@ import LocationAudit from './location-audit';
 import {locationLink} from '../lib/location-link';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { api, errorText, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
+import { api, errorText, readLocationPath, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
 import CopyDetail from './copy-detail';
 
 const PAGE = 20;
@@ -208,16 +208,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
     if(!initialLocationId)return;
     const controller=new AbortController();
     async function openLinkedLocation(target:string){
-      const path:Location[]=[];
-      const visited=new Set<string>();
-      let id:string|null=target;
-      while(id){
-        if(visited.has(id))throw new Error('This location has an invalid storage path.');
-        visited.add(id);
-        const place:Location=await api<Location>(`storage-locations/${id}`,{signal:controller.signal});
-        path.unshift(place);
-        id=place.parent_id;
-      }
+      const path=await readLocationPath(target,controller.signal);
       if(!controller.signal.aborted){
         setLocationBrowse({path});
         requestAnimationFrame(()=>collectionHeading.current?.focus({preventScroll:true}));
@@ -369,12 +360,12 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               {!grouped&&activeSort&&<span>Sort: <strong>{sortLabel}</strong></span>}
             </div>}
             {moveNotice&&<p role="status">{moveNotice}</p>}
-            {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');setPage(0);}}>Select copies to move</button>}
+            {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);}}>Select copies to move</button>}
             {grouped?<GroupedCollection key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
             <div role="status" className="result-status">{loading ? 'Loading copies…' : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? 'copy' : 'copies'} on this page${customCollectionId?' · Custom collection':typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
             {listError ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={reloadInventory}>Try again</button></p>
               : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
-              : items.length === 0 ? <div className="empty"><h3>{query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : page ? 'No more copies on this page' : 'Your first find starts here'}</h3><p>{query ? 'Clear the search to see more copies.' : locationBrowse ? 'There are no copies here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : page ? 'Go back to the previous page or reload the inventory.' : 'Enter a title and save. You can add everything else later.'}</p></div>
+              : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'Your first find starts here'}</h3><p>{page ? 'Go back to the previous page or reload the inventory.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'There are no copies here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Enter a title and save. You can add everything else later.'}</p></div>
               : selecting?<BulkMoveCopies key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
               : <CollectionRows groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 

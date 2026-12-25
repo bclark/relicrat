@@ -60,5 +60,19 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   }
   return body as T;
 }
+// Read a location and its ancestors, outermost first.
+export async function readLocationPath(target: string, signal: AbortSignal): Promise<Location[]> {
+  const path: Location[] = [];
+  const visited = new Set<string>();
+  let id: string | null = target;
+  while (id) {
+    if (visited.has(id)) throw new Error('This location has an invalid storage path.');
+    visited.add(id);
+    const place: Location = await api<Location>(`storage-locations/${id}`, { signal });
+    path.unshift(place);
+    id = place.parent_id;
+  }
+  return path;
+}
 export const jsonSave = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request failed. Reload and try again.';
