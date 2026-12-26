@@ -27,9 +27,9 @@ makes a new candidate, and these checks start again.
 | --- | --- | --- |
 | Clean install | CI job `Private Linux Compose install` | CI runs it; operator records it |
 | Populated upgrade from v0.1.0 | CI job `Private Linux Compose install (v0.1.0 upgrade)` | CI runs it; operator records it |
-| API, migrations and missed-backup logic | CI job `API and migrations`, which runs `scripts/test-api.sh` and `scripts/test_operations.py` | CI runs it; operator records it |
+| API, migrations, missed-backup logic and backup script | CI job `API and migrations`, which runs `scripts/test-api.sh`, `scripts/test_operations.py` and `scripts/test_backup.py` | CI runs it; operator records it |
 | Web and import regressions | CI jobs `Web build and tests` and `CSV import browser regression` | CI runs it; operator records it |
-| Recovery tool tests | The commands below. CI does not run them. | Operator |
+| Recovery tool tests | The commands below. CI runs only the backup script tests. | Operator |
 | Rehearsal currency | Confirm that the last restore and alert rehearsals are inside their cadence and that nothing in the "Also after" column below has changed since | Operator |
 | Live backup age | Read the newest verified off-site receipt. Do not start a backup for this check. | Operator |
 | Release decision, including every exception | Review the completed record | Owner |
@@ -144,7 +144,7 @@ lets the owner open the recovered collection.
 
 ### A0. Tie every command to one disposable engine
 
-A name does not identify an engine: the live worker and the A4 host share one.
+A name does not uniquely identify an engine; always check the recorded engine ID.
 Apply this section to the source host and to both recovery hosts.
 
 1. When creating each host, use its own console to read the engine ID with
@@ -376,10 +376,31 @@ Copy the private `receipt.json` off the host before discarding it.
 
 ### A4. Open the recovered collection
 
-Use a second fresh recovery host. The `scripts/backup.py restore` command
-accepts only an engine named `relicrat-worker` and has no option to change
-that, so give this host that name when it is created. The name is therefore no
-protection here. The A0 engine ID and isolation checks are.
+For a backup from the current release, use a second fresh recovery host with a
+name different from `relicrat-worker`.
+Record its intended engine name as well as its independent engine ID. Pass that
+name explicitly to the archived `scripts/backup.py restore` command. The name
+guard supplements the A0 engine ID and isolation checks; keep all of them.
+
+Recovery runs the `backup.py` archived inside the backup. This sequence requires
+a backup from a release with restore's `--engine` option. For an older backup,
+create a separate replacement host named `relicrat-worker`, verify its independent
+engine ID and isolation through A0, and record that older-release exception.
+Replace only step 1's distinct-name guard with:
+
+```bash
+[ "$RESTORE_ENGINE_NAME" = relicrat-worker ] || stop 'older archived restore requires relicrat-worker'
+```
+
+Replace only step 2's `python3 ... backup.py restore --engine ...` command with:
+
+```bash
+python3 "$RUN/source/scripts/backup.py" restore "$CAPSULE/backup" "$RUN/restored"
+```
+
+All A0 engine-ID, isolation, pinned-socket, empty-store and cleanup guards still
+apply. Never rename the live host, substitute a newer script or edit an
+authenticated capsule.
 
 This sequence is **untested**. No script performs it. Record the commands
 actually used in the runbook.
@@ -394,6 +415,8 @@ check_empty
 check_isolated
 RUN=/private/rehearsal
 CAPSULE="$RUN/capsule"
+RESTORE_ENGINE_NAME='NAME_FROM_THE_REHEARSAL_RECORD'
+[ -n "$RESTORE_ENGINE_NAME" ] && [ "$RESTORE_ENGINE_NAME" != relicrat-worker ] || stop 'use a distinct recovery engine name'
 field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
 docker image load --input "$CAPSULE/images.tar.gz"
 for service in api db web; do
@@ -414,7 +437,7 @@ mkdir -m 700 "$RUN/source"
 tar -xf "$CAPSULE/source.tar" -C "$RUN/source"
 check_engine
 check_isolated
-python3 "$RUN/source/scripts/backup.py" restore "$CAPSULE/backup" "$RUN/restored"
+python3 "$RUN/source/scripts/backup.py" restore --engine "$RESTORE_ENGINE_NAME" "$CAPSULE/backup" "$RUN/restored"
 restore_status="$(field "$RUN/restored/restore.json" status)" || stop 'cannot read the receipt'
 [ "$restore_status" = verified ] || stop 'the restore is not verified'
 PROJECT="$(field "$RUN/restored/restore.json" project)" || stop 'cannot read the project'
@@ -654,12 +677,10 @@ not test that schedule.
 These limits were found by reading the current scripts and workflow. They need
 separate changes; this page does not work around them.
 
-- The `backup.py restore` command checks for an engine named `relicrat-worker`.
-  Step 4 of the [recovery sequence](replacement-recovery.md#recovery-sequence)
-  uses that command, so it **fails on a replacement host with any other name**.
-  `rehearse-recovery.py` does not reveal this: it calls the restore function
-  directly, which bypasses the name check. A passing A3 therefore does not prove
-  that the documented recovery command works.
+- Older backups retain their archived `backup.py restore` engine-name limit;
+  see [A4](#a4-open-the-recovered-collection) for the isolated-host procedure.
+  Current restore accepts an explicit `--engine`, but A4 remains untested.
+  `rehearse-recovery.py` calls restore directly, so A3 does not test this CLI guard.
 - `worker-ssh.py` has a fixed live destination, so the transfer in the
   [off-host backup](off-host-backup.md) guide cannot be used in a rehearsal.
 - No script builds a capsule outside the private NAS setup, splits or rejoins
@@ -668,8 +689,5 @@ separate changes; this page does not work around them.
   does not open a copy, location, history or photo through the app.
 - `infra/systemd/` has no service or timer for `watch-offsite`, so its schedule
   must be confirmed on each installation.
-- The application-services probe in `operations.py collect` contains a Python
-  syntax error. With `worker_ssh` configured, the worker checks report
-  `unknown`, so they cannot currently serve as live evidence.
 - The upgrade job starts from v0.1.0 only. Once a later release is published,
   upgrading from that release has no CI coverage.
