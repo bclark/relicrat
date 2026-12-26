@@ -28,7 +28,7 @@ makes a new candidate, and these checks start again.
 | Clean install | CI job `Private Linux Compose install` | CI runs it; operator records it |
 | Populated upgrade from v0.1.0 | CI job `Private Linux Compose install (v0.1.0 upgrade)` | CI runs it; operator records it |
 | API, migrations, missed-backup logic and backup script | CI job `API and migrations`, which runs `scripts/test-api.sh`, `scripts/test_operations.py` and `scripts/test_backup.py` | CI runs it; operator records it |
-| Web and import regressions | CI jobs `Web build and tests` and `CSV import browser regression` | CI runs it; operator records it |
+| Web, import, groups, item editing and photo persistence regressions | CI jobs `Web build and tests` and `CSV import browser regression` | CI runs it; operator records it |
 | Recovery tool tests | The commands below. CI runs only the backup script tests. | Operator |
 | Rehearsal currency | Confirm that the last restore and alert rehearsals are inside their cadence and that nothing in the "Also after" column below has changed since | Operator |
 | Live backup age | Read the newest verified off-site receipt. Do not start a backup for this check. | Operator |
@@ -40,6 +40,16 @@ do not rebuild the same journeys by hand. The
 [install guide](linux-compose-install.md#release-regression-checks) describes
 what the two install jobs cover. Both take a backup, but neither restores one,
 so a green run is upgrade evidence and not recovery evidence.
+
+The `CSV import browser regression` job runs desktop/mobile import, location
+browsing and bulk-move journeys, plus the read-only MCP smoke check. It also
+runs `groups.browser.mjs` and `item-edit.browser.mjs`, and runs
+`browser-api-smoke.mjs` as seed, API container recreation with volumes retained,
+then verify. The smoke check compares the retained copy, storage history and
+exact photo bytes through the production Next.js/API routes; it does not prove
+backup/restore. Each of these three added suites starts with fresh disposable
+PostgreSQL/media, so fixed fixtures, exact counts and pagination cannot be
+contaminated by another file. The built web app and API image are reused.
 
 Run the recovery tool tests on Linux with Python 3.11 or later and OpenSSL.
 They use generated data and need no Docker engine:

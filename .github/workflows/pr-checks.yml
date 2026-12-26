@@ -104,6 +104,40 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/relicrat-mcp"
           "$RUNNER_TEMP/relicrat-mcp/bin/python" -m pip install -r apps/mcp/requirements.txt
           "$RUNNER_TEMP/relicrat-mcp/bin/python" apps/mcp/smoke_test.py
+      - name: Run smoke, groups and item editing on fresh disposable data
+        working-directory: apps/web
+        env:
+          RELICRAT_TEST_WEB_URL: http://127.0.0.1:3000
+          RELICRAT_SYNTHETIC_SMOKE: '1'
+          RELICRAT_TEST_OWNER_PASSWORD: synthetic-only-owner-password
+        run: |
+          set -euo pipefail
+          compose() {
+            docker compose -p relicrat-csv-ci -f ../../infra/docker/compose.web-test.yaml \
+              -f "$RUNNER_TEMP/csv-browser-compose.yaml" "$@"
+          }
+          fresh_stack() {
+            # Files use fixed fixtures, exact counts and paginated lists: isolate them.
+            compose down --volumes --remove-orphans
+            compose up -d --wait db
+            compose run --rm --no-deps api alembic upgrade head
+            compose up -d --no-deps api
+            curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "$RELICRAT_API_URL/health"
+          }
+          ./node_modules/.bin/next start -H 127.0.0.1 -p 3000 > "$RUNNER_TEMP/regression-web.log" 2>&1 &
+          web_pid=$!
+          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 -o /dev/null "$RELICRAT_WEB_ORIGIN/login"
+          fresh_stack
+          node tests/browser-api-smoke.mjs seed
+          # Keep the media volume and database; only replace the API container.
+          compose rm --stop --force api
+          compose up -d --no-deps api
+          node tests/browser-api-smoke.mjs verify
+          fresh_stack
+          node --test tests/groups.browser.mjs
+          fresh_stack
+          node --test tests/item-edit.browser.mjs
       - name: Preserve synthetic bulk-move review screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
