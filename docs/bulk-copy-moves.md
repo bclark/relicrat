@@ -13,6 +13,11 @@ on the page already shown. Opening a copy cancels selection. Leaving an existing
 uses its existing unsaved-change guard; returning to an inspected copy after a
 move loads its current location and history.
 
+The review is one dialog. It sits in the page on wider screens and becomes a modal
+sheet below 760px. Resizing or rotating keeps the selection, reviewed path and
+confirmation. In the sheet, Escape or the phone Back gesture returns to the selection. While a
+move is saving, or its outcome needs inspection, the dialog stays open.
+
 ## Atomic writes and retained history
 
 `POST /api/v1/storage-locations/{destination_id}/move-copies` accepts
@@ -59,5 +64,6 @@ mobile 320px. It checks review before save, reopening the inspector, persistence
 after reload, per-copy history, rejection after one external move, a fresh review
 with one unchanged copy, and a committed request whose response is lost. It also
 checks selection from page two of 45 copies, and rejection plus a fresh review
-after a destination's ancestor is renamed or its parent changes.
+after a destination's ancestor is renamed or its parent changes. The review
+layout is checked at 390, 800 and 1440px, including Escape and an unfinished save.
 Synthetic review/conflict screenshots are retained as short-lived CI artifacts.

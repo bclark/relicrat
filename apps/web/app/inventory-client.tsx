@@ -227,8 +227,10 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const copySort=activeSort?`&sort=${activeSort}`:'';
   const effectiveStorage=locationBrowse?(currentLocation?.id||(locationBrowse.unassigned?'unassigned':'')):storageFilter;
   const filters=`&q=${encodeURIComponent(query)}${importBatchId?`&import_batch_id=${importBatchId}`:''}${customCollectionId?`&custom_collection_id=${encodeURIComponent(customCollectionId)}`:typeFilter?`&collection_type=${typeFilter}${typeFilter==='other'?'&exclude_custom=true':''}`:''}${effectiveStorage==='unassigned'?'&unassigned=true':effectiveStorage?`&storage_location_id=${effectiveStorage}`:''}`;
+  // Only the phone landing skips the read, so a width change elsewhere keeps a selection.
+  const phoneLanding=phone&&phoneHome;
   useEffect(() => {
-    if(openingLocation||locationError||grouped||locationIndex||(phone&&phoneHome)){setLoading(false);return;}
+    if(openingLocation||locationError||grouped||locationIndex||phoneLanding){setLoading(false);return;}
     const controller = new AbortController();
     setLoading(true); setListError('');
     api<InventoryCopy[]>(`inventory?limit=${PAGE + 1}&offset=${page * PAGE}${filters}${copySort}`, { signal: controller.signal })
@@ -239,7 +241,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
       .catch(error => { if (!controller.signal.aborted) setListError(errorText(error)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [filters, copySort, page, refresh, grouped, locationIndex, phone, phoneHome, openingLocation, locationError]);
+  }, [filters, copySort, page, refresh, grouped, locationIndex, phoneLanding, openingLocation, locationError]);
 
   function reloadInventory(){changed();}
   function search(event: FormEvent) {
