@@ -168,7 +168,7 @@ def collect(config, current=None):
             result = subprocess.run([*config['worker_ssh'], 'python3 -'], input=code.encode(), capture_output=True, timeout=45, check=True)
             worker = json.loads(result.stdout)
             checks.extend(worker_checks(config, worker))
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError, subprocess.SubprocessError):
             checks.extend(check(ident, label, 'unknown', 'Worker could not be checked') for ident, label in [('app-services', 'Application services'), ('worker-capacity', 'Worker storage'), ('symphony', 'Background coding worker')])
     if 'nas_vm' in config:
         try:

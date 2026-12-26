@@ -181,7 +181,8 @@ class OperationsTests(unittest.TestCase):
 # Stands in for the worker's docker CLI. It accepts only the pinned socket and the
 # read-only commands the probe needs, and answers from docker.json beside it.
 FAKE_DOCKER = r"""import json, sys
-state = json.load(open(__file__ + '.json'))
+with open(__file__ + '.json') as source:
+    state = json.load(source)
 args = sys.argv[1:]
 if args[:2] != ['--host', 'unix:///var/run/docker.sock'] or state['fail'] == args[2]:
     sys.exit(1)
@@ -374,6 +375,10 @@ class WorkerProbeTests(unittest.TestCase):
         for stdout in (b'', good[:-1], good[:40], b'[]', b'null', good + good):
             with self.subTest(stdout=stdout[:45]):
                 self.assertEqual(self.injected(stdout), ['unknown'] * 3)
+        with self.subTest('free_bytes too large to format'):
+            self.assertEqual(self.injected(json.dumps({**payload(), 'free_bytes': 10 ** 400}).encode()), ['unknown'] * 3)
+        with self.subTest('deeply nested JSON'):
+            self.assertEqual(self.injected(b'[' * 200000), ['unknown'] * 3)
 
 
 if __name__ == '__main__':
