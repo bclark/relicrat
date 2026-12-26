@@ -46,7 +46,7 @@ They use generated data and need no Docker engine:
 
 ```sh
 for name in backup nas_capture recovery_capsule rehearse_recovery configure_owner; do
-  python3 -m unittest discover -s scripts -p "test_$name.py" || exit 1
+  python3 "scripts/test_$name.py" || exit 1
 done
 ```
 
@@ -157,44 +157,82 @@ Apply this section to the source host and to both recovery hosts.
 
 ```bash
 set -euo pipefail
+shopt -s inherit_errexit
 umask 077
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
 docker() { command docker --host unix:///var/run/docker.sock "$@"; }
+stop() { echo "STOP: $*" >&2; exit 1; }
 EXPECTED_ENGINE_ID='ID_FROM_THE_REHEARSAL_RECORD'
-LIVE_ADDRESSES='NUMERIC_WORKER_AND_NAS_ADDRESSES_FROM_THE_RUNBOOK'
+# Numeric worker and NAS addresses from the runbook, separated by spaces.
+LIVE_ADDRESSES='REPLACE_WITH_NUMERIC_ADDRESSES'
 
 check_engine() {
   local actual
-  actual="$(docker info --format '{{.ID}}')" || exit 1
-  [ -n "$actual" ] && [ "$actual" = "$EXPECTED_ENGINE_ID" ] || {
-    echo 'STOP: this is not the recorded disposable engine' >&2; exit 1; }
+  actual="$(docker info --format '{{.ID}}')" || stop 'cannot read the engine ID'
+  [ -n "$actual" ] || stop 'the engine ID is empty'
+  [ "$actual" = "$EXPECTED_ENGINE_ID" ] || stop 'not the recorded disposable engine'
 }
 check_empty() {
-  local found
-  found="$(docker image ls -aq && docker ps -aq && docker volume ls -q)" || exit 1
-  [ -z "$found" ] || { echo 'STOP: the engine is not empty' >&2; exit 1; }
+  local images containers volumes
+  images="$(docker image ls -aq)" || stop 'cannot list images'
+  containers="$(docker ps -aq)" || stop 'cannot list containers'
+  volumes="$(docker volume ls -q)" || stop 'cannot list volumes'
+  [ -z "$images$containers$volumes" ] || stop 'the engine is not empty'
 }
 check_isolated() {
-  local routes address
-  routes="$(ip route show default && ip -6 route show default)" || exit 1
-  [ -z "$routes" ] || { echo 'STOP: a default route exists' >&2; exit 1; }
-  [ -n "$LIVE_ADDRESSES" ] || exit 1
-  for address in $LIVE_ADDRESSES; do
-    if ip route get "$address" >/dev/null 2>&1; then
-      echo 'STOP: a live system has a route' >&2; exit 1
-    fi
+  local family routes entries entry address answer status
+  # Prove that route lookup works before trusting a lookup that finds nothing.
+  answer="$(LC_ALL=C ip -4 route get 127.0.0.1 2>&1)" || stop 'ip route get does not work'
+  [[ "$answer" == *' dev lo '* ]] || stop 'unexpected loopback route'
+  for family in -4 -6; do
+    routes="$(LC_ALL=C ip "$family" route show default 2>&1)" || stop 'cannot list default routes'
+    [ -z "$routes" ] || stop "default route or unexpected output: $routes"
+  done
+  # Accept only literal addresses, then label each with its ip option.
+  entries="$(python3 - "$LIVE_ADDRESSES" <<'PY'
+import ipaddress, sys
+values = sys.argv[1].split()
+if not values:
+    sys.exit('No live addresses were given')
+for value in values:
+    address = ipaddress.ip_address(value)
+    if (address.is_unspecified or address.is_loopback or address.is_link_local
+            or address.is_multicast or getattr(address, 'ipv4_mapped', None)):
+        sys.exit('Not a usable live address: ' + value)
+    print(f'-{address.version}={address}')
+PY
+)" || stop 'the live address list is empty or invalid'
+  [ -n "$entries" ] || stop 'the live address list is empty'
+  for entry in $entries; do
+    family="${entry%%=*}"
+    address="${entry#*=}"
+    status=0
+    answer="$(LC_ALL=C ip "$family" route get "$address" 2>&1)" || status=$?
+    [ "$status" -ne 0 ] || stop "a live system has a route: $address"
+    [ "$status" -eq 2 ] || stop "route lookup failed for $address: $answer"
+    [ "$answer" = 'RTNETLINK answers: Network is unreachable' ] ||
+      stop "unexpected route lookup result for $address: $answer"
   done
 }
+A0_READY=$$
 ```
 
 The `docker` function pins every later `docker` and `docker compose` command in
 that shell, including those in the install guide. `backup.py` and
-`rehearse-recovery.py` pin the same socket themselves. A failed check closes the
-shell. That is a stop, not a prompt to retry. In a new shell, run this block
-again before anything else.
+`rehearse-recovery.py` pin the same socket themselves.
 
-`ip route get` only consults the routing table; it sends nothing to the live
-system. Also read `ip route show table all` and `ip -6 route show table all`.
+Save each `bash` block in this rehearsal to its own file and load it with
+`source FILE`. Do not paste blocks: if a check closes the shell partway through
+a paste, the remaining lines could run in the outer shell without these guards.
+Every later block refuses to start unless this one was loaded in the same shell.
+A closed shell is a stop, not a prompt to retry. Find the cause, then load this
+block again before anything else.
+
+`check_isolated` accepts one result as "no route": exit status 2 with the exact
+text `RTNETLINK answers: Network is unreachable`, as printed by iproute2 on
+Ubuntu 24.04. Any other error stops, including different wording from another
+distribution. `ip route get` only consults the routing table; it sends nothing
+to the live system. Also read `ip route show table all` and `ip -6 route show table all`.
 Any mismatch, unexpected route or doubt means stop.
 
 ### A1. Prepare the synthetic backup
@@ -219,24 +257,32 @@ Any mismatch, unexpected route or doubt means stop.
    and in the shell used for the install. The sequence is untested.
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 CAPSULE=/private/rehearsal/capsule
 SOURCE_ENGINE_NAME='NAME_FROM_THE_REHEARSAL_RECORD'
 EXACT_SHA='FULL_CANDIDATE_SHA'
 check_engine
 check_isolated
-mkdir -m 700 "$CAPSULE"
+[[ "$EXACT_SHA" =~ ^[0-9a-f]{40}$ ]] || stop 'EXACT_SHA is not a full commit SHA'
+head="$(git rev-parse HEAD)" || stop 'cannot read the checkout commit'
+[ "$head" = "$EXACT_SHA" ] || stop 'the checkout is not the candidate'
+mkdir -m 700 "$CAPSULE" || stop 'the capsule directory is not new'
 python3 scripts/backup.py create --engine "$SOURCE_ENGINE_NAME" \
   --compose compose.linux.yaml --project relicrat --offline-confirmed \
   "$CAPSULE/backup"
 
 image_of() {
-  local container
-  container="$(docker compose -p relicrat -f compose.linux.yaml ps -q "$1")"
-  docker inspect --format '{{.Image}}' "$container"
+  local container image
+  container="$(docker compose -p relicrat -f compose.linux.yaml ps -q "$1")" ||
+    stop "cannot find the $1 container"
+  [ -n "$container" ] || stop "the $1 container is not running"
+  image="$(docker inspect --format '{{.Image}}' "$container")" || stop "cannot inspect $1"
+  [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || stop "unexpected $1 image ID"
+  echo "$image"
 }
-api="$(image_of api)"
-db="$(image_of db)"
-web="$(image_of web)"
+api="$(image_of api)" || exit 1
+db="$(image_of db)" || exit 1
+web="$(image_of web)" || exit 1
 docker image save --output "$CAPSULE/images.tar" "$api" "$db" "$web"
 gzip "$CAPSULE/images.tar"
 git archive --format=tar --output="$CAPSULE/source.tar" "$EXACT_SHA"
@@ -257,10 +303,15 @@ assert len(files) == 7, 'Unexpected capsule files'
 PY
 
 ARCHIVE=/private/rehearsal/archive.tar.cms
-test ! -e "$ARCHIVE" && test ! -e "$ARCHIVE.partial"
+for path in "$ARCHIVE" "$ARCHIVE.partial"; do
+  if [ -e "$path" ] || [ -L "$path" ]; then stop "already exists: $path"; fi
+done
 tar -cf - -C "$CAPSULE" . | openssl cms -encrypt -binary -aes-256-gcm \
-  -stream -outform DER -out "$ARCHIVE.partial" /private/rehearsal/recipient-cert.pem
-mv "$ARCHIVE.partial" "$ARCHIVE"
+  -stream -outform DER -out "$ARCHIVE.partial" /private/rehearsal/recipient-cert.pem ||
+  stop 'encryption failed; the partial file is not a backup'
+# A hard link fails if the final name exists, even if it appeared just now.
+ln -T "$ARCHIVE.partial" "$ARCHIVE" || stop 'the final archive name is taken'
+rm "$ARCHIVE.partial"
 sha256sum "$ARCHIVE" "$CAPSULE/source.tar"
 ```
 
@@ -295,10 +346,13 @@ host. The key stays on the authentication machine.
 ### A3. Verify the data on an empty host
 
 Create a fresh recovery host with any name except `relicrat-worker`. Complete
-A0, then run `check_engine`, `check_empty` and `check_isolated`. From a copy of
-the exact candidate source on that host, run:
+A0. From a copy of the exact candidate source on that host, run:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
+check_engine
+check_empty
+check_isolated
 python3 scripts/rehearse-recovery.py \
   --expected-engine "$EXPECTED_ENGINE_ID" \
   --capsule /private/rehearsal/capsule --destination /private/rehearsal/a3 \
@@ -334,6 +388,7 @@ actually used in the runbook.
    then load and compare the saved images:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 check_engine
 check_empty
 check_isolated
@@ -342,9 +397,10 @@ CAPSULE="$RUN/capsule"
 field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
 docker image load --input "$CAPSULE/images.tar.gz"
 for service in api db web; do
-  expected="$(field "$CAPSULE/image-ids.json" "$service")"
-  actual="$(docker image inspect --format '{{.Id}}' "$expected")"
-  test "$actual" = "$expected"
+  expected="$(field "$CAPSULE/image-ids.json" "$service")" || stop 'cannot read image IDs'
+  [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]] || stop "unexpected $service image ID"
+  actual="$(docker image inspect --format '{{.Id}}' "$expected")" || stop "missing $service image"
+  [ "$actual" = "$expected" ] || stop "$service image differs"
 done
 WEB_IMAGE="$(field "$CAPSULE/image-ids.json" web)"
 export WEB_IMAGE
@@ -353,19 +409,22 @@ export WEB_IMAGE
 2. Restore with the archived source. Check the engine again immediately before:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 mkdir -m 700 "$RUN/source"
 tar -xf "$CAPSULE/source.tar" -C "$RUN/source"
 check_engine
 check_isolated
 python3 "$RUN/source/scripts/backup.py" restore "$CAPSULE/backup" "$RUN/restored"
-test "$(field "$RUN/restored/restore.json" status)" = verified
-PROJECT="$(field "$RUN/restored/restore.json" project)"
-[[ "$PROJECT" =~ ^relicrat-restore-[0-9a-f]{16}$ ]]
+restore_status="$(field "$RUN/restored/restore.json" status)" || stop 'cannot read the receipt'
+[ "$restore_status" = verified ] || stop 'the restore is not verified'
+PROJECT="$(field "$RUN/restored/restore.json" project)" || stop 'cannot read the project'
+[[ "$PROJECT" =~ ^relicrat-restore-[0-9a-f]{16}$ ]] || stop 'unexpected restore project'
 ```
 
 3. Create a throwaway owner configuration at the prompts:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 python3 "$RUN/source/scripts/configure-owner.py" --origin http://127.0.0.1:3000 \
   --allow-loopback-http --output "$RUN/owner.env"
 ```
@@ -403,6 +462,7 @@ services:
    Do not open the relay until this block succeeds:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 restored() {
   docker compose --env-file "$RUN/owner.env" -p "$PROJECT" \
     -f "$RUN/restored/compose.json" -f "$RUN/override.yaml" "$@"
@@ -410,9 +470,11 @@ restored() {
 check_engine
 restored up -d --no-build --pull never --wait --wait-timeout 120 db api web
 for service in db api web; do
-  container="$(restored ps -q "$service")"
-  state="$(docker inspect --format '{{.State.Health.Status}} {{len .HostConfig.PortBindings}}' "$container")"
-  test "$state" = 'healthy 0'
+  container="$(restored ps -q "$service")" || stop "cannot find $service"
+  [ -n "$container" ] || stop "$service is not running"
+  state="$(docker inspect --format '{{.State.Health.Status}} {{len .HostConfig.PortBindings}}' "$container")" ||
+    stop "cannot inspect $service"
+  [ "$state" = 'healthy 0' ] || stop "$service is unhealthy or publishes a port: $state"
 done
 ```
 
@@ -420,15 +482,22 @@ done
    leave the relay running:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 check_engine
-web_container="$(restored ps -q web)"
-web_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$web_container")"
-test -n "$web_ip"
+listening="$(ss -Hltn 'sport = :3000')" || stop 'cannot check port 3000'
+[ -z "$listening" ] || stop 'port 3000 is already in use'
+web_container="$(restored ps -q web)" || stop 'cannot find web'
+[ -n "$web_container" ] || stop 'web is not running'
+web_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$web_container")" ||
+  stop 'cannot inspect web'
+[[ "$web_ip" =~ ^[0-9]+(\.[0-9]+){3}$ ]] || stop 'unexpected web address'
 socat TCP4-LISTEN:3000,bind=127.0.0.1,reuseaddr,fork "TCP4:$web_ip:3000" &
 relay_pid=$!
 sleep 1
-guest="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/v1/inventory)"
-test "$guest" = 401
+kill -0 "$relay_pid" || stop 'the relay did not stay running'
+guest="$(curl -sS --max-time 10 --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/v1/inventory)" ||
+  stop 'the guest check failed'
+[ "$guest" = 401 ] || stop "a guest received HTTP $guest"
 ```
 
 6. The owner signs in, finds a fixture copy in its box and opens its photo.
@@ -444,15 +513,17 @@ target. Save the record first. Then, in the A4 shell, recheck the engine and
 remove only the restored project:
 
 ```bash
+[ "${A0_READY:-}" = "$$" ] || { echo 'STOP: load the A0 block first' >&2; exit 1; }
 check_engine
 check_isolated
-[[ "$PROJECT" =~ ^relicrat-restore-[0-9a-f]{16}$ ]]
-kill "$relay_pid"
+[[ "$PROJECT" =~ ^relicrat-restore-[0-9a-f]{16}$ ]] || stop 'unexpected restore project'
+kill "$relay_pid" || stop 'the relay is not running; find out why before cleanup'
 restored down --volumes
-left="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" &&
-  docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" &&
-  docker network ls -q --filter "label=com.docker.compose.project=$PROJECT")"
-test -z "$left"
+label="label=com.docker.compose.project=$PROJECT"
+containers="$(docker ps -aq --filter "$label")" || stop 'cannot list leftover containers'
+volumes="$(docker volume ls -q --filter "$label")" || stop 'cannot list leftover volumes'
+networks="$(docker network ls -q --filter "$label")" || stop 'cannot list leftover networks'
+[ -z "$containers$volumes$networks" ] || stop 'restored resources remain'
 ```
 
 If the ID check fails, remove nothing and escalate. Finally, delete the
