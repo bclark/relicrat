@@ -70,7 +70,7 @@ for(const [layout,viewport] of [
     await page.getByRole('status').filter({hasText:`Added to ${boxB.name}.`}).waitFor();
     await page.getByRole('button',{name:'Back to collection',exact:true}).click();
     await pages.getByText('Page 2',{exact:true}).waitFor();
-    await contents.getByRole('status').filter({hasText:'1 copy on this page'}).waitFor();
+    await contents.getByRole('status').filter({hasText:'1 copy'}).waitFor();
     assert.equal(await contents.getByLabel('Find a copy').inputValue(),prefix);
     assert.equal(await contents.locator(`#${rowId}`).count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

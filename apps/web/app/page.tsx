@@ -9,6 +9,6 @@ export default async function Home({searchParams}: {searchParams: Promise<{locat
   const id = locationId((await searchParams).location);
   const session = await ownerSession(await headers());
   if (session.status === 401) redirect(id ? `/login?location=${id}` : '/login');
-  if (session.status !== 200) return <main className="access-shell"><h1>Owner access unavailable</h1><p>Open the configured RelicRat address. If it is correct, check the private service and try again.</p><a href={locationLink(id)}>Try again</a></main>;
+  if (session.status !== 200) return <main className="access-shell"><h1>RelicRat is unavailable</h1><p>Check that the address is right and that RelicRat is running, then try again.</p><a href={locationLink(id)}>Try again</a></main>;
   return <InventoryClient initialLocationId={id} />;
 }

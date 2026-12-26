@@ -18,7 +18,7 @@ const choices = {
   mode: ['light','dark'], font: ['sans','serif','mono'], heading_font: ['sans','serif','mono'],
   spacing: ['close','balanced','airy'], corners: ['square','soft','round'], density: ['compact','comfortable'],
 } as const;
-const choiceLabels = {mode:'Native controls',font:'Body font',heading_font:'Heading font',spacing:'Section spacing',corners:'Corners',density:'Control and list density'};
+const choiceLabels = {mode:'Light or dark',font:'Body font',heading_font:'Heading font',spacing:'Section spacing',corners:'Corners',density:'Control and list density'};
 
 function download(contents: string, type: string, filename: string) {
   const url = URL.createObjectURL(new Blob([contents],{type}));
@@ -66,7 +66,7 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
     try {
       const result = await api<Saved>('appearance', jsonSave({theme:preview.theme,expected_revision:settings.revision}));
       setSettings({...settings,...result}); setDraft(result.theme); setPreview(null);
-      applied(result.styles); setNotice('Appearance saved. It follows this owner across browsers.');
+      applied(result.styles); setNotice('Appearance saved. It applies in every browser you sign in to.');
     } catch (problem) {
       setError(errorText(problem));
       setReview(problem instanceof ApiError && (problem.uncertain || problem.status === 409));
@@ -74,7 +74,7 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
   }
   function importTheme() {
     try {
-      if (new TextEncoder().encode(importText).length > 8192) throw new Error('Theme JSON must be at most 8 KiB.');
+      if (new TextEncoder().encode(importText).length > 8192) throw new Error('Theme JSON must be at most 8 KB.');
       const value: unknown = JSON.parse(importText);
       void validate(value);
     } catch (problem) { setPreview(null); setError(errorText(problem)); }
@@ -90,7 +90,7 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
   }
   return <section className="appearance" aria-label="Appearance">
     {open && <div id="appearance-editor">
-      <h2 tabIndex={-1}>Make RelicRat yours</h2>
+      <h2 tabIndex={-1}>Appearance</h2>
       <p>Start with a theme, adjust it yourself, or ask your AI app for a new look. Preview before applying.</p>
       {!settings && !error && <p role="status">Loading appearance…</p>}
       {draft && settings && <fieldset disabled={busy || review}>
@@ -111,12 +111,12 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
             <h3>Preview</h3>
             <p className="hint">Sample content only. Changes stay here until you apply them.</p>
             {preview ? <div className="theme-preview" style={preview.styles} aria-label="Theme preview">
-              <h2>{preview.theme.name}</h2><p>A place for every find and its story.</p><p className="hint">Secondary text stays readable across surfaces.</p>
+              <h2>{preview.theme.name}</h2><p>Titles, notes and details use this text.</p><p className="hint">Secondary text stays readable across surfaces.</p>
               <label htmlFor="preview-title">Example title</label><input id="preview-title" value="A favorite find" readOnly />
               <div className="setup-actions"><button type="button" className="primary">Primary action</button><button type="button">Secondary action</button></div>
               <ul className="inventory-list"><li><button type="button" className="inventory-row" aria-pressed="true"><strong>Example collectible</strong><span>Selected copy · no inventory is created</span></button></li></ul>
               <p className="notice">Example confirmation</p><p className="error">Example error message</p>
-            </div> : <div className="appearance-preview-empty">Choose Preview theme to check readability and see your changes.</div>}
+            </div> : <div className="appearance-preview-empty">Choose Preview theme to see your changes here.</div>}
           </div>
         </div>
         <div className="setup-actions">
@@ -127,13 +127,13 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
         </div>
         <details><summary>Make a theme with AI</summary>
           <p>Use your own AI app. RelicRat sends it nothing automatically. The prompt contains your visual preferences and theme settings.</p>
-          <label htmlFor="theme-description">Describe your look</label><textarea id="theme-description" maxLength={2000} value={description} onChange={event=>{setDescription(event.target.value);setPrompt('');}} placeholder="Warm paper, forest green accents, serif headings, compact lists…" />
+          <label htmlFor="theme-description">Describe your look</label><textarea id="theme-description" maxLength={2000} value={description} onChange={event=>{setDescription(event.target.value);setPrompt('');}} placeholder="Dark background, blue accents, roomy lists…" />
           <button type="button" onClick={makePrompt}>Create AI prompt</button>
           {prompt && <><label htmlFor="theme-prompt">Copy this prompt into your AI app</label><textarea id="theme-prompt" rows={7} value={prompt} readOnly onFocus={event=>event.target.select()} /><button type="button" onClick={()=>download(prompt,'text/markdown','relicrat-theme-guidelines.md')}>Download AI guidelines (.md)</button></>}
         </details>
         <details><summary>Import or export a theme</summary>
           <p>Paste a theme JSON object, including the response from your AI app. Importing validates it and opens a preview.</p>
-          <label htmlFor="theme-import">Theme JSON (up to 8 KiB)</label><textarea id="theme-import" maxLength={8192} rows={6} value={importText} onChange={event=>setImportText(event.target.value)} />
+          <label htmlFor="theme-import">Theme JSON (up to 8 KB)</label><textarea id="theme-import" maxLength={8192} rows={6} value={importText} onChange={event=>setImportText(event.target.value)} />
           <div className="setup-actions"><button type="button" disabled={!importText.trim()} onClick={importTheme}>Import and preview</button><button type="button" onClick={exportTheme}>Export current draft</button></div>
         </details>
       </fieldset>}

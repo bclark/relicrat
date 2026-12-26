@@ -76,3 +76,11 @@ export async function readLocationPath(target: string, signal: AbortSignal): Pro
 }
 export const jsonSave = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request failed. Reload and try again.';
+
+// A short code is shown only when two copies on screen would otherwise read the same.
+export function copyCodes(copies:InventoryCopy[]){
+ const text=(copy:InventoryCopy)=>JSON.stringify([copyName(copy),copy.edition_label||'',copy.storage_location_id||'']);
+ const counts=new Map<string,number>();
+ for(const copy of copies)counts.set(text(copy),(counts.get(text(copy))||0)+1);
+ return (copy:InventoryCopy)=>(counts.get(text(copy))||0)>1?`Copy ${copy.id.slice(0,8)}`:'';
+}

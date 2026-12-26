@@ -79,7 +79,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   await filters.tap();
   await page.getByLabel('Storage location',{exact:true}).selectOption(shelf.id);
   await page.getByRole('button',{name:'Filters (2)',exact:true}).tap();
-  await page.getByRole('status').filter({hasText:'1 copy on this page'}).waitFor();
+  await page.getByRole('status').filter({hasText:'1 copy'}).waitFor();
   await page.getByText(shelf.name,{exact:true}).filter({visible:true}).first().waitFor();
   await page.getByRole('searchbox').fill('No synthetic match');
   await page.getByRole('button',{name:'Search',exact:true}).tap();

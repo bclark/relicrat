@@ -183,6 +183,19 @@ Interactive controls use a three-pixel focus outline offset by three pixels; the
 
 Header controls select one inline settings editor before the workspace. The Appearance and collection setup components remain mounted when their editors close; entry drafts remain intact. Collection setup initializes its choices when opened, and Skip for now appears inside setup. Closing settings restores focus to the desktop trigger or mobile Menu button. Appearance expands inline. Desktop keeps controls beside a labeled isolated preview; at 800px and below the sample follows the controls. Manual or imported edits invalidate the preview; explicit Apply persists appearance with its own revision. The theme changes supported presentation values, leaving inventory, layout and navigation intact. Error styling stays fixed. The login uses the factory light palette and existing centered form; it does not load the saved owner theme.
 
+### Interface wording
+
+Write for the collector, about their collection. The screen says what happened and what to do next; the way the server works stays in the documentation.
+
+- Leave out deployment status, database identifiers, revision numbers, raw status values and words such as configured, provisional, qualifying or operator.
+- Tell copies apart by title, edition and place. Show a short code (`Copy a1b2c3d4`) only when two of them read the same on screen. The full identifier stays under Record information.
+- After an unclear save, name the check to make: "Check what was saved before trying again." Saves are still never retried automatically; the screen does not need to explain that policy.
+- Say "on this page" only when there is more than one page. Never let a page count look like a total.
+- Keep hints that change what a person would do, such as "Choosing a location saves it immediately." Drop hints that repeat the label or button beside them.
+- Show Reload only after a failed read or a save that needs review. Submitting Search reads the collection again.
+- Name the thing plainly: Appearance, Light or dark, No items yet. No slogans in headings, empty states or labels.
+- Keep the honest limits: catalog artwork is not a photo of your copy, a barcode does not confirm the edition, and an identification is the owner's own.
+
 ### Navigation
 
 The brand links home. The collection navigation rail selects built-in or named custom collections, with bounded custom-choice paging and an off-page selection retained. Below 760px it becomes a native labeled chooser; Back returns from the focused record to browsing. Desktop exposes Appearance, collection settings and Sign out in the header. At 650px and below, Menu reveals those same controls in a right-aligned dropdown with an expanded state. Escape dismisses it and returns focus to Menu; outside pointer interaction and focus leaving the utility group also dismiss it. Choosing settings closes the dropdown and focuses the editor heading. Search has a visible label, explicit submit and conditional clear action. Pagination is a named navigation region with disabled end controls. Mobile keeps the same semantic order.
@@ -198,4 +211,5 @@ The brand links home. The collection navigation rail selects built-in or named c
 - **Don't** turn the historical progress report into app design guidance.
 - **Don't** imply saved data, identity or production readiness through visual state alone.
 - **Don't** treat factory-theme approval as approval for proposed logos, mascot extensions, layouts or brand-wide master specifications.
+- **Don't** put development or trial notices on collector screens.
 - **Don't** apply paper texture or faux-vintage controls across the product interface.

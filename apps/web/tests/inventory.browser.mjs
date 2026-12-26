@@ -203,7 +203,7 @@ async function fixture(t, initial = {}) {
   if(initial.width)await page.getByRole('heading',{name:'Your collections',exact:true}).waitFor();
   else {
     await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
-    await page.getByRole('status').filter({ hasText: /copies on this page|copy on this page|Inventory unavailable/ }).waitFor();
+    await page.getByRole('status').filter({ hasText: /\d+ cop(y|ies)|Inventory unavailable/ }).waitFor();
   }
   if(!initial.browseOnly&&!state.failList&&!state.copies.length){if(!initial.quickIntake)await reviewItem(page);else await showIntake(page);}
   return { page, state };
@@ -211,7 +211,17 @@ async function fixture(t, initial = {}) {
 async function reloadCopy(page,{edit=true}={}){
  const advanced=await page.getByText('Advanced: catalog matching',{exact:true}).evaluate(el=>el.parentElement.open);
  const accept=dialog=>dialog.accept();page.on('dialog',accept);
- await page.getByRole('button',{name:'Reload copy',exact:true}).click();
+ const reload=page.getByRole('button',{name:'Reload copy',exact:true});
+ // A healthy copy has no Reload button, so read it again by reopening it after a page reload.
+ if(await reload.isVisible())await reload.click();
+ else{
+  const row=await page.locator('.copy-row[aria-pressed="true"]').getAttribute('id');
+  await page.reload();
+  const open=page.locator(`[id="${row}"]`),home=page.locator('.collection-home');
+  await open.or(home).first().waitFor();
+  if(!await open.isVisible())await chooseCollection(page,'');
+  await open.click();
+ }
  await page.waitForFunction(()=>!document.querySelector('#copy-edit')?.disabled && !!document.querySelector('#copy-edit'));page.off('dialog',accept);
  if(advanced)await page.getByText('Advanced: catalog matching',{exact:true}).click();
  if(edit)await editCopy(page);
@@ -232,7 +242,7 @@ async function catalog(page) {
 
 test('add-first workflow keeps one copy across photo, immediate nested storage, and search', async t => {
   const { page, state } = await fixture(t);
-  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();assert.ok(await page.getByRole('heading', { name: 'Your first find starts here' }).isVisible());await reviewItem(page);
+  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();assert.ok(await page.getByRole('heading', { name: 'No items yet' }).isVisible());await reviewItem(page);
   if (process.env.RELICRAT_SCREENSHOTS) {
     const output = resolve(process.env.RELICRAT_SCREENSHOTS); await mkdir(output, { recursive: true });
     await page.locator('.item-intake').screenshot({ path: `${output}/intake-desktop.png`, animations: 'disabled' });
@@ -296,7 +306,7 @@ test('optional notes survive uncertain creation without automatic retry', async 
   assert.equal(await page.getByLabel('Notes (optional)', { exact: true }).inputValue(), 'Unknown record in a plain sleeve');
   assert.ok(await page.getByRole('button', { name: 'Save item', exact: true }).isDisabled());
   assert.equal(state.writes.length, 1);
-  await page.getByRole('button',{name:'Check collection',exact:true}).click();await page.getByRole('button', { name: 'Reload inventory', exact: true }).last().click();
+  await page.getByRole('button',{name:'Check collection',exact:true}).click();
   await page.getByRole('button', { name: 'Open Unknown record', exact: true }).waitFor();
   assert.equal(state.copies[0].title, 'Unknown record'); assert.equal(state.writes.length, 1);
   await showIntake(page);page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();assert.ok(await page.getByRole('button', { name: 'Save item', exact: true }).isDisabled());
@@ -305,7 +315,7 @@ test('optional notes survive uncertain creation without automatic retry', async 
 test('API outages and failed photos stay distinct from empty inventory and failed copy creation', async t => {
   const { page, state } = await fixture(t, { failList: true });
   assert.ok(await page.getByRole('alert').filter({ hasText: 'Synthetic API unavailable' }).isVisible());
-  assert.equal(await page.getByRole('heading', { name: 'Your first find starts here' }).count(), 0);
+  assert.equal(await page.getByRole('heading', { name: 'No items yet' }).count(), 0);
   state.failList = false; state.failCreate = 'validation';await reviewItem(page);
   await page.getByRole('form', { name: 'Add an item', exact: true }).getByLabel('Title', { exact: true }).fill('Retained title');
   await saveItem(page);
@@ -317,7 +327,7 @@ test('API outages and failed photos stay distinct from empty inventory and faile
   const count = state.writes.length;
   await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'between 1 byte and 15 MiB' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'between 1 byte and 15 MB' }).waitFor();
   assert.equal(state.writes.length, count);
   await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: png });
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
@@ -351,7 +361,8 @@ test('storage conflicts require reload; location and history pages are not silen
   await open(page, 'Stored find', '', {edit:false});
   assert.equal(await page.getByLabel('Location', { exact: true }).inputValue(), places[101].id);
   await page.getByRole('button', { name: 'Load more locations', exact: true }).click();
-  await page.getByText('102 locations loaded.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Load more locations', exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await page.getByLabel('Location', { exact: true }).locator('option').count(), 103);
   await page.getByText('Movement history · 10+ recorded', { exact: true }).click();
   await page.getByRole('button', { name: 'Load more movements', exact: true }).click();
   await page.getByText('Movement history · 12 recorded', { exact: true }).waitFor();
@@ -433,12 +444,12 @@ test('unreadable/network errors and long untrusted text stay safe and keyboard a
   const { page, state } = await fixture(t, { failList: 'invalid' });
   await page.getByRole('alert').filter({ hasText: 'unreadable response' }).waitFor();
   state.failList = 'network';
-  await page.getByRole('button', { name: 'Reload inventory', exact: true }).click();
+  await page.getByRole('button',{name:'Search',exact:true}).click();
   await page.getByRole('alert').filter({ hasText: 'Cannot reach the inventory' }).waitFor();
   state.failList = false;
   const title = '<img src=x onerror="alert(1)"> ' + 'Long'.repeat(110);
   state.copies = [copy(1, title)];
-  await page.getByRole('button', { name: 'Reload inventory', exact: true }).click();
+  await page.getByRole('button',{name:'Search',exact:true}).click();
   await open(page, title);
   assert.equal(await page.locator('.inventory-list img').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1267,7 +1278,7 @@ test('collection type filters the entire list, scopes search/pages and preserves
   const copies=[...Array.from({length:23},(_,n)=>copy(n+1,'Shared album '+n,{collection_type:'record'})),copy(30,'Shared comic',{collection_type:'comic',comic_details:{issue_number:'423'}}),copy(31,'Shared other')];
   const {page,state}=await fixture(t,{copies});
   await page.getByRole('button',{name:'Next',exact:true}).click();
-  await page.getByRole('status').filter({hasText:'5 copies on this page'}).waitFor();
+  await page.getByRole('status').filter({hasText:'5 copies'}).waitFor();
   const intake=page.getByRole('form',{name:'Add an item',exact:true});
   await showIntake(page);await intake.getByLabel('Title',{exact:true}).fill('Keep my intake draft');
   const filter=page.locator('.collection-sidebar [aria-current=page]');
@@ -1333,7 +1344,7 @@ test('appearance drafts preview in isolation, import safely, and apply without i
   assert.equal(guidelinesDownload.suggestedFilename(),'relicrat-theme-guidelines.md');
   assert.equal(await guidelinesDownload.failure(),null);
   await editor.getByText('Import or export a theme',{exact:true}).click();
-  await page.getByLabel('Theme JSON (up to 8 KiB)',{exact:true}).fill('{"css":"url(https://example.test/secret)"}');
+  await page.getByLabel('Theme JSON (up to 8 KB)',{exact:true}).fill('{"css":"url(https://example.test/secret)"}');
   await page.getByRole('button',{name:'Import and preview',exact:true}).click();
   await editor.getByRole('alert').filter({hasText:'Theme rejected'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Apply theme',exact:true}).isDisabled(),true);
@@ -1459,7 +1470,7 @@ test('unboxed type groups keep Movie and notes-only copies compact, accessible a
  const list=page.locator('.copy-type-groups');assert.equal(await list.locator('.copy-row').count(),5);
  for(const [name,count] of [['Albums',2],['Comics',1],['Movies',1],['Other',1]]){
   const group=page.getByRole('region',{name,exact:true});assert.equal(await group.locator('.copy-row').count(),count);
-  assert.ok(await group.getByText(`${count} on this page`,{exact:true}).isVisible());
+  assert.ok(await group.getByText(String(count),{exact:true}).isVisible());
  }
  assert.equal(await list.getByRole('button',{name:'Open Synthetic series #08 · Alternate cover',exact:true}).count(),1);
  assert.equal(await list.getByRole('button',{name:'Open Synthetic notes-only object',exact:true}).count(),1);
@@ -1487,10 +1498,10 @@ test('unboxed type groups keep Movie and notes-only copies compact, accessible a
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.locator('.themed-app').evaluate(node=>node.style.removeProperty('font-size'));
  await page.setViewportSize({width:1440,height:1050});
- state.failList='network';await page.getByRole('button',{name:'Reload inventory',exact:true}).click();
+ state.failList='network';await page.getByRole('button',{name:'Search',exact:true}).click();
  await page.getByRole('alert').filter({hasText:'Cannot reach the inventory'}).waitFor();assert.equal(await page.locator('.copy-type-group').count(),0);
- state.failList=false;state.copies=[];if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Reload inventory',exact:true}).click();
- await page.getByRole('heading',{name:'Your first find starts here',exact:true}).waitFor();assert.equal(await page.locator('.copy-type-group').count(),0);
+ state.failList=false;state.copies=[];if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();assert.equal(await page.locator('.copy-type-group').count(),0);
  const light=await page.request.post(base+'/api/v1/appearance/preview',{data:{theme:appearance.default_theme},headers:{Origin:new URL(base).origin}});
  await page.evaluate(styles=>{const app=document.querySelector('.themed-app');for(const [key,value]of Object.entries(styles))app.style.setProperty(key,value);},(await light.json()).styles);
  if(output)for(const [name,width,height]of [['desktop',1440,1050],['mobile',390,844]]){await page.setViewportSize({width,height});await page.screenshot({path:`${output}/empty-${name}.png`,fullPage:true,animations:'disabled'});}
@@ -1509,7 +1520,7 @@ test('page-local type counts preserve copy selection and drafts across paginatio
  const pages=page.getByRole('navigation',{name:'Inventory pages',exact:true});await pages.getByRole('button',{name:'Next',exact:true}).click();
  await page.getByRole('button',{name:'Open Later movie',exact:true}).waitFor();
  assert.equal(await page.locator('.copy-row').count(),2);assert.equal(await page.getByRole('region',{name:'Albums',exact:true}).count(),0);
- for(const name of ['Movies','Other'])assert.ok(await page.getByRole('region',{name,exact:true}).getByText('1 on this page',{exact:true}).isVisible());
+ for(const name of ['Movies','Other'])assert.ok(await page.getByRole('region',{name,exact:true}).getByText('1',{exact:true}).isVisible());
  assert.equal(await page.locator('form[aria-label="Edit copy details"] #copy-title').inputValue(),'Keep this edit draft');
  assert.equal(await page.locator('#find-title').inputValue(),'Keep this intake draft');
  await pages.getByRole('button',{name:'Previous',exact:true}).click();const selected=page.getByRole('button',{name:'Open Synthetic page copy 0',exact:true});await selected.waitFor();
@@ -1539,14 +1550,14 @@ test('three-pane layout preserves all types, list/bricks selection and drafts ac
   await page.getByRole('button',{name:'List',exact:true}).click();await open(page,'Glass Arcade','Blue vinyl');assert.equal(await edit.getByLabel('Album title',{exact:true}).inputValue(),'Unsaved correction');
  }
  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
- await chooseCollection(page,'movie');await page.getByRole('status').filter({hasText:'1 copy on this page · Movies'}).waitFor();assert.equal(await page.locator('.copy-row').count(),1);
- await chooseCollection(page,'');await page.getByRole('status').filter({hasText:'4 copies on this page'}).waitFor();assert.equal(await page.locator('.copy-row').count(),4);
+ await chooseCollection(page,'movie');await page.getByRole('status').filter({hasText:'1 copy · Movies'}).waitFor();assert.equal(await page.locator('.copy-row').count(),1);
+ await chooseCollection(page,'');await page.getByRole('status').filter({hasText:'4 copies'}).waitFor();assert.equal(await page.locator('.copy-row').count(),4);
  await showIntake(page);await reviewItem(page);assert.equal(await page.locator('#find-title').inputValue(),'Unsaved intake');
- await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();await page.getByRole('heading',{name:'Make RelicRat yours'}).waitFor();
+ await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();await page.getByRole('heading',{name:'Appearance'}).waitFor();
  await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Close appearance',exact:true}).click();
  const appearance=await(await page.request.get(base+'/api/v1/appearance')).json();const dark=appearance.presets.find(theme=>theme.mode==='dark');const preview=await page.request.post(base+'/api/v1/appearance/preview',{data:{theme:dark},headers:{Origin:new URL(base).origin}});assert.equal(preview.status(),200);await page.evaluate(styles=>{for(const [key,value]of Object.entries(styles))document.querySelector('.themed-app').style.setProperty(key,value);},(await preview.json()).styles);
  if(output)for(const [name,width]of [['desktop',1440],['mobile',390]]){await page.setViewportSize({width,height:900});await page.screenshot({path:`${output}/dark-${name}.png`,fullPage:true,animations:'disabled'});}
- state.copies=[];if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Reload inventory',exact:true}).click();await page.getByRole('heading',{name:'Your first find starts here',exact:true}).waitFor();
+ state.copies=[];if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
  if(output)for(const [name,width]of [['desktop',1440],['mobile',390]]){await page.setViewportSize({width,height:900});await page.screenshot({path:`${output}/empty-${name}.png`,fullPage:true,animations:'disabled'});}
  assert.equal(state.writes.length,0);
 });
@@ -1598,7 +1609,7 @@ test('journey: collection browsing and storage preserve scope without showing st
  await page.getByRole('navigation',{name:'Collections',exact:true}).getByRole('button',{name:'Albums',exact:true}).click();
  await page.locator('#collection-storage-filter').selectOption(id(500));await page.getByRole('button',{name:'Open Mira Vale — Harbor vinyl',exact:true}).waitFor();
  assert.match(state.urls.at(-1),/storage_location_id=/);assert.equal(await page.getByRole('button',{name:'Open Elsewhere',exact:true}).count(),0);
- state.failList=true;await page.getByRole('button',{name:'Reload inventory',exact:true}).click();await page.getByRole('alert').filter({hasText:'Synthetic API unavailable'}).waitFor();assert.equal(await page.locator('.copy-row').count(),0);
+ state.failList=true;await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('alert').filter({hasText:'Synthetic API unavailable'}).waitFor();assert.equal(await page.locator('.copy-row').count(),0);
 });
 
 

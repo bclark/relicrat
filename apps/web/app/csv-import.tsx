@@ -54,7 +54,7 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
  function uploadHeaders(): Record<string,string> {
   if(format!=='custom_recipe')return {'Content-Type':'text/csv'};
   const bytes=new TextEncoder().encode(recipeText);
-  if(!bytes.length || bytes.length>2048)throw new Error('Use a recipe JSON file of at most 2 KiB.');
+  if(!bytes.length || bytes.length>2048)throw new Error('Use a recipe JSON file of at most 2 KB.');
   return {'Content-Type':'text/csv','X-RelicRat-Import-Recipe':btoa(String.fromCharCode(...bytes))};
  }
  function downloadText(text:string,name:string,type:string){
@@ -170,7 +170,7 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
   if(!file)return;
   const selectedFile=file;
   await task(async()=>{
-   if(!selectedFile.size||selectedFile.size>4*1024*1024)throw new Error('Choose a nonempty UTF-8 CSV file of at most 4 MiB.');
+   if(!selectedFile.size||selectedFile.size>4*1024*1024)throw new Error('Choose a nonempty UTF-8 CSV file of at most 4 MB.');
    const checked=await api<Preview>(`imports/preview?source=${source}`,{method:'POST',headers:uploadHeaders(),body:selectedFile});
    setPreviewChoices({});setPreviewPage(0);setReviewed(false);setNotice('');setPreview(checked);setStep('review');
    if(step==='recover'&&!checked.existing_batch)setNotice('No completed import was found for this file. Review this fresh preview before deciding whether to import.');
@@ -209,28 +209,28 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
     <legend>Choose an export</legend>
     <label htmlFor="csv-source">Export format</label><select id="csv-source" value={format} onChange={e=>{setFormat(e.target.value as Format);chooseFile(true);}}><option value="clz">CLZ Comics</option><option value="discogs">Discogs Albums</option><option value="bluray">Blu-ray.com Movies</option><option value="game_recipe">CLZ Games</option><option value="custom_recipe">Custom video game recipe</option></select>
     <p>Collection: <strong>{collections[source]}</strong></p>
-    {source==='game_recipe'&&<details><summary>Create an import recipe with an agent</summary>
-     <p>Give the prompt and your CSV export to your preferred agent. Return here with the recipe JSON.</p>
+    {source==='game_recipe'&&<details><summary>Create an import recipe with an AI app</summary>
+     <p>Give the prompt and your CSV export to your AI app, then add the recipe file it makes here.</p>
      <button type="button" onClick={async()=>{
       try {
        await navigator.clipboard.writeText(IMPORT_RECIPE_PROMPT);
        setNotice('Prompt copied.');
       } catch {
-       setNotice('Could not copy the prompt. Use Download agent prompt instead.');
+       setNotice('Could not copy the prompt. Use Download AI prompt instead.');
       }
      }}>Copy prompt</button>
-     <button type="button" onClick={()=>downloadText(IMPORT_RECIPE_PROMPT,'relicrat-import-recipe-prompt.txt','text/plain')}>Download agent prompt</button>
+     <button type="button" onClick={()=>downloadText(IMPORT_RECIPE_PROMPT,'relicrat-import-recipe-prompt.txt','text/plain')}>Download AI prompt</button>
      <button type="button" onClick={()=>void task(async()=>{
       const recipe=await api('imports/recipes/clz-games');
       downloadText(JSON.stringify(recipe,null,2),'clz-games.recipe.json','application/json');
      })}>Download CLZ Games example recipe</button>
     </details>}
     {format==='custom_recipe'&&<>
-     <label htmlFor="csv-recipe-file">Upload import recipe JSON</label>
+     <label htmlFor="csv-recipe-file">Import recipe file (JSON)</label>
      <input id="csv-recipe-file" type="file" accept=".json,application/json" onChange={e=>{
       const selected=e.currentTarget.files?.[0];e.currentTarget.value='';
       if(selected)void task(async()=>{
-       if(selected.size>2048)throw new Error('Use a recipe JSON file of at most 2 KiB.');
+       if(selected.size>2048)throw new Error('Use a recipe JSON file of at most 2 KB.');
        setRecipeText(await selected.text());reset();
       });
      }}/>
@@ -238,7 +238,7 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
      <textarea id="csv-recipe" rows={6} maxLength={2048} value={recipeText} onChange={e=>{setRecipeText(e.target.value);reset();}}/>
     </>}
     <label htmlFor="csv-file">CSV file</label><input ref={input} id="csv-file" type="file" accept=".csv,text/csv" onChange={e=>{setFile(e.target.files?.[0]||null);reset();}} aria-describedby="csv-limits"/>
-    <p id="csv-limits" className="hint">UTF-8, comma-separated, up to 4 MiB and 5,000 rows. Up to 10,000 physical copies per import.</p>
+    <p id="csv-limits" className="hint">CSV file, up to 4 MB and 5,000 rows. One import can add up to 10,000 copies.</p>
     <button className="primary" onClick={()=>void inspect()} disabled={!file||(format==='custom_recipe'&&!recipeText.trim())}>Preview import</button>
    </fieldset>
    {step==='review'&&preview&&<section aria-labelledby="csv-review-heading">
@@ -246,8 +246,8 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
     <h3 ref={heading} tabIndex={-1} id="csv-review-heading">Review the import</h3>
     <p>{file?.name}</p>
     <p><strong>{preview.row_count} valid {preview.row_count===1?'row':'rows'} → {preview.copy_count} physical {preview.copy_count===1?'copy':'copies'} in {collections[source]}.</strong></p>
-    {source==='game_recipe'?<p>Confirm that these rows represent games you own. Mapped release fields create a new release for each row with release details. This import checks for exact-file retries.</p>:<p>A shared catalog ID may refer to more than one physical copy.</p>}
-    <p>Every original column is retained as source information, including storage labels, prices and external IDs.</p>
+    {source==='game_recipe'?<p>Confirm that these rows represent games you own. Mapped release fields create a new release for each row with release details. Importing this same file again will not add copies.</p>:<p>A shared catalog ID may refer to more than one physical copy.</p>}
+    <p>Original columns stay with each copy, including storage labels, prices and external IDs. Storage labels do not assign a location.</p>
     {source==='bluray'&&<p>A movie or box set counts as one owned item, regardless of disc count.</p>}
     {!!preview.warnings?.length&&<div role="status"><p>Review these notes (up to 50):</p><ul>{preview.warnings.map((warning,index)=><li key={index}>Row {warning.row}: {warning.message}</li>)}</ul></div>}
     {preview.repeated_external_ids>0&&<p>{preview.repeated_external_ids} repeated external IDs found. These copies will remain separate.</p>}
@@ -316,8 +316,8 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
    </section>}
    {working&&<p role="status">Working… Keep this page open.</p>}{notice&&<p role="status">{notice}</p>}
    {error&&<p className="error" role="alert">{error}{step==='recover'?' Preview the same file again to check whether an import completed.':''}</p>}
-   <details className="csv-history"><summary>Import history</summary><button disabled={disabled} onClick={()=>void task(()=>history(0))}>Reload import history</button>
-   {historyLoaded&&<>{!batches.length?<p>No imports recorded.</p>:<ul>{batches.slice(0,20).map(b=><li key={b.id}><button disabled={disabled} onClick={()=>void task(()=>sourceRows(b,0))}>{names[b.source]} · {b.copy_count} copies · {new Date(b.created_at).toLocaleString()}</button>{b.source!=='game_recipe'&&<button disabled={disabled} onClick={()=>void task(()=>loadDuplicates(b,0))}>Review possible duplicates</button>}{b.source==='clz'?<button disabled={disabled} onClick={()=>setMappingBatch(b)}>Map storage boxes</button>:<span> · {b.source==='discogs' ? 'Discogs folders are source information, not physical locations.' : b.source==='bluray' ? 'Original packaging and disc details are retained as source information.' : 'Original game fields are retained as source information.'}</span>}</li>)}</ul>}<nav aria-label="Import history pages"><button disabled={disabled||!batchPage} onClick={()=>void task(()=>history(batchPage-1))}>Previous imports</button><span>Page {batchPage+1}</span><button disabled={disabled||batches.length<=20} onClick={()=>void task(()=>history(batchPage+1))}>Next imports</button></nav></>}</details>
+   <details className="csv-history" onToggle={event=>{if(event.currentTarget.open&&!historyLoaded)void task(()=>history(0));}}><summary>Import history</summary>{!historyLoaded&&error&&<button disabled={disabled} onClick={()=>void task(()=>history(0))}>Reload import history</button>}
+   {historyLoaded&&<>{!batches.length?<p>No imports recorded.</p>:<ul>{batches.slice(0,20).map(b=><li key={b.id}><button disabled={disabled} onClick={()=>void task(()=>sourceRows(b,0))}>{names[b.source]} · {b.copy_count} copies · {new Date(b.created_at).toLocaleString()}</button>{b.source!=='game_recipe'&&<button disabled={disabled} onClick={()=>void task(()=>loadDuplicates(b,0))}>Review possible duplicates</button>}{b.source==='clz'?<button disabled={disabled} onClick={()=>setMappingBatch(b)}>Map storage boxes</button>:<span> · {b.source==='discogs' ? 'Discogs folders are not used as storage locations.' : b.source==='bluray' ? 'Original packaging and disc details stay with each copy.' : 'Original game fields stay with each copy.'}</span>}</li>)}</ul>}<nav aria-label="Import history pages"><button disabled={disabled||!batchPage} onClick={()=>void task(()=>history(batchPage-1))}>Previous imports</button><span>Page {batchPage+1}</span><button disabled={disabled||batches.length<=20} onClick={()=>void task(()=>history(batchPage+1))}>Next imports</button></nav></>}</details>
    {duplicates&&<section className="duplicate-review" aria-labelledby="duplicate-review-heading">
     <h3 id="duplicate-review-heading" tabIndex={-1} ref={duplicateHeading}>{comparison?'Compare copies':'Possible duplicates'}</h3>
     <p>{names[duplicates.batch.source]} · {new Date(duplicates.batch.created_at).toLocaleString()}</p>

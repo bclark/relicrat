@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata = {
   title: "RelicRat",
-  description: "Your collection, your story.",
+  description: "A self-hosted inventory for the things you collect.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
