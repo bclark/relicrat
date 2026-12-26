@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -148,6 +148,88 @@ def assign_location(db: Session, copy_id: UUID, location_id: UUID | None,
         stage_location_assignment(db, copy, location_id)
         db.commit()
         return copy
+    except Exception:
+        db.rollback()
+        raise
+
+
+class SelectedCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    expected_storage_revision: int = Field(ge=0, le=2147483646, strict=True)
+
+
+class PathStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    name: str = Field(max_length=250)
+
+
+class MoveCopies(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # The complete destination path the owner reviewed, outermost location first.
+    expected_path: list[PathStep] = Field(min_length=1, max_length=100)
+    copies: list[SelectedCopy] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def distinct_copies(self):
+        if len({item.id for item in self.copies}) != len(self.copies):
+            raise ValueError("Select each physical copy only once")
+        return self
+
+
+@router.post("/{location_id}/move-copies")
+def move_copies(location_id: UUID, payload: MoveCopies, db: Session = Depends(get_db)):
+    try:
+        return assign_locations(db, location_id, payload.copies, payload.expected_path)
+    except AssignmentError as error:
+        raise HTTPException(error.status_code, error.detail) from None
+
+
+def lock_reviewed_path(db: Session, location_id: UUID, expected_path: list[PathStep]) -> None:
+    """Hold the destination and every ancestor as reviewed until the caller commits.
+
+    Shared row locks block renames, moves and deletion of these locations but not
+    other assignments. Take copy locks first, as every other movement does.
+    """
+    current: UUID | None = location_id
+    for step in reversed(expected_path):
+        place = None if current is None else db.scalar(
+            select(StorageLocation).where(StorageLocation.id == current)
+            .with_for_update(read=True).execution_options(populate_existing=True))
+        if place is None or (place.id, place.name) != (step.id, step.name):
+            break
+        current = place.parent_id
+    else:
+        if current is None:
+            return
+    raise AssignmentError(409, "The destination changed. No copies moved. Reload and review its current path.")
+
+
+def assign_locations(db: Session, location_id: UUID, selection: list[SelectedCopy],
+                     expected_path: list[PathStep]):
+    """Move the reviewed selection atomically; reuse each copy's movement history."""
+    try:
+        if db.get(StorageLocation, location_id) is None:
+            raise AssignmentError(404, "Destination not found. Reload locations before moving copies.")
+        revisions = {item.id: item.expected_storage_revision for item in selection}
+        # All batch writers take row locks in UUID order, including overlapping selections.
+        copies = list(db.scalars(select(OwnedCopy).where(OwnedCopy.id.in_(revisions))
+                                .order_by(OwnedCopy.id).with_for_update()
+                                .execution_options(populate_existing=True)))
+        if len(copies) != len(revisions) or any(
+            copy.deleted_at is not None or copy.ownership_status != "owned"
+            or copy.storage_revision != revisions[copy.id] for copy in copies
+        ):
+            raise AssignmentError(409, "Selection changed. No copies moved. Reload the copies and review a new selection.")
+        lock_reviewed_path(db, location_id, expected_path)
+        moved = 0
+        for copy in copies:
+            if copy.storage_location_id != location_id:
+                stage_location_assignment(db, copy, location_id)
+                moved += 1
+        db.commit()
+        return {"moved_count": moved, "unchanged_count": len(copies) - moved}
     except Exception:
         db.rollback()
         raise
