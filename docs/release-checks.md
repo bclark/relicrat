@@ -116,7 +116,18 @@ says nothing about the live backup.
 
 - Use synthetic records, a throwaway owner password and a throwaway recovery
   key pair. Never use the live key, archives, receipts or collection.
-- Use disposable machines that hold nothing else. Never run a Docker prune.
+- Use disposable machines that hold nothing else. Never host them on the NAS or
+  the live worker. Never run a Docker prune.
+- **Never use `worker-ssh` or any NAS path in a rehearsal.**
+  `scripts/worker-ssh.sh` and `scripts/worker-ssh.py` always connect to the real
+  worker. Also keep out `scripts/test-api-remote.py`, `scripts/private-preview.py`,
+  `scripts/provision-worker.py`, `scripts/nas-capture.py` and every
+  `scripts/operations.py` mode except `watch-offsite`.
+- Run only the commands on this page and the exact linked sections it names.
+  Other parts of the linked guides describe the live system.
+- Move files only between machines created for the rehearsal and its independent
+  storage. Type each address from the rehearsal record and verify the host key
+  recorded at creation. Do not use saved SSH aliases.
 - The owner approves the date and scope first. Approval to rehearse is not
   approval to deploy, promote a restore, prune backups or change a destination.
 - Stop at the first failed step. Do not edit an expected hash, loosen a check or
@@ -131,30 +142,140 @@ Two passes are needed. `scripts/rehearse-recovery.py` proves the data and the
 sign-in boundary, then deletes what it restored. A second, retained restore
 lets the owner open the recovered collection.
 
+### A0. Tie every command to one disposable engine
+
+A name does not identify an engine: the live worker and the A4 host share one.
+Apply this section to the source host and to both recovery hosts.
+
+1. When creating each host, use its own console to read the engine ID with
+   `docker --host unix:///var/run/docker.sock info --format '{{.ID}}'`. Save it
+   in the rehearsal record, away from the host. Confirm that it differs from the
+   live worker's ID already in the runbook. Do not query the live worker.
+2. Work in one root `bash` shell on the host itself, never through a remote
+   Docker context. Type the expected ID and the live addresses from the records;
+   do not read them from the host being checked.
+
+```bash
+set -euo pipefail
+umask 077
+unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+docker() { command docker --host unix:///var/run/docker.sock "$@"; }
+EXPECTED_ENGINE_ID='ID_FROM_THE_REHEARSAL_RECORD'
+LIVE_ADDRESSES='NUMERIC_WORKER_AND_NAS_ADDRESSES_FROM_THE_RUNBOOK'
+
+check_engine() {
+  local actual
+  actual="$(docker info --format '{{.ID}}')" || exit 1
+  [ -n "$actual" ] && [ "$actual" = "$EXPECTED_ENGINE_ID" ] || {
+    echo 'STOP: this is not the recorded disposable engine' >&2; exit 1; }
+}
+check_empty() {
+  local found
+  found="$(docker image ls -aq && docker ps -aq && docker volume ls -q)" || exit 1
+  [ -z "$found" ] || { echo 'STOP: the engine is not empty' >&2; exit 1; }
+}
+check_isolated() {
+  local routes address
+  routes="$(ip route show default && ip -6 route show default)" || exit 1
+  [ -z "$routes" ] || { echo 'STOP: a default route exists' >&2; exit 1; }
+  [ -n "$LIVE_ADDRESSES" ] || exit 1
+  for address in $LIVE_ADDRESSES; do
+    if ip route get "$address" >/dev/null 2>&1; then
+      echo 'STOP: a live system has a route' >&2; exit 1
+    fi
+  done
+}
+```
+
+The `docker` function pins every later `docker` and `docker compose` command in
+that shell, including those in the install guide. `backup.py` and
+`rehearse-recovery.py` pin the same socket themselves. A failed check closes the
+shell. That is a stop, not a prompt to retry. In a new shell, run this block
+again before anything else.
+
+`ip route get` only consults the routing table; it sends nothing to the live
+system. Also read `ip route show table all` and `ip -6 route show table all`.
+Any mismatch, unexpected route or doubt means stop.
+
 ### A1. Prepare the synthetic backup
 
-1. Install the exact candidate on a disposable source host with the
-   [Linux install guide](linux-compose-install.md).
-2. Add at least two copies, each with a different photo, and a box inside
+1. Create a disposable source host with any name except `relicrat-worker`.
+   Complete A0, then run `check_engine` and `check_empty`. This host needs
+   internet access to build, so the network it is created on must block the live
+   worker and the NAS. Confirm that from the network configuration, not by
+   contacting them.
+2. In the A0 shell, install the exact candidate using only the
+   [install section](linux-compose-install.md#install) of the Linux guide. Then
+   remove the default routes and run `check_isolated`.
+3. Add at least two copies, each with a different photo, and a box inside
    another location. Move one copy twice and edit one detail. Record a private
    fixture list: copy IDs, photo SHA-256 values, full location paths, the order
    of the moves and the detail edit.
-3. Capture with `scripts/backup.py create`, giving the source engine's name
-   with `--engine`. Without it, the command accepts only an engine named
-   `relicrat-worker`.
-4. Build and encrypt the capsule by following
-   [off-host backup](off-host-backup.md#repeat-a-capture), using the throwaway
-   certificate. Record the archive and `source.tar` SHA-256 values in a trusted
-   receipt kept apart from the archive.
-5. Store the encrypted archive on storage that is not the source host or either
-   recovery host. Shut the source host down before restoring.
+4. On a separate disposable authentication machine, create a throwaway key pair
+   with the `openssl req` command under
+   [key custody](off-host-backup.md#key-custody). Only that command applies.
+   Copy the certificate, never the key, to the source host.
+5. Capture, package and encrypt on the source host, from the candidate checkout
+   and in the shell used for the install. The sequence is untested.
+
+```bash
+CAPSULE=/private/rehearsal/capsule
+SOURCE_ENGINE_NAME='NAME_FROM_THE_REHEARSAL_RECORD'
+EXACT_SHA='FULL_CANDIDATE_SHA'
+check_engine
+check_isolated
+mkdir -m 700 "$CAPSULE"
+python3 scripts/backup.py create --engine "$SOURCE_ENGINE_NAME" \
+  --compose compose.linux.yaml --project relicrat --offline-confirmed \
+  "$CAPSULE/backup"
+
+image_of() {
+  local container
+  container="$(docker compose -p relicrat -f compose.linux.yaml ps -q "$1")"
+  docker inspect --format '{{.Image}}' "$container"
+}
+api="$(image_of api)"
+db="$(image_of db)"
+web="$(image_of web)"
+docker image save --output "$CAPSULE/images.tar" "$api" "$db" "$web"
+gzip "$CAPSULE/images.tar"
+git archive --format=tar --output="$CAPSULE/source.tar" "$EXACT_SHA"
+
+python3 - "$CAPSULE" "$EXACT_SHA" "$api" "$db" "$web" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+root, commit, api, db, web = Path(sys.argv[1]), *sys.argv[2:]
+(root / 'image-ids.json').write_text(json.dumps({'api': api, 'db': db, 'web': web}))
+files = {}
+for path in sorted(p for p in root.rglob('*') if p.is_file()):
+    with path.open('rb') as stream:
+        files[path.relative_to(root).as_posix()] = hashlib.file_digest(stream, 'sha256').hexdigest()
+assert len(files) == 7, 'Unexpected capsule files'
+(root / 'capsule.json').write_text(json.dumps({
+    'format': 1, 'source_commit': commit,
+    'owner_credentials_included': False, 'files': files}, indent=2))
+PY
+
+ARCHIVE=/private/rehearsal/archive.tar.cms
+test ! -e "$ARCHIVE" && test ! -e "$ARCHIVE.partial"
+tar -cf - -C "$CAPSULE" . | openssl cms -encrypt -binary -aes-256-gcm \
+  -stream -outform DER -out "$ARCHIVE.partial" /private/rehearsal/recipient-cert.pem
+mv "$ARCHIVE.partial" "$ARCHIVE"
+sha256sum "$ARCHIVE" "$CAPSULE/source.tar"
+```
+
+6. Record both SHA-256 values in a trusted receipt kept apart from the archive.
+   Copy only the encrypted archive to storage that is not the source host, a
+   recovery host, the NAS or the live off-site destination. Shut the source host
+   down before restoring.
 
 ### A2. Retrieve and authenticate
 
 Note the UTC start time once the recovery hosts, archive and key are available.
 The clock runs through A4, so it includes A3; record the A3 duration too.
 Record retrieval time separately, as the policy asks. Copy the archive back
-from the independent storage, even if a nearer copy exists, then run:
+from the independent storage to the disposable authentication machine, even if a
+nearer copy exists, then run:
 
 ```sh
 python3 scripts/recovery-capsule.py \
@@ -168,15 +289,25 @@ python3 scripts/recovery-capsule.py \
 The script treats both hash options as optional. This rehearsal requires them.
 It authenticates the envelope before extraction, then checks the members,
 hashes, source and saved image identities. The verified capsule is at
-`/private/authenticated/capsule`.
+`/private/authenticated/capsule`. Transfer only that directory to each recovery
+host. The key stays on the authentication machine.
 
 ### A3. Verify the data on an empty host
 
-Use a fresh host as described in
-[replacement recovery](replacement-recovery.md#verify-an-independently-stored-backup)
-and run `scripts/rehearse-recovery.py` with `--start-private-app`. It needs root
-because it restarts Docker. It refuses an engine with the wrong ID, one named
-`relicrat-worker`, any existing image, container or volume, or a default
+Create a fresh recovery host with any name except `relicrat-worker`. Complete
+A0, then run `check_engine`, `check_empty` and `check_isolated`. From a copy of
+the exact candidate source on that host, run:
+
+```bash
+python3 scripts/rehearse-recovery.py \
+  --expected-engine "$EXPECTED_ENGINE_ID" \
+  --capsule /private/rehearsal/capsule --destination /private/rehearsal/a3 \
+  --source-commit EXACT_SHA --source-sha256 SOURCE_TAR_SHA256 \
+  --start-private-app
+```
+
+It needs root because it restarts Docker on that host. It repeats the ID and
+empty-store checks, and refuses an engine named `relicrat-worker` or a default
 network route.
 
 | Required proof | Where it comes from |
@@ -191,42 +322,148 @@ Copy the private `receipt.json` off the host before discarding it.
 
 ### A4. Open the recovered collection
 
-The recovery clock stops at the end of step 5. Use a second fresh, isolated disposable
-host. `scripts/backup.py restore` accepts only an engine named
-`relicrat-worker` and has no option to change that, so this host must be given
-that name when it is created. Confirm by engine ID that it is not the live
-worker and that it cannot reach it. If either is uncertain, stop.
+Use a second fresh recovery host. The `scripts/backup.py restore` command
+accepts only an engine named `relicrat-worker` and has no option to change
+that, so give this host that name when it is created. The name is therefore no
+protection here. The A0 engine ID and isolation checks are.
 
-1. Transfer the verified capsule and load its images with
-   `docker image load --input images.tar.gz`. Compare the IDs with
-   `image-ids.json`.
-2. Unpack the capsule's `source.tar` and use that copy of `scripts/backup.py
-   restore` with a new destination. Require `verified` in `restore.json`.
-3. Create a new password hash and session secret with
-   `scripts/configure-owner.py`. The restored `compose.json` has no web service
-   or owner settings. Add them in a private override that uses the captured web
-   image and the environment names in [`compose.linux.yaml`](../compose.linux.yaml).
-   Publish no ports. No script performs this step, and this sequence is
-   untested; record the exact commands in the runbook.
-4. Reach the app through the loopback relay in the
-   [install guide](linux-compose-install.md#install), adapted to the restored
-   project.
-5. The owner signs in, finds a fixture copy in its box and opens its photo.
-   Record the UTC end time.
-6. Check every fixture copy's ID, location path, moves and detail edit against
+This sequence is **untested**. No script performs it. Record the commands
+actually used in the runbook.
+
+1. Complete A0 in a new root shell. Before changing anything, run every check,
+   then load and compare the saved images:
+
+```bash
+check_engine
+check_empty
+check_isolated
+RUN=/private/rehearsal
+CAPSULE="$RUN/capsule"
+field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
+docker image load --input "$CAPSULE/images.tar.gz"
+for service in api db web; do
+  expected="$(field "$CAPSULE/image-ids.json" "$service")"
+  actual="$(docker image inspect --format '{{.Id}}' "$expected")"
+  test "$actual" = "$expected"
+done
+WEB_IMAGE="$(field "$CAPSULE/image-ids.json" web)"
+export WEB_IMAGE
+```
+
+2. Restore with the archived source. Check the engine again immediately before:
+
+```bash
+mkdir -m 700 "$RUN/source"
+tar -xf "$CAPSULE/source.tar" -C "$RUN/source"
+check_engine
+check_isolated
+python3 "$RUN/source/scripts/backup.py" restore "$CAPSULE/backup" "$RUN/restored"
+test "$(field "$RUN/restored/restore.json" status)" = verified
+PROJECT="$(field "$RUN/restored/restore.json" project)"
+[[ "$PROJECT" =~ ^relicrat-restore-[0-9a-f]{16}$ ]]
+```
+
+3. Create a throwaway owner configuration at the prompts:
+
+```bash
+python3 "$RUN/source/scripts/configure-owner.py" --origin http://127.0.0.1:3000 \
+  --allow-loopback-http --output "$RUN/owner.env"
+```
+
+The restored `compose.json` has no web service or owner settings. Save this
+override as `/private/rehearsal/override.yaml`. It publishes no ports:
+
+```yaml
+services:
+  api:
+    environment:
+      RELICRAT_OWNER_PASSWORD_HASH: ${RELICRAT_OWNER_PASSWORD_HASH:?}
+      RELICRAT_SESSION_SECRET: ${RELICRAT_SESSION_SECRET:?}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  web:
+    image: ${WEB_IMAGE:?}
+    environment:
+      RELICRAT_API_URL: http://api:8000
+      RELICRAT_WEB_ORIGIN: ${RELICRAT_WEB_ORIGIN:?}
+      RELICRAT_ALLOW_LOOPBACK_HTTP: ${RELICRAT_ALLOW_LOOPBACK_HTTP:?}
+      NEXT_TELEMETRY_DISABLED: '1'
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+```
+
+4. Restore leaves the API and web stopped. Start them with the exact restored
+   project and files. `--wait` fails unless all three services become healthy.
+   Do not open the relay until this block succeeds:
+
+```bash
+restored() {
+  docker compose --env-file "$RUN/owner.env" -p "$PROJECT" \
+    -f "$RUN/restored/compose.json" -f "$RUN/override.yaml" "$@"
+}
+check_engine
+restored up -d --no-build --pull never --wait --wait-timeout 120 db api web
+for service in db api web; do
+  container="$(restored ps -q "$service")"
+  state="$(docker inspect --format '{{.State.Health.Status}} {{len .HostConfig.PortBindings}}' "$container")"
+  test "$state" = 'healthy 0'
+done
+```
+
+5. Open the loopback relay on this host, confirm that a guest is refused, and
+   leave the relay running:
+
+```bash
+check_engine
+web_container="$(restored ps -q web)"
+web_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$web_container")"
+test -n "$web_ip"
+socat TCP4-LISTEN:3000,bind=127.0.0.1,reuseaddr,fork "TCP4:$web_ip:3000" &
+relay_pid=$!
+sleep 1
+guest="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/v1/inventory)"
+test "$guest" = 401
+```
+
+6. The owner signs in, finds a fixture copy in its box and opens its photo.
+   For a browser on another machine, tunnel only to this disposable host's
+   recorded address. Record the UTC end time; the recovery clock stops here.
+7. Check every fixture copy's ID, location path, moves and detail edit against
    the A1 list. Download each photo and compare its SHA-256.
 
 ### A5. Finish
 
 A pass needs every check in A2 to A4 and an elapsed time inside the policy
-target. After the record is saved, remove only the disposable hosts, volumes
-and keys created for this rehearsal.
+target. Save the record first. Then, in the A4 shell, recheck the engine and
+remove only the restored project:
+
+```bash
+check_engine
+check_isolated
+[[ "$PROJECT" =~ ^relicrat-restore-[0-9a-f]{16}$ ]]
+kill "$relay_pid"
+restored down --volumes
+left="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" &&
+  docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" &&
+  docker network ls -q --filter "label=com.docker.compose.project=$PROJECT")"
+test -z "$left"
+```
+
+If the ID check fails, remove nothing and escalate. Finally, delete the
+machines, synthetic archive and throwaway keys created for this rehearsal, each
+matched to its creation record rather than its name.
 
 ### Stop and failure criteria
 
 | Condition | Action |
 | --- | --- |
-| Engine identity in doubt, live system reachable, or real data or a live key found | **Stop at once.** Change nothing further and escalate as urgent. |
+| Engine ID differs from its record or is in doubt, a live system has a route, or real data or a live key is found | **Stop at once.** Change nothing further and escalate as urgent. |
 | Checksum, authentication, member, source or image mismatch | **Stop.** Fail. Keep the archive and partial output private; do not extract or reuse them. |
 | Row, migration, media, count or fixture mismatch | **Stop.** Fail. Leave the restored project offline for inspection. |
 | Sign-in fails, or a guest can read inventory | **Stop.** Fail. Shut the restored app down. |
@@ -248,12 +485,20 @@ like a real one. Tell the owner the time window in advance.
 
 1. Confirm the live watcher is healthy and has no open incident. If it has one,
    deal with that first.
-2. On the watcher host, create a new private directory (mode 0700) for the
-   rehearsal's own config, receipt and state file. Never point the live watcher
-   at a synthetic receipt, and never reuse its state file.
-3. Copy the config shape from the [backup policy](backup-policy.md#alerts), with
-   mode 0600. Point it at the synthetic receipt.
-4. Write the receipt below with mode 0600. Its capture time must not be later
+2. Use a disposable Linux host for the isolated pass. The delivery pass is the
+   one exception to the disposable-machine rule: it runs on the existing watcher
+   host, because that is where the owner's notifier works. It needs the owner's
+   approval for that host. If the watcher runs on the NAS or the live worker, do
+   not run the delivery pass; record it as not run and ask the owner.
+3. For each pass, create a new private directory (mode 0700) for the rehearsal's
+   own config, receipt and state file. Never point the live watcher at a
+   synthetic receipt, and never reuse its state file.
+4. Write a new config, mode 0600, using only the JSON shape in the
+   [backup policy](backup-policy.md#alerts). Do not copy the live config. Point
+   `offsite_receipt` at the synthetic receipt. Set `notify_command` to the
+   isolated receiver, or to the owner's existing notifier for the delivery pass.
+   No other setting is needed.
+5. Write the receipt below with mode 0600. Its capture time must not be later
    than its completion time, and neither may be in the future.
 
 ```json
@@ -273,9 +518,9 @@ like a real one. Tell the owner the time window in advance.
 
 ### B2. Run
 
-Run the sequence twice. First use an isolated receiver that appends stdin to a
-private file. If that passes, start again with a new state file and the owner's
-existing notifier, without changing its destination, and skip step 4. Start between 05:00 and
+Run the sequence twice. The isolated pass uses a receiver that appends stdin to a
+private file. If it passes, start the delivery pass with a new state file and the
+owner's existing notifier, without changing its destination, and skip step 4. Start between 05:00 and
 22:00 in the configured timezone, and avoid a daylight-saving change, so the
 capture ages below give the listed states.
 
@@ -303,8 +548,9 @@ endpoint accepted the notice, not that the owner saw it.
 
 ### B3. Finish
 
-Confirm the live watcher's config, state file and schedule are unchanged, then
-remove only the rehearsal directory. Record separately, as **live** evidence,
+Confirm the live watcher's config and schedule are unchanged and that its state
+file was not written by the rehearsal. Then remove only the rehearsal
+directories. Record separately, as **live** evidence,
 that the live watcher is scheduled as the policy requires. This rehearsal does
 not test that schedule.
 
@@ -337,9 +583,14 @@ not test that schedule.
 These limits were found by reading the current scripts and workflow. They need
 separate changes; this page does not work around them.
 
-- `backup.py restore` accepts only an engine named `relicrat-worker`. This also
-  affects a real recovery that follows
-  [replacement recovery](replacement-recovery.md) on a host with another name.
+- The `backup.py restore` command checks for an engine named `relicrat-worker`.
+  Step 4 of the [recovery sequence](replacement-recovery.md#recovery-sequence)
+  uses that command, so it **fails on a replacement host with any other name**.
+  `rehearse-recovery.py` does not reveal this: it calls the restore function
+  directly, which bypasses the name check. A passing A3 therefore does not prove
+  that the documented recovery command works.
+- `worker-ssh.py` has a fixed live destination, so the transfer in the
+  [off-host backup](off-host-backup.md) guide cannot be used in a rehearsal.
 - No script builds a capsule outside the private NAS setup, splits or rejoins
   off-site parts, or starts a restored app that is meant to be kept.
 - `rehearse-recovery.py` checks that a signed-in inventory request succeeds. It

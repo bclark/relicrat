@@ -42,6 +42,8 @@ separately; old captured sessions must not become the restored login setup.
    It creates fresh volumes and compares every row, migration and media checksum.
    It starts only the database and verification helpers. Keep any failure private
    and offline; preserve its receipt and the original encrypted archive.
+   **Known limit:** this command currently fails unless the host's Docker engine
+   is named `relicrat-worker`. See [known gaps](release-checks.md#known-gaps).
 5. **Prepare access separately.** After offline verification, create a new owner
    password hash and session secret with the matching source's owner setup tool.
    Recreate private Compose/HTTPS/SSH access deliberately. Do not use captured
