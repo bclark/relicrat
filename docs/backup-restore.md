@@ -94,7 +94,8 @@ without `--engine`. Never rename the live host, replace the archived script or
 edit an authenticated capsule to bypass the requirement.
 
 The restore directory must not exist. Both exact image IDs recorded in the backup
-must already exist in the worker Docker engine; the command never pulls a tag.
+must already exist in the Docker engine that will run the restore; the command
+never pulls a tag.
 Keep the matching application source and separately preserve both images using
 `docker image save` if the backup must survive image-cache loss. To recover after
 an engine rebuild, load those trusted saved images first. The bundle alone is

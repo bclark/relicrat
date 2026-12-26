@@ -376,7 +376,8 @@ Copy the private `receipt.json` off the host before discarding it.
 
 ### A4. Open the recovered collection
 
-Use a second fresh recovery host with a name different from `relicrat-worker`.
+For a backup from the current release, use a second fresh recovery host with a
+name different from `relicrat-worker`.
 Record its intended engine name as well as its independent engine ID. Pass that
 name explicitly to the archived `scripts/backup.py restore` command. The name
 guard supplements the A0 engine ID and isolation checks; keep all of them.
