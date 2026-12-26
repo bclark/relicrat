@@ -55,7 +55,8 @@ The notifier reads a JSON line with `check` and `state` on stdin. Configure it
 to deliver to the owner and return zero only after the delivery endpoint accepts
 the notice. It receives no collection data, backup path or key. Report watcher
 process failures through the host's service monitor. Test delivery to the owner
-before relying on that installation.
+before relying on that installation. The [release checks](release-checks.md)
+plan a synthetic delivery test and the recurring restore rehearsal.
 
 When using `operations.py sync-evidence`, the publisher writes `offsite.json`
 only when the verified copied-restore and off-site receipts match on source
