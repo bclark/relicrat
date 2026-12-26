@@ -6,12 +6,20 @@ Keep the filled sheet private. Do not commit it or paste it into Linear.
 
 - Date:
 - Observer:
-- Candidate SHA:
+- Intended candidate SHA (before the session):
+- Confirmed SHA after checkout (`git rev-parse HEAD`):
+- SHA match? yes / no
 - Host (Ubuntu, Docker, Compose, architecture):
 - Desktop browser and version:
 - Phone model, OS, browser and version:
+- USB cable and `adb` present? yes / no
 - Safari attempted? yes / no
 - Real barcode scan attempted? yes / no
+- Collector opened `docs/first-run-study`? yes / no
+- Collector noticed a password was required? yes / no / not tested
+- Collector signed in later with that password? yes / no / not tested
+- Photographed copy title:
+- Made-up place name used:
 
 ## How to mark a step
 
@@ -43,14 +51,18 @@ Leave outcome and severity blank when coverage is **not tested**.
 | Step | Coverage | What happened | Outcome | Severity |
 | --- | --- | --- | --- | --- |
 | 1. Follow the Linux Compose install guide through a running app | tested / not tested | | | |
-| 2. Create the owner and sign in | tested / not tested | | | |
-| 3. Add a photographed copy of the stand-in object | tested / not tested | | | |
-| 4. Choose an import preset and preview the synthetic CSV | tested / not tested | | | |
-| 5. Explicitly confirm and import the previewed CSV | tested / not tested | | | |
-| 6. Desktop: find a copy and see its location | tested / not tested | | | |
-| 7. Phone: find a copy and see its location | tested / not tested | | | |
-| 8. Optional: Safari sign-in and find-and-locate | tested / not tested | | | |
-| 9. Optional: real barcode scan | tested / not tested | | | |
+| 2. Create the owner | tested / not tested | | | |
+| 3. Sign in | tested / not tested | | | |
+| 4. Add a photographed copy of the stand-in object | tested / not tested | | | |
+| 5. Record that the object is kept in a made-up place | tested / not tested | | | |
+| 6. Choose an import preset and preview the synthetic CSV | tested / not tested | | | |
+| 7. Explicitly confirm and import the previewed CSV | tested / not tested | | | |
+| 8. Desktop: find the photographed copy and show its place | tested / not tested | | | |
+| 9. Phone: find that same photographed copy and show its place | tested / not tested | | | |
+| 10. Optional: Safari sign-in and find-and-locate of that same copy | tested / not tested | | | |
+| 11. Optional: real barcode scan | tested / not tested | | | |
+
+If the photographed copy still shows **Unassigned**, mark step 5 as not completed and do not treat steps 8 or 9 as a location pass.
 
 Preset the collector chose for the CSV:
 
