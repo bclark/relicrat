@@ -582,3 +582,27 @@ unchanged. See [the bulk surface record](../../.impeccable/surfaces/bulk-copy-mo
 for evidence and [the behavior contract](../bulk-copy-moves.md) for scope and atomic
 save semantics. Final checks and develop integration are recorded in
 [PR #147](https://github.com/bclark/relicrat/pull/147); deployment remains separate.
+
+### Design system and list corrections · December 26, 2026
+
+The owner asked for a RelicRat design system before the next rollout and asked
+for recommendations to be used where a choice was open. The system was built from
+this repository and checked against the running app with synthetic data. It holds
+the theme tokens, type and spacing scales, writing rules, 26 component previews
+and the existing marks. `DESIGN.md` stays the record in this repository.
+
+Working choices, each open to change by the owner:
+
+- Brand colors keep the five values in the [brand brief](../brand/RELICRAT_BRAND.md#5-color-system).
+  Forest and gold are for brand artwork and stay out of app screens. Gold is
+  decoration, never text on ivory or white.
+- The app keeps the system sans stack. No web font is added.
+- The revision-2 wordmark, head marks and mascot poses are used as working
+  versions. Their exact shapes remain proposed.
+
+Implemented for review: the last-opened row is readable on odd and even rows,
+list titles use ink, row content is centered, cover titles align left, no-photo
+letters are centered, selection checkboxes use the accent, and the browser and
+Add an item panels take the theme's panel corners. No theme schema, API or
+layout change. Unpublished design work in other checkouts still has to be
+compared with this record. Deployment remains separate.
