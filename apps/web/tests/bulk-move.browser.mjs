@@ -276,3 +276,84 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   assert.equal(submissions,3);
  });
 }
+
+for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{width:390,height:840}]]){
+ test(`label storage places and keep the move review across width changes on ${layout}`,async t=>{
+  const context=await browser.newContext({viewport});t.after(()=>context.close());
+  const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+  await post('auth/login',{password:'synthetic-only-owner-password'});
+  const prefix=`Synthetic review ${layout}`;
+  const box=await post('storage-locations',{name:`${prefix} long box with a name that must never be cut short`});
+  const target=await post('storage-locations',{name:`${prefix} target`});
+  const placed=[];
+  for(const [title,collection_type] of [['comic','comic'],['album','record']]){
+   const copy=await post('inventory',{title:`${prefix} ${title}`,collection_type});
+   await post(`inventory/${copy.id}/location`,{storage_location_id:box.id,expected_storage_revision:0});placed.push(copy);
+  }
+  const loose=await post('inventory',{title:`${prefix} loose`,collection_type:'other'});
+  const twinBox=await post('storage-locations',{name:box.name,parent_id:target.id});
+  const twin=await post('inventory',{title:`${prefix} twin`,collection_type:'other'});
+  await post(`inventory/${twin.id}/location`,{storage_location_id:twinBox.id,expected_storage_revision:0});
+  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
+  await page.goto(base);await chooseCollection(page,'');
+  await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+  for(const copy of [...placed,loose,twin])await page.locator(`#copy-row-${copy.id}`).waitFor();
+
+  // A saved place reads as a label for every item type, with its whole name.
+  for(const copy of placed){
+   const label=page.locator(`#copy-row-${copy.id} .copy-location`);
+   assert.equal(await label.innerText(),box.name);
+   assert.ok(await label.evaluate(node=>parseFloat(getComputedStyle(node).borderTopWidth)>0&&node.scrollWidth<=node.clientWidth),'Label is outlined and not truncated');
+   assert.equal(await page.locator(`#copy-row-${copy.id}`).getByText(box.name).filter({visible:true}).count(),1,'The place is shown once');
+  }
+  assert.equal(await page.locator(`#copy-row-${loose.id} .copy-location`).evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');
+
+  for(const copy of placed)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
+  const choose=async()=>{await page.getByLabel('Move selected copies to',{exact:true}).selectOption(target.id);await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('h4:focus').filter({hasText:`Review move to ${target.name}`}).waitFor();};
+  await choose();
+  const dialog=page.getByRole('dialog',{name:`Review move to ${target.name}`});
+  const route=await dialog.locator('.move-route dd').allInnerTexts();
+  assert.deepEqual(route,[box.name,target.name]);
+  // Places are counted by identity, because two boxes can share a name.
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${twin.id}`)}).getByRole('checkbox').check();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'2 places');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${twin.id}`)}).getByRole('checkbox').uncheck();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${loose.id}`)}).getByRole('checkbox').check();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'1 place and unassigned');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${loose.id}`)}).getByRole('checkbox').uncheck();await choose();
+  const confirmation=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
+  await confirmation.check();
+  for(const width of [390,800,1440,viewport.width]){
+   await page.setViewportSize({...viewport,width});
+   await page.waitForFunction(compact=>document.querySelector('.move-review')?.matches(':modal')===compact,width<760);
+   assert.ok(await confirmation.isChecked(),'A width change keeps the review');
+   assert.equal(await page.locator('.move-review-selection').isVisible(),width>=1000);
+   assert.ok(await page.getByRole('button',{name:'Move 2 copies',exact:true}).isEnabled());
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow');
+  }
+
+  if(layout==='mobile'){
+   // Escape, or the phone's Back gesture, returns to the selection without moving anything.
+   await page.keyboard.press('Escape');
+   await page.locator('h3:focus').filter({hasText:'2 copies selected'}).waitFor();
+   await choose();
+   assert.equal(await confirmation.isChecked(),false,'A new review needs a new confirmation');
+   // A browser may close a dialog without asking; an unfinished save must stay on screen.
+   let release;const held=new Promise(resolve=>{release=resolve;});
+   await page.route('**/move-copies',async r=>{await held;await r.continue();});
+   await confirmation.check();await page.getByRole('button',{name:'Move 2 copies',exact:true}).click();
+   await dialog.getByText('Saving move… Keep this page open.').waitFor();
+   await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+   await page.evaluate(()=>document.querySelector('.move-review').close());
+   await page.waitForFunction(()=>document.querySelector('.move-review')?.matches(':modal'));
+   await dialog.getByText('Saving move… Keep this page open.').waitFor();
+   release();
+   await page.getByRole('status').filter({hasText:`Moved 2 copies to ${target.name}.`}).waitFor();
+  }
+ });
+}
