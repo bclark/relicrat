@@ -32,7 +32,11 @@ test('whole-collection groups browse large synthetic Comics/Albums and preserve 
  await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic album 000');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Synthetic artist 00 1 copy · Open group',exact:true}).waitFor();
  await page.getByRole('button',{name:'Clear search',exact:true}).click();await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic unknown artist');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Artist not recorded 1 copy · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});if(await page.getByRole('button',{name:'Back to collection',exact:true}).isVisible())await page.getByRole('button',{name:'Back to collection',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.RELICRAT_SCREENSHOTS)await page.locator('.collection').screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS)+'/groups-mobile.png'});
- await page.getByRole('button',{name:/^Filters(?: \(\d+\))?$/,exact:true}).click();await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
+ await page.getByRole('button',{name:/^Filters(?: \(\d+\))?$/,exact:true}).click();
+ await page.getByLabel('Browse view',{exact:true}).selectOption('groups');
+ await page.getByRole('button',{name:'Artist not recorded 1 copy · Open group',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).count(),0);
+ await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
  const original=await(await context.request.get(base+'/api/v1/inventory/'+(await unknown.json()).id)).json();assert.equal(original.title,'Synthetic unknown artist');
 });
 
