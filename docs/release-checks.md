@@ -27,9 +27,9 @@ makes a new candidate, and these checks start again.
 | --- | --- | --- |
 | Clean install | CI job `Private Linux Compose install` | CI runs it; operator records it |
 | Populated upgrade from v0.1.0 | CI job `Private Linux Compose install (v0.1.0 upgrade)` | CI runs it; operator records it |
-| API, migrations and missed-backup logic | CI job `API and migrations`, which runs `scripts/test-api.sh` and `scripts/test_operations.py` | CI runs it; operator records it |
+| API, migrations, missed-backup logic and backup script | CI job `API and migrations`, which runs `scripts/test-api.sh`, `scripts/test_operations.py` and `scripts/test_backup.py` | CI runs it; operator records it |
 | Web and import regressions | CI jobs `Web build and tests` and `CSV import browser regression` | CI runs it; operator records it |
-| Recovery tool tests | The commands below. CI does not run them. | Operator |
+| Recovery tool tests | The commands below. CI runs only the backup script tests. | Operator |
 | Rehearsal currency | Confirm that the last restore and alert rehearsals are inside their cadence and that nothing in the "Also after" column below has changed since | Operator |
 | Live backup age | Read the newest verified off-site receipt. Do not start a backup for this check. | Operator |
 | Release decision, including every exception | Review the completed record | Owner |
