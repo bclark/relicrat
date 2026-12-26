@@ -15,8 +15,13 @@ move loads its current location and history.
 
 The review is one dialog. It sits in the page on wider screens and becomes a modal
 sheet below 760px. Resizing or rotating keeps the selection, reviewed path and
-confirmation. In the sheet, Escape or the phone Back gesture returns to the selection. While a
-move is saving, or its outcome needs inspection, the dialog stays open.
+confirmation. In the sheet, Escape or Change selection returns to the selection.
+While a move is saving, or its outcome needs inspection, the dialog stays open.
+
+The phone Back gesture has not been tested on a device. Chrome on Android should
+treat it like Escape. On an iPhone, swiping back may leave the page, which loses the
+selection. Use Change selection to go back safely. Nothing moves until the move
+button is pressed.
 
 ## Atomic writes and retained history
 

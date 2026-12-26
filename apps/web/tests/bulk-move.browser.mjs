@@ -337,8 +337,18 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow');
   }
 
+  if(layout==='desktop'){
+   // A long place name must not squeeze the title out of the selected copies.
+   for(const width of [1440,1000]){
+    await page.setViewportSize({width,height:1050});
+    const titles=await page.locator('.move-review-selection .copy-identity > strong').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().width));
+    assert.equal(titles.length,2);
+    assert.ok(titles.every(size=>size>=80),`Titles stay readable at ${width}px: ${titles}`);
+   }
+   await page.setViewportSize(viewport);
+  }
   if(layout==='mobile'){
-   // Escape, or the phone's Back gesture, returns to the selection without moving anything.
+   // Escape returns to the selection without moving anything. A phone's Back gesture isn't covered here.
    await page.keyboard.press('Escape');
    await page.locator('h3:focus').filter({hasText:'2 copies selected'}).waitFor();
    await choose();

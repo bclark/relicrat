@@ -1134,7 +1134,7 @@ footer {
  .move-review-selection { display:block; }
  .move-review-selection h3 { margin:0 0 12px; }
  .move-review-selection .copy-columns { display:none; }
- .collection-journey .move-review-selection .copy-row { grid-template-columns:minmax(0,1fr) auto; }
+ .collection-journey .move-review-selection .copy-row { grid-template-columns:minmax(0,1fr) fit-content(50%); }
  .collection-journey .move-review-selection .copy-edition { display:none; }
 }
 @media(max-width:759px) {
