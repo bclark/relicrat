@@ -75,9 +75,22 @@ with edits to the bundle.
 
 ```sh
 python3 scripts/backup.py restore \
+  --engine EXPECTED_REPLACEMENT_ENGINE_NAME \
   /absolute/private/backups/COMPLETED_BACKUP_DIRECTORY \
   /absolute/private/restores/NEW_RESTORE_DIRECTORY
 ```
+
+Supply the intended local Docker engine name explicitly with `--engine`; omitting
+it requires `relicrat-worker`, as before. Empty, unreadable or mismatched names
+stop the command before restore creates files or Docker resources. The socket
+remains pinned to `unix:///var/run/docker.sock`; a name is not authentication.
+
+Recovery uses `scripts/backup.py` from the source archived inside the backup.
+A backup from a release without this option still requires `relicrat-worker`.
+For that backup, create a separate replacement host with that engine name and
+verify its independent engine ID and isolation before using the archived command
+without `--engine`. Never rename the live host, replace the archived script or
+edit an authenticated capsule to bypass the requirement.
 
 The restore directory must not exist. Both exact image IDs recorded in the backup
 must already exist in the worker Docker engine; the command never pulls a tag.

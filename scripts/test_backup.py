@@ -6,6 +6,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('backup', Path(__file__).with_name('backup.py'))
 backup = importlib.util.module_from_spec(spec)
@@ -13,6 +14,58 @@ spec.loader.exec_module(backup)
 
 
 class BackupTests(unittest.TestCase):
+    def test_main_engine_guard(self):
+        for operation in ('create', 'restore'):
+            for option, actual, accepted in (
+                (None, 'relicrat-worker\n', True),
+                ('replacement-test', 'replacement-test\n', True),
+                (None, 'wrong-host\n', False),
+                ('replacement-test', 'wrong-host\n', False),
+                ('', 'replacement-test\n', False),
+                ('', '', False),
+                (None, '', False),
+                ('replacement-test', '\n', False),
+                ('replacement-test', backup.subprocess.CalledProcessError(1, 'docker'), False),
+                ('replacement-test', OSError('docker unavailable'), False),
+            ):
+                with self.subTest(operation=operation, option=option, actual=actual), tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    argv = ['backup.py', operation]
+                    if option is not None:
+                        argv += ['--engine', option]
+                    if operation == 'create':
+                        argv += ['--compose', str(root / 'compose.yaml'), '--project', 'synthetic',
+                                 '--offline-confirmed', str(root / 'backup')]
+                    else:
+                        argv += [str(root / 'backup'), str(root / 'restored')]
+                    with patch.object(backup.sys, 'argv', argv), \
+                         patch.object(backup.subprocess, 'check_output') as docker, \
+                         patch.object(backup, 'restore') as restore, \
+                         patch.object(backup, 'backup') as capture, \
+                         patch.object(backup, 'run') as run, \
+                         patch.object(backup.os, 'umask'), \
+                         patch.object(backup.signal, 'signal'):
+                        if isinstance(actual, Exception):
+                            docker.side_effect = actual
+                        else:
+                            docker.return_value = actual
+                        if accepted:
+                            backup.main()
+                            called = capture if operation == 'create' else restore
+                            called.assert_called_once()
+                            self.assertEqual(called.call_args.args[0].engine, option or 'relicrat-worker')
+                        else:
+                            with self.assertRaises((RuntimeError, backup.subprocess.CalledProcessError, OSError)):
+                                backup.main()
+                            restore.assert_not_called()
+                            capture.assert_not_called()
+                        self.assertEqual(list(root.iterdir()), [])
+                        run.assert_not_called()
+                        if docker.called:
+                            docker.assert_called_once_with(
+                                ['docker', '--host', 'unix:///var/run/docker.sock', 'info', '--format', '{{.Name}}'],
+                                text=True)
+
     def bundle(self, root):
         for name in backup.FILES:
             (root / name).write_bytes(b'synthetic')

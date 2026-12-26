@@ -1,6 +1,9 @@
 # Developer scripts
 
 - `python3 scripts/backup.py create ...` / `restore ...`: offline synthetic operator backup and fresh verified restore; see [the runbook](../docs/backup-restore.md).
+  Both commands accept `--engine NAME` (default `relicrat-worker`). Recovery uses
+  the archived script; older releases still require the old engine name, as
+  explained in the runbook.
 - `python3 scripts/test-operator-backup.py`: disposable integration of the actual operator commands on the dedicated worker.
 - `python3 -m unittest discover -s scripts -p test_backup.py -v`: local bundle/archive/locking boundary checks.
 

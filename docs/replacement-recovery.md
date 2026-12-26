@@ -42,8 +42,14 @@ separately; old captured sessions must not become the restored login setup.
    It creates fresh volumes and compares every row, migration and media checksum.
    It starts only the database and verification helpers. Keep any failure private
    and offline; preserve its receipt and the original encrypted archive.
-   **Known limit:** this command currently fails unless the host's Docker engine
-   is named `relicrat-worker`. See [known gaps](release-checks.md#known-gaps).
+   Pass `--engine EXPECTED_REPLACEMENT_ENGINE_NAME` to state the intended local
+   engine name; omission still requires `relicrat-worker`. The name check runs
+   before restore creates anything and does not replace engine-ID/isolation checks.
+   Recovery uses the `backup.py` archived inside the backup. A release without
+   this fix still needs the old name: create a separate replacement host named
+   `relicrat-worker`, verify its independent engine ID and isolation, and run its
+   archived command without `--engine`. Never rename the live host, substitute a
+   newer script or edit the authenticated capsule to bypass this requirement.
 5. **Prepare access separately.** After offline verification, create a new owner
    password hash and session secret with the matching source's owner setup tool.
    Recreate private Compose/HTTPS/SSH access deliberately. Do not use captured

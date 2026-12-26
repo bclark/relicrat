@@ -289,12 +289,12 @@ def main():
                          help='Confirm no external DB/media writers; app downtime is acceptable')
     command.add_argument('directory', type=Path, help='New backup directory (must not exist)')
     command = sub.add_parser('restore', help='Restore a trusted backup to a fresh isolated project, leaving it offline')
+    command.add_argument('--engine', default='relicrat-worker', help='Exact local Docker engine name expected for restore')
     command.add_argument('directory', type=Path)
     command.add_argument('destination', type=Path, help='New private directory for restore configuration/receipt')
     args = parser.parse_args()
     os.umask(0o077)
-    expected_engine = args.engine if args.operation == 'create' else 'relicrat-worker'
-    require(output(DOCKER + ['info', '--format', '{{.Name}}']) == expected_engine,
+    require(args.engine and output(DOCKER + ['info', '--format', '{{.Name}}']) == args.engine,
             'Local Docker engine name differs from the expected engine')
     def interrupted(signum, frame):
         raise RuntimeError(f'Interrupted ({signum}); inspect incomplete backup/restore receipt')
