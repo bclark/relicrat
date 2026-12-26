@@ -59,7 +59,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   let capturedSelection=false;
   async function select(destination,start=true){
    if(start){await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();}
-   for(const copy of copies)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id}`,exact:true}).check();
+   for(const copy of copies)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
    await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
    if(!capturedSelection){await capture('selection');capturedSelection=true;}
    await page.getByRole('button',{name:'Review move',exact:true}).click();
@@ -157,7 +157,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
   const rows=()=>page.locator('.collection .copy-row').evaluateAll(nodes=>nodes.map(node=>node.id.replace('copy-row-','')));
   const onPage=number=>page.locator('.pagination span').filter({hasText:new RegExp(`^Page ${number}$`)}).waitFor();
-  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies) on this page`)}).waitFor();
+  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies)`)}).waitFor();
   const find=async()=>{
    await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
    // The unfiltered page can show the same count, so wait for the filtered read first.
@@ -166,7 +166,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   };
   const beginSelection=async()=>{await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
   const pick=async(chosen,destination)=>{
-   for(const copy of chosen)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id}`,exact:true}).check();
+   for(const copy of chosen)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
    await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
    await page.getByRole('button',{name:'Review move',exact:true}).click();
   };
@@ -209,7 +209,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
 
   // Changing the page still clears a selection.
   await s.beginSelection();
-  await page.getByRole('checkbox',{name:`Select ${chosen[0].title} · Copy ${chosen[0].id}`,exact:true}).check();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${chosen[0].id}`)}).getByRole('checkbox').check();
   await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();
   await page.getByRole('button',{name:'Previous',exact:true}).click();await s.onPage(1);
   await page.getByRole('heading',{name:'0 copies selected',exact:true}).waitFor();
@@ -337,8 +337,18 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow');
   }
 
+  if(layout==='desktop'){
+   // A long place name must not squeeze the title out of the selected copies.
+   for(const width of [1440,1000]){
+    await page.setViewportSize({width,height:1050});
+    const titles=await page.locator('.move-review-selection .copy-identity > strong').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().width));
+    assert.equal(titles.length,2);
+    assert.ok(titles.every(size=>size>=80),`Titles stay readable at ${width}px: ${titles}`);
+   }
+   await page.setViewportSize(viewport);
+  }
   if(layout==='mobile'){
-   // Escape, or the phone's Back gesture, returns to the selection without moving anything.
+   // Escape returns to the selection without moving anything. A phone's Back gesture isn't covered here.
    await page.keyboard.press('Escape');
    await page.locator('h3:focus').filter({hasText:'2 copies selected'}).waitFor();
    await choose();
@@ -357,3 +367,36 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   }
  });
 }
+
+test('screens stay in collector language and show a code only for copies that read the same',async t=>{
+ const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
+ const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+ await post('auth/login',{password:'synthetic-only-owner-password'});
+ const prefix='Synthetic wording';
+ const target=await post('storage-locations',{name:`${prefix} box`});
+ const same=[];for(let i=0;i<2;i++)same.push(await post('inventory',{title:`${prefix} twin`,collection_type:'other'}));
+ const single=await post('inventory',{title:`${prefix} single`,collection_type:'other'});
+ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
+ await page.goto(base);await chooseCollection(page,'');
+ await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+ // One page of results is a plain count, with no page wording, notices or everyday Reload button.
+ await page.getByRole('status').filter({hasText:/^3 copies$/}).waitFor();
+ assert.doesNotMatch(await page.locator('body').innerText(),/trial|provisional|production|on this page/i);
+ assert.equal(await page.getByRole('button',{name:/^Reload/}).count(),0);
+
+ await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+ for(const copy of same)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id.slice(0,8)}`,exact:true}).check();
+ await page.getByRole('checkbox',{name:`Select ${single.title}`,exact:true}).check();
+ await page.getByLabel('Move selected copies to',{exact:true}).selectOption(target.id);
+ await page.getByRole('button',{name:'Review move',exact:true}).click();
+ const review=page.locator('.bulk-move-review');await review.waitFor();
+ for(const copy of same)await review.getByText(`Copy ${copy.id.slice(0,8)}`,{exact:false}).waitFor();
+ assert.equal(await review.getByText(`Copy ${single.id.slice(0,8)}`,{exact:false}).count(),0,'A copy that reads differently needs no code');
+ await page.getByRole('button',{name:'Cancel selection',exact:true}).click();
+
+ await page.locator(`#copy-row-${single.id}`).click();await page.locator('#copy-edit').waitFor();
+ assert.equal(await page.getByRole('button',{name:/^Reload/}).count(),0);
+ await page.getByText('Record information',{exact:true}).click();
+ await page.getByText('Not identified',{exact:true}).waitFor();await page.getByText(single.id,{exact:true}).waitFor();
+});

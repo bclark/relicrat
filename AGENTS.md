@@ -19,6 +19,7 @@ Treat architecture documentation as design intent, not proof that a feature is i
 ## Shared UI, brand, and theming context
 
 - Before UI, brand, or appearance work, read `docs/design/README.md` and its relevant source links. Re-read it when resuming related work; project membership does not synchronize chat transcripts.
+- Follow root `DESIGN.md` for components, themes, wording and states. Read its Interface wording section before adding or changing any text on screen, and update `DESIGN.md` when a change makes it out of date.
 - Record decisions that affect another area in that shared brief, with date, status (approved direction, proposed, implemented, or deployed), source, and remaining work. Keep detailed contracts in their existing authoritative files rather than duplicating them.
 - Preserve the canonical brand references under `docs/brand/`; assets under `docs/design/proposals/` remain proposals and do not establish production defaults or implemented features.
 - Check the current theme contract before styling mockups or changing Appearance. Layout/navigation proposals require separate implementation; theme imports cannot install them.

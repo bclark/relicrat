@@ -114,6 +114,15 @@ export default function Identification({ copy, runSave, locked, saved, failed }:
   const disabled = locked || !ready;
   const editionOptions = edition && !releases.items.some(item => item.id === edition.id) ? [edition, ...releases.items] : releases.items;
   const categoryOptions = category && !categories.items.some(item => item.id === category.id) ? [category, ...categories.items] : categories.items;
+  function itemLabel(id: string | null) {
+    if (!id) return 'Not identified';
+    return [current, selected, ...items.items].find(item => item?.id === id)?.canonical_name || `Collectible ${id.slice(0, 8)}`;
+  }
+  function editionLabel(id: string | null) {
+    if (!id) return 'None';
+    const known = [currentRelease, edition, ...releases.items].find(item => item?.id === id);
+    return known ? releaseName(known) : `Edition ${id.slice(0, 8)}`;
+  }
   const pending = !!selected && (selected.id !== copy.catalog_item_id || (edition?.id || null) !== copy.release_id || copy.identification_status !== 'identified');
   return <div className="identification">
     <h3>Shared catalog match</h3>
@@ -121,10 +130,10 @@ export default function Identification({ copy, runSave, locked, saved, failed }:
     {!ready ? <p role="status">{error ? 'Saved details could not be loaded.' : 'Loading saved details…'}</p> : <p className="current-identification">Saved: <strong>{current?.canonical_name || 'Not identified yet'}</strong>{currentRelease ? ` · ${releaseName(currentRelease)}` : current ? ' · Edition not specified' : ''}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <p className="notice" role="status">{notice}</p>
-    <button type="button" className="quiet" disabled={locked} onClick={() => setRefresh(value => value + 1)}>Reload details</button>
+    {(error || items.error || categories.error || releases.error || history.error) && <button type="button" className="quiet" disabled={locked} onClick={() => setRefresh(value => value + 1)}>Reload details</button>}
     <form aria-label="Search collectibles" onSubmit={event => { event.preventDefault(); setPage(0); setSearch(query.trim()); setSearchVersion(value => value + 1); }}><fieldset disabled={disabled}><label htmlFor="catalog-search">Find a collectible</label><input id="catalog-search" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. Orbital Otter #1" /><button type="submit">Search collectibles</button></fieldset></form>
     {items.busy ? <p role="status">Searching collectibles…</p> : items.error ? <p role="alert" className="error">{items.error} Use Reload details to try again.</p> : <>
-      {items.items.length ? <fieldset className="catalog-results" disabled={disabled}><legend>Matching collectibles · {items.items.length} on this page</legend>{items.items.map(item => <label key={item.id} className="catalog-choice"><input type="radio" name="catalog-item" checked={item.id === selected?.id} onChange={() => choose(item)} /><span>{item.canonical_name}<small>Reference {item.id.slice(0, 8)}</small></span></label>)}</fieldset> : <p className="hint">No matching collectibles. Try another search or add one below.</p>}
+      {items.items.length ? <fieldset className="catalog-results" disabled={disabled}><legend>Matching collectibles · {items.items.length}{page||items.more?' on this page':''}</legend>{items.items.map(item => <label key={item.id} className="catalog-choice"><input type="radio" name="catalog-item" checked={item.id === selected?.id} onChange={() => choose(item)} /><span>{item.canonical_name}{items.items.some(other=>other.id!==item.id&&other.canonical_name===item.canonical_name)&&<small>Code {item.id.slice(0, 8)}</small>}</span></label>)}</fieldset> : <p className="hint">No matching collectibles. Try another search or add one below.</p>}
       <Pages label="Collectible pages" page={page} more={items.more} disabled={locked || items.busy} select={setPage} />
     </>}
     <details className="new-location"><summary>Can’t find it? Add a collectible</summary>
@@ -135,7 +144,7 @@ export default function Identification({ copy, runSave, locked, saved, failed }:
           <button disabled={!newItem.trim()} type="submit">Add game title</button>
         </fieldset>
       </form> : <>
-      <form aria-label="Add collectible" onSubmit={event => create(event, 'item')}><fieldset disabled={disabled || categories.busy || !!categories.error}><label htmlFor="catalog-category">Category</label><select id="catalog-category" value={category?.id || ''} onChange={event => setCategory(categoryOptions.find(item => item.id === event.target.value) || null)}><option value="">Choose a category</option>{categoryOptions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id.slice(0, 8)}</option>)}</select><label htmlFor="catalog-name">Collectible name</label><input id="catalog-name" required maxLength={500} value={newItem} onChange={event => setNewItem(event.target.value)} /><button disabled={!category || !newItem.trim()} type="submit">Add collectible</button></fieldset></form>
+      <form aria-label="Add collectible" onSubmit={event => create(event, 'item')}><fieldset disabled={disabled || categories.busy || !!categories.error}><label htmlFor="catalog-category">Category</label><select id="catalog-category" value={category?.id || ''} onChange={event => setCategory(categoryOptions.find(item => item.id === event.target.value) || null)}><option value="">Choose a category</option>{categoryOptions.map(item => <option key={item.id} value={item.id}>{item.name}{categoryOptions.some(other=>other.id!==item.id&&other.name===item.name)?` · ${item.id.slice(0, 8)}`:''}</option>)}</select><label htmlFor="catalog-name">Collectible name</label><input id="catalog-name" required maxLength={500} value={newItem} onChange={event => setNewItem(event.target.value)} /><button disabled={!category || !newItem.trim()} type="submit">Add collectible</button></fieldset></form>
       {categories.busy && <p role="status">Loading categories…</p>}{categories.error && <p role="alert" className="error">{categories.error} Use Reload details.</p>}<Pages label="Category pages" page={categoryPage} more={categories.more} disabled={disabled || categories.busy} select={setCategoryPage} />
       <form aria-label="Add category" onSubmit={event => create(event, 'category')}><fieldset disabled={disabled}><label htmlFor="category-name">New category name</label><input id="category-name" required maxLength={200} value={newCategory} onChange={event => setNewCategory(event.target.value)} /><button disabled={!newCategory.trim()} type="submit">Add category</button></fieldset></form>
       </>}
@@ -143,7 +152,7 @@ export default function Identification({ copy, runSave, locked, saved, failed }:
     {selected && <section aria-label="Choose collectible details" className="collectible-details">
       <form id="save-identification" aria-label="Save catalog match" onSubmit={identify}><fieldset disabled={disabled}>
         <p>Collectible: <strong>{selected.canonical_name}</strong></p>
-        <label htmlFor="catalog-release">Edition or variant</label><select id="catalog-release" value={edition?.id || ''} disabled={releases.busy || !!releases.error} onChange={event => { setEdition(editionOptions.find(item => item.id === event.target.value) || null); setNotice(''); }}><option value="">Edition not specified</option>{editionOptions.map(item => <option key={item.id} value={item.id}>{releaseName(item)} · {item.id.slice(0, 8)}</option>)}</select>
+        <label htmlFor="catalog-release">Edition or variant</label><select id="catalog-release" value={edition?.id || ''} disabled={releases.busy || !!releases.error} onChange={event => { setEdition(editionOptions.find(item => item.id === event.target.value) || null); setNotice(''); }}><option value="">Edition not specified</option>{editionOptions.map(item => <option key={item.id} value={item.id}>{releaseName(item)}{editionOptions.some(other=>other.id!==item.id&&releaseName(other)===releaseName(item))?` · ${item.id.slice(0, 8)}`:''}</option>)}</select>
         {releases.busy && <p role="status">Loading editions…</p>}{releases.error && <p className="error" role="alert">{releases.error} Use Reload details before saving.</p>}<Pages label="Edition pages" page={releasePage} more={releases.more} disabled={disabled || releases.busy} select={setReleasePage} />
       </fieldset></form>
       <details ref={editionDisclosure} open={addingEdition} onToggle={event => setAddingEdition(event.currentTarget.open)} className="new-location">
@@ -167,9 +176,9 @@ export default function Identification({ copy, runSave, locked, saved, failed }:
         </form>
       </details>
       {pending && <p className="hint" role="status">Not saved to this copy yet: <strong>{selected.canonical_name}{edition ? ` · ${releaseName(edition)}` : ' · Edition not specified'}</strong></p>}
-      <p className="hint">{!edition && copy.release_id ? 'Saving without an edition removes this copy’s current edition. Its history is kept.' : 'The edition is optional. This is your identification, not an independently verified match.'}</p>
+      <p className="hint">{!edition && copy.release_id ? 'Saving without an edition removes this copy’s current edition. Its history is kept.' : 'The edition is optional. This is your own identification. RelicRat has not checked it.'}</p>
       <button className="primary" type="submit" form="save-identification" disabled={disabled || releases.busy || !!releases.error || !pending}>Save catalog match</button>
     </section>}
-    <details className="movement-history"><summary>Match history</summary><p className="hint">Oldest first. Full collectible and edition references help distinguish similar names.</p>{history.busy ? <p role="status">Loading details history…</p> : history.error ? <p className="error" role="alert">{history.error} Use Reload details.</p> : history.items.length ? <ol>{history.items.map(event => <li key={event.id}><span>{event.before_catalog_item_id || 'Unidentified'} to {event.after_catalog_item_id}</span><small>Edition: {event.before_release_id || 'None'} to {event.after_release_id || 'None'}</small><small>Revision {event.after_revision} · {new Date(event.created_at).toLocaleString()}</small></li>)}</ol> : <p>No detail changes recorded.</p>}<Pages label="Match history pages" page={historyPage} more={history.more} disabled={locked || history.busy} select={setHistoryPage} /></details>
+    <details className="movement-history"><summary>Match history</summary><p className="hint">Oldest first. Matches not listed above show a short code.</p>{history.busy ? <p role="status">Loading details history…</p> : history.error ? <p className="error" role="alert">{history.error} Use Reload details.</p> : history.items.length ? <ol>{history.items.map(event => <li key={event.id}><span>{itemLabel(event.before_catalog_item_id)} to {itemLabel(event.after_catalog_item_id)}</span><small>Edition: {editionLabel(event.before_release_id)} to {editionLabel(event.after_release_id)}</small><small>{new Date(event.created_at).toLocaleString()}</small></li>)}</ol> : <p>No detail changes recorded.</p>}<Pages label="Match history pages" page={historyPage} more={history.more} disabled={locked || history.busy} select={setHistoryPage} /></details>
   </div>;
 }

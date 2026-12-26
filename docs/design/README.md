@@ -607,3 +607,23 @@ letters are centered, selection checkboxes use the accent, and the browser and
 Add an item panels take the theme's panel corners. No theme schema, API or
 layout change. Unpublished design work in other checkouts still has to be
 compared with this record. Deployment remains separate.
+
+### Interface wording and removed notices · December 26, 2026
+
+An outside review of the interface text found that the visual design holds up and
+that several screens explained the software instead of the collection. The owner
+asked for its findings to be used and approved removing the trial notices and the
+everyday Reload buttons. Implemented for review:
+
+- The trial banner and recovery footer are gone from every screen.
+- Reload appears only after a failed read or a save that needs review. Check
+  collection, after an unclear save, reads the collection again by itself.
+- Identifiers, revision numbers and status codes are replaced with names, dates and
+  words. A short code appears only when two copies read the same.
+- Recovery, sign-in, import, checklist and empty-state text names the next step.
+
+Kept on purpose: "on this page" when there are several pages, the full copy
+identifier under Record information, "Keep this page open" during a save, hints that
+state a consequence, and the header tagline. Save boundaries, revision checks,
+paging and the rule against automatic retries are unchanged. The rules are in
+[Interface wording](../../DESIGN.md#interface-wording).

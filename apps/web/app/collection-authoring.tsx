@@ -59,7 +59,7 @@ export default function CollectionAuthoring({runSave,locked,onCreated,embedded=f
     setBusy(true); setErrors([]); setPreview(null); setAcknowledged(false); setNotice('');
     try {
       if (asNew&&!copyName.trim()) throw new Error('Enter a name for the new collection.');
-      if (new TextEncoder().encode(text).length > maximum) throw new Error('Collection JSON must be at most 64 KiB.');
+      if (new TextEncoder().encode(text).length > maximum) throw new Error('The collection file must be at most 64 KB.');
       const response = await fetch('/api/v1/collection-proposals/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:text, signal:AbortSignal.timeout(30000)});
       const result = await response.json();
       if (version !== generation.current) return;
@@ -72,7 +72,7 @@ export default function CollectionAuthoring({runSave,locked,onCreated,embedded=f
         const identity=copyIdentity.current,source:Proposal=result.proposal;
         const proposal={...source,type_definition:{...source.type_definition,id:identity.typeId},collection:{...source.collection,id:identity.collectionId,type_id:identity.typeId,name:copyName.trim()}};
         const contents=JSON.stringify(proposal);
-        if(new TextEncoder().encode(contents).length>maximum)throw new Error('The new definition exceeds 64 KiB. Shorten its name or reduce the source definition.');
+        if(new TextEncoder().encode(contents).length>maximum)throw new Error('The new definition exceeds 64 KB. Shorten its name or reduce the source definition.');
         const copied=await fetch('/api/v1/collection-proposals/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:contents,signal:AbortSignal.timeout(30000)});
         const checked=await copied.json();
         if(version!==generation.current)return;
@@ -100,26 +100,26 @@ export default function CollectionAuthoring({runSave,locked,onCreated,embedded=f
   const Container=embedded?'section':'details';
   return <Container className="collection-authoring management-authoring">
     {!embedded&&<summary>Start a new collection</summary>}
-    <h2 ref={taskHeading} tabIndex={-1}>{phase==='done'?'Collection created':phase==='preview'?'Review your collection':phase==='import'?'Bring back the collection JSON':phase==='prompt'?'Take this to your agent':'Start a new collection'}</h2>
-    {embedded&&phase!=='done'&&<ol className="management-steps"><li aria-current={phase==='describe'||phase==='prompt'?'step':undefined}>Describe</li><li aria-current={phase==='import'?'step':undefined}>Bring back JSON</li><li aria-current={phase==='preview'?'step':undefined}>Review & create</li></ol>}
+    <h2 ref={taskHeading} tabIndex={-1}>{phase==='done'?'Collection created':phase==='preview'?'Review your collection':phase==='import'?'Add your collection file':phase==='prompt'?'Take this to your AI app':'Start a new collection'}</h2>
+    {embedded&&phase!=='done'&&<ol className="management-steps"><li aria-current={phase==='describe'||phase==='prompt'?'step':undefined}>Describe</li><li aria-current={phase==='import'?'step':undefined}>Add collection file</li><li aria-current={phase==='preview'?'step':undefined}>Review & create</li></ol>}
     <div hidden={embedded&&phase!=='describe'}>
-    <p>Describe a figure collection, ask your agent to build its JSON, then review it here. Review the preview, then explicitly create an empty collection. Add your owned figures separately.</p>
+    <p>Describe a figure collection, ask your AI app to build a collection file, then review it here before creating an empty collection. Add your owned figures separately.</p>
     <label htmlFor="collection-description">What would you like to collect?</label>
     <textarea id="collection-description" value={description} maxLength={2000} rows={3} placeholder="The first ten original 1988 Playmates TMNT figures" disabled={locked || busy || creationUncertain} onChange={event=>setDescription(event.target.value)} />
-    <button type="button" disabled={locked || busy || creationUncertain || !description.trim()} onClick={prompt}>{embedded?'Create agent prompt':'Download agent prompt'}</button>{embedded&&<button type="button" disabled={locked||busy||creationUncertain} onClick={()=>setPhase('import')}>I have collection JSON</button>}
+    <button type="button" disabled={locked || busy || creationUncertain || !description.trim()} onClick={prompt}>{embedded?'Create AI prompt':'Download AI prompt'}</button>{embedded&&<button type="button" disabled={locked||busy||creationUncertain} onClick={()=>setPhase('import')}>I have a collection file</button>}
     <p className="hint">Only this description is included in the downloaded prompt. Your inventory and photos are not included.</p>
-    </div>{embedded&&<div hidden={phase!=='prompt'}><label htmlFor="collection-prompt-preview">Agent prompt</label><textarea id="collection-prompt-preview" rows={10} readOnly value={promptContents}/><button type="button" disabled={locked||busy||creationUncertain} onClick={prompt}>Download prompt again</button><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(promptContents);setNotice('Prompt copied.');}catch{setNotice('Select the prompt text to copy it, or download it.');}}}>Copy prompt</button><div className="management-actions"><button className="primary" type="button" onClick={()=>setPhase('import')}>Bring back JSON</button><button type="button" onClick={()=>setPhase('describe')}>Back to description</button></div></div>}
-    <div hidden={embedded&&phase!=='import'}><h3>Bring back the JSON</h3>
-    <label htmlFor="collection-json-file">Upload collection JSON (64 KiB maximum)</label>
+    </div>{embedded&&<div hidden={phase!=='prompt'}><label htmlFor="collection-prompt-preview">AI prompt</label><textarea id="collection-prompt-preview" rows={10} readOnly value={promptContents}/><button type="button" disabled={locked||busy||creationUncertain} onClick={prompt}>Download prompt again</button><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(promptContents);setNotice('Prompt copied.');}catch{setNotice('Select the prompt text to copy it, or download it.');}}}>Copy prompt</button><div className="management-actions"><button className="primary" type="button" onClick={()=>setPhase('import')}>Add collection file</button><button type="button" onClick={()=>setPhase('describe')}>Back to description</button></div></div>}
+    <div hidden={embedded&&phase!=='import'}>{!embedded&&<h3>Add your collection file</h3>}
+    <label htmlFor="collection-json-file">Collection file (JSON, up to 64 KB)</label>
     <input id="collection-json-file" type="file" accept=".json,application/json" disabled={locked || busy || creationUncertain} onChange={async event=>{
       const file = event.target.files?.[0]; event.target.value = '';
       if (!file) return;
       invalidate(); const version = ++fileGeneration.current;
-      if (file.size > maximum) { setErrors(['Collection JSON must be at most 64 KiB. Your previous text is still here.']); return; }
+      if (file.size > maximum) { setErrors(['The collection file must be at most 64 KB. Your previous text is still here.']); return; }
       try { const contents = await file.text(); if (version === fileGeneration.current) change(contents); }
       catch { if (version === fileGeneration.current) setErrors(['Could not read the file. Try again or paste the JSON.']); }
     }} />
-    <label htmlFor="collection-json">Or paste collection JSON</label>
+    <label htmlFor="collection-json">Or paste the collection JSON</label>
     <textarea id="collection-json" value={text} rows={10} disabled={locked || busy || creationUncertain} onChange={event=>change(event.target.value)} spellCheck={false} />
     <label><input type="checkbox" checked={asNew} disabled={locked||busy||creationUncertain} onChange={event=>{invalidate();setAsNew(event.target.checked);}} /> Import as a new collection</label>
     {asNew&&<><label htmlFor="new-collection-name">New collection name (required)</label><input id="new-collection-name" value={copyName} maxLength={500} required disabled={locked||busy||creationUncertain} onChange={event=>{invalidate();setCopyName(event.target.value);}} /><p>This creates a separate empty collection with independently editable field controls. Your existing collections and owned items are preserved.</p></>}
@@ -128,7 +128,7 @@ export default function CollectionAuthoring({runSave,locked,onCreated,embedded=f
     {notice && <p role="status">{notice}</p>}
     {!!errors.length && <div className="error" role="alert"><p>Collection setup needs attention. Your draft is still here.</p><ul>{errors.map((error,index)=><li key={index}>{error}</li>)}</ul></div>}
     {draft && <section hidden={embedded&&phase!=='preview'} aria-labelledby="collection-preview-heading">
-      {embedded&&<button type="button" disabled={locked||busy||creationUncertain} onClick={()=>setPhase('import')}>Back to JSON</button>}<h2 id="collection-preview-heading" ref={heading} tabIndex={-1}>{draft.collection.name}</h2>
+      {embedded&&<button type="button" disabled={locked||busy||creationUncertain} onClick={()=>setPhase('import')}>Back to collection file</button>}<h2 id="collection-preview-heading" ref={heading} tabIndex={-1}>{draft.collection.name}</h2>
       <p role="status">{preview.notice}</p>
       <p>{draft.collection.scope.manufacturer} · {draft.collection.scope.release_year} · {draft.collection.scope.assortment}</p>
       <p>{draft.collection.scope.later_reissues_included ? 'Later reissues included.' : 'Later reissues excluded.'} Variants do not add checklist requirements. Accessories and packaging do not gate completion.</p>

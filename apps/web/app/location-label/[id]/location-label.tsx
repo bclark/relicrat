@@ -39,7 +39,7 @@ export default function LocationLabel({id,url}: {id:string;url:string}) {
           <rect width={qr.size} height={qr.size} fill="white" />
           <path d={qr.path} fill="black" />
         </svg>
-        <p className="location-label-controls">Scan with your phone camera on your private RelicRat network.</p>
+        <p className="location-label-controls">Scan with a phone that can reach RelicRat to open this location.</p>
       </article>}
   </main>;
 }
