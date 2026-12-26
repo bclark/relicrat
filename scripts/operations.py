@@ -108,11 +108,37 @@ assert subprocess.check_output(D+['info','--format','{{.Name}}'],text=True).stri
 checks=[]
 for service,name in c['containers'].items():
  v=json.loads(subprocess.check_output(D+['inspect',name],stderr=subprocess.DEVNULL))[0]
- checks.append({'service':service,'running':v['State']['Status']=='running','image_matches':v['Image']==c['images']['web' if service=='phone' else service],'private':not bool(v['HostConfig']['PortBindings']),'restart_policy':v['HostConfig']['RestartPolicy']['Name'],'healthy':v['State'].get('Health',{}).get('Status')=='healthy' if service=='db' else True})
+ ports=v['HostConfig']['PortBindings'];assert ports is None or isinstance(ports,dict)
+ checks.append({'service':service,'running':v['State']['Status']=='running','image_matches':v['Image']==c['images']['web' if service=='phone' else service],'private':not ports,'restart_policy':v['HostConfig']['RestartPolicy']['Name'],'healthy':v['State'].get('Health',{}).get('Status')=='healthy' if service=='db' else True})
 api_health=subprocess.run(D+['exec',c['containers']['api'],'python','-c',"import urllib.request;assert urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=5).status==200"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15).returncode==0
 web_health=subprocess.run(D+['exec',c['containers']['web'],'node','-e',"fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15).returncode==0
 print(json.dumps({'api_health':api_health,'web_health':web_health,'services':checks,'free_bytes':shutil.disk_usage(c['capacity_path']).free,'symphony_stopped':json.loads(Path(c['symphony_state']).read_text())['status']=='stopped'}))
 '''
+
+
+def worker_checks(config, worker):
+    """Turn a probe result into checks; raise if any of it is missing or malformed."""
+    services, expected = worker['services'], config['worker']['containers']
+    # phone is an optional part of an install; the other three are not.
+    if not {'db', 'api', 'web'} <= set(expected) or sorted(s['service'] for s in services) != sorted(expected):
+        raise ValueError('Worker services do not match the configured set')
+    flags = [worker[k] for k in ('api_health', 'web_health', 'symphony_stopped')]
+    flags += [s[k] for s in services for k in ('running', 'image_matches', 'private', 'healthy')]
+    if any(type(flag) is not bool for flag in flags) or any(type(s['restart_policy']) is not str for s in services):
+        raise ValueError('Invalid worker service state')
+    free = worker['free_bytes']
+    if type(free) is not int or free < 0:
+        raise ValueError('Invalid worker capacity')
+    valid = worker['api_health'] and worker['web_health'] and all(s['running'] and s['image_matches'] and s['private'] and s['healthy'] for s in services)
+    policy = config['worker'].get('expected_restart_policy')
+    if policy:
+        valid = valid and all(s['restart_policy'] == policy for s in services)
+    stopped = worker['symphony_stopped']
+    return [
+        check('app-services', 'Application services', 'ok' if valid else 'action', 'API and web respond; expected images running privately' if valid else 'A service is stopped, changed or unexpectedly exposed'),
+        check('worker-capacity', 'Worker storage', 'ok' if free >= config['minimum_free_bytes'] else 'action', f'{free / 1024**3:.1f} GiB available'),
+        check('symphony', 'Background coding worker', 'ok' if stopped else 'action', 'Stopped as required' if stopped else 'Unexpected background writer'),
+    ]
 
 
 def collect(config, current=None):
@@ -141,12 +167,7 @@ def collect(config, current=None):
             code = WORKER_PROBE.replace('CONFIG', repr(config['worker']))
             result = subprocess.run([*config['worker_ssh'], 'python3 -'], input=code.encode(), capture_output=True, timeout=45, check=True)
             worker = json.loads(result.stdout)
-            valid = worker['api_health'] and worker['web_health'] and all(s['running'] and s['image_matches'] and s['private'] and s['healthy'] for s in worker['services']) and len(worker['services']) == len(config['worker']['containers'])
-            if config['worker'].get('expected_restart_policy'):
-                valid = valid and all(s['restart_policy'] == config['worker']['expected_restart_policy'] for s in worker['services'])
-            checks.append(check('app-services', 'Application services', 'ok' if valid else 'action', 'API and web respond; expected images running privately' if valid else 'A service is stopped, changed or unexpectedly exposed'))
-            checks.append(check('worker-capacity', 'Worker storage', 'ok' if worker['free_bytes'] >= config['minimum_free_bytes'] else 'action', f'{worker["free_bytes"] / 1024**3:.1f} GiB available'))
-            checks.append(check('symphony', 'Background coding worker', 'ok' if worker['symphony_stopped'] else 'action', 'Stopped as required' if worker['symphony_stopped'] else 'Unexpected background writer'))
+            checks.extend(worker_checks(config, worker))
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             checks.extend(check(ident, label, 'unknown', 'Worker could not be checked') for ident, label in [('app-services', 'Application services'), ('worker-capacity', 'Worker storage'), ('symphony', 'Background coding worker')])
     if 'nas_vm' in config:
