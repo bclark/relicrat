@@ -30,7 +30,7 @@ async function setup(t,mode='read'){
   };
   Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:fakeGetUserMedia}});window.__fakeGetUserMedia=fakeGetUserMedia;
  },{mode,fixture});
- await page.goto(base);await showTools(page);await showIntake(page);await page.getByRole('button',{name:'Review item',exact:true}).click();await page.selectOption('#find-type','other');assert.equal(await page.evaluate(()=>navigator.mediaDevices.getUserMedia===window.__fakeGetUserMedia),true,'Synthetic camera must replace the real camera before any scan');const scanner=page.getByRole('region',{name:'Barcode scanning trial',exact:true});
+ await page.goto(base);await showTools(page);await showIntake(page);await page.getByRole('button',{name:'Review item',exact:true}).click();await page.selectOption('#find-type','other');assert.equal(await page.evaluate(()=>navigator.mediaDevices.getUserMedia===window.__fakeGetUserMedia),true,'Synthetic camera must replace the real camera before any scan');const scanner=page.getByRole('region',{name:'Barcode scanner',exact:true});
  return {page,scanner,writes,external};
 }
 async function stopped(page){await page.waitForFunction(()=>window.__cameraStreams.length>0&&window.__cameraStreams.every(s=>s.getTracks().every(t=>t.readyState==='ended')));}
@@ -124,7 +124,7 @@ test('use a scan explicitly, save one copy, find it by barcode and retain remova
  await disclosure.click();await edit.getByText('Saved barcode',{exact:true}).waitFor();
  if(process.env.RELICRAT_INTAKE_SCREENSHOTS){const dir=process.env.RELICRAT_INTAKE_SCREENSHOTS;await page.screenshot({path:dir+'/saved-mobile.png',fullPage:true});await page.setViewportSize({width:1440,height:1050});await page.screenshot({path:dir+'/saved-desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});}
  await page.evaluate(()=>{window.__cameraMode='blank';});
- const savedScanner=edit.getByRole('region',{name:'Barcode scanning trial',exact:true});
+ const savedScanner=edit.getByRole('region',{name:'Barcode scanner',exact:true});
  await savedScanner.getByRole('button',{name:'Scan barcode',exact:true}).click();
  await savedScanner.getByRole('status').filter({hasText:'Hold the barcode'}).waitFor();
  await disclosure.click();await stopped(page);await disclosure.click();
@@ -150,7 +150,7 @@ test('a failed copy save retains the attached reading and a confirmed type chang
  await page.getByRole('form',{name:'Add a find',exact:true}).getByRole('button',{name:'Save copy',exact:true}).click();
  await page.getByRole('alert').filter({hasText:'Synthetic save unavailable'}).waitFor();
  await page.getByText('Barcode in this draft',{exact:true}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),'Synthetic failed barcode draft');
- await page.getByRole('button',{name:'Reload inventory',exact:true}).last().click();
+ await page.getByRole('button',{name:'Search',exact:true}).click();
  await page.waitForFunction(()=>!!document.querySelector('#find-type') && !document.querySelector('#find-type').closest('fieldset').disabled);
  const original=await page.locator('#find-type').inputValue(),next=original==='record'?'comic':'record';
  page.once('dialog',d=>d.dismiss());await page.selectOption('#find-type',next);
@@ -254,7 +254,7 @@ test('existing-copy lookup changes only reviewed details and saves with retained
  const response=await page.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title,collection_type:'record',barcode:{value:'012345678905',format:'UPC_A'}}});assert.equal(response.status(),201);const original=await response.json();
  await page.reload();await page.selectOption('#collection-browse-view','copies');await page.locator('.inventory-list button').filter({hasText:title}).click();
  await editCopy(page);const form=page.getByRole('form',{name:'Edit copy details'});await form.locator('summary').filter({hasText:'Barcode (optional)'}).click();const lookup=form.getByRole('region',{name:'Barcode lookup',exact:true});
- await form.getByRole('region',{name:'Barcode scanning trial',exact:true}).getByRole('button',{name:'Scan barcode',exact:true}).click();await stopped(page);
+ await form.getByRole('region',{name:'Barcode scanner',exact:true}).getByRole('button',{name:'Scan barcode',exact:true}).click();await stopped(page);
  await lookup.getByRole('heading',{name:'Possible matches from MusicBrainz',exact:true}).waitFor();await lookup.locator('.barcode-matches button').click();
  assert.equal(await lookup.getByRole('checkbox',{name:/Album title/}).isChecked(),false);
  await lookup.getByRole('button',{name:'Use these details',exact:true}).click();assert.equal((await (await page.request.get(base+'/api/v1/inventory/'+original.id)).json()).record_details.artist,undefined);
@@ -406,7 +406,7 @@ test('Movie provider quota and no-match responses retain manual entry without au
 test('opening phone details stops the hidden rail camera and Back preserves the intake draft',async t=>{
  const {page,scanner}=await setup(t,'blank');const title='Synthetic rail stop '+Date.now();
  const r=await page.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title}});assert.equal(r.status(),201);
- await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('button',{name:'Reload inventory',exact:true}).click();
+ await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('button',{name:'Search',exact:true}).click();
  const row=page.getByRole('button',{name:'Open '+title,exact:true});await row.waitFor();await page.locator('#find-title').fill('Keep the camera draft');
  await scanner.getByRole('button',{name:'Scan barcode',exact:true}).click();await scanner.getByText('Hold the barcode steady and keep the bars in view.',{exact:true}).waitFor();await row.click();await stopped(page);
  assert.equal(await page.locator('.workbench').isVisible(),false);await page.getByRole('button',{name:'Back to collection',exact:true}).click();assert.equal(await page.locator('#find-title').inputValue(),'Keep the camera draft');assert.equal(await page.evaluate(()=>window.__cameraRequests.length),1);
@@ -415,7 +415,7 @@ test('opening phone details stops the hidden rail camera and Back preserves the 
 test('Back stops a hidden copy-editor camera while retaining its edit draft',async t=>{
  const {page,writes}=await setup(t,'blank');const title='Synthetic editor camera '+Date.now();
  const response=await page.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title}});assert.equal(response.status(),201);
- await page.selectOption('#collection-browse-view','copies');await page.getByRole('button',{name:'Reload inventory',exact:true}).click();const row=page.getByRole('button',{name:'Open '+title,exact:true});await row.click();await editCopy(page);
- const edit=page.getByRole('form',{name:'Edit copy details',exact:true});await edit.getByLabel('Title',{exact:true}).fill('Keep camera edit draft');await edit.getByText('Barcode (optional)',{exact:true}).click();const camera=edit.getByRole('region',{name:'Barcode scanning trial',exact:true});await camera.getByRole('button',{name:'Scan barcode',exact:true}).click();await camera.getByRole('status').filter({hasText:'Hold the barcode'}).waitFor();
+ await page.selectOption('#collection-browse-view','copies');await page.getByRole('button',{name:'Search',exact:true}).click();const row=page.getByRole('button',{name:'Open '+title,exact:true});await row.click();await editCopy(page);
+ const edit=page.getByRole('form',{name:'Edit copy details',exact:true});await edit.getByLabel('Title',{exact:true}).fill('Keep camera edit draft');await edit.getByText('Barcode (optional)',{exact:true}).click();const camera=edit.getByRole('region',{name:'Barcode scanner',exact:true});await camera.getByRole('button',{name:'Scan barcode',exact:true}).click();await camera.getByRole('status').filter({hasText:'Hold the barcode'}).waitFor();
  await page.getByRole('button',{name:'Back to collection',exact:true}).click();await stopped(page);await row.click();assert.equal(await edit.getByLabel('Title',{exact:true}).inputValue(),'Keep camera edit draft');assert.equal(await page.evaluate(()=>window.__cameraRequests.length),1);assert.equal(writes.filter(p=>p.endsWith('/details')).length,0);
 });

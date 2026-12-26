@@ -21,14 +21,14 @@ test('collection prompt, raw JSON validation and read-only previews preserve dra
   await page.getByText('Start a new collection',{exact:true}).click();
   await page.getByLabel('What would you like to collect?').fill('The first 10 TMNT figures');
   const downloaded=page.waitForEvent('download');
-  await page.getByRole('button',{name:'Download agent prompt'}).click();
+  await page.getByRole('button',{name:'Download AI prompt'}).click();
   const prompt=await readFile(await (await downloaded).path(),'utf8');
   assert.ok(prompt.includes('The first 10 TMNT figures') && prompt.includes('"additionalProperties": false'));
-  await page.getByLabel('Or paste collection JSON').fill('{"status":1,"status":2}');
+  await page.getByLabel('Or paste the collection JSON').fill('{"status":1,"status":2}');
   await page.getByRole('button',{name:'Validate and preview'}).click();
   await page.getByRole('alert').filter({hasText:'unique keys'}).waitFor();
-  assert.equal(await page.getByLabel('Or paste collection JSON').inputValue(),'{"status":1,"status":2}');
-  await page.getByLabel('Upload collection JSON').setInputFiles({name:'tmnt.json',mimeType:'application/json',buffer:Buffer.from(example)});
+  assert.equal(await page.getByLabel('Or paste the collection JSON').inputValue(),'{"status":1,"status":2}');
+  await page.getByLabel('Collection file (JSON, up to 64 KB)').setInputFiles({name:'tmnt.json',mimeType:'application/json',buffer:Buffer.from(example)});
   await page.getByRole('button',{name:'Validate and preview'}).click();
   await page.getByRole('heading',{name:'TMNT — Original 1988 figures',exact:true}).waitFor();
   await page.getByText('Ownership and completion have not been evaluated.',{exact:false}).waitFor();
@@ -42,7 +42,7 @@ test('collection prompt, raw JSON validation and read-only previews preserve dra
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(artifacts)await page.locator('details').filter({has:page.getByText('Start a new collection',{exact:true})}).screenshot({path:`${artifacts}/authoring-${width}.png`});
   }
-  await page.getByLabel('Or paste collection JSON').fill('{}');
+  await page.getByLabel('Or paste the collection JSON').fill('{}');
   assert.equal(await page.getByRole('heading',{name:'TMNT — Original 1988 figures',exact:true}).count(),0);
   await page.getByRole('button',{name:'Validate and preview'}).click();
   await page.getByRole('alert').filter({hasText:'draft_format'}).waitFor();
@@ -59,7 +59,7 @@ test('explicit activation remains empty; figure retry, custom observations and h
   const page=await context.newPage();await page.goto(base);await showTools(page);
   await page.getByText('Start a new collection',{exact:true}).click();
   const draft=JSON.parse(example),suffix=Date.now().toString(36);draft.type_definition.id='figure-ui-'+suffix;draft.collection.type_id=draft.type_definition.id;draft.collection.id='tmnt-ui-'+suffix;
-  await page.getByLabel('Or paste collection JSON').fill(JSON.stringify(draft));await page.getByRole('button',{name:'Validate and preview'}).click();
+  await page.getByLabel('Or paste the collection JSON').fill(JSON.stringify(draft));await page.getByRole('button',{name:'Validate and preview'}).click();
   await page.getByRole('heading',{name:draft.collection.name,exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Create collection',exact:true}).isDisabled(),true);
   await page.getByRole('checkbox',{name:'I reviewed the fields, scope and checklist.',exact:false}).check();
@@ -77,7 +77,7 @@ test('explicit activation remains empty; figure retry, custom observations and h
   await page.route('**/api/v1/custom-collections/*/copies',async route=>{if(!interrupted){interrupted=true;await route.fetch();await route.abort('failed');}else await route.continue();});
   await form.getByRole('button',{name:'Add figure',exact:true}).click();
   const another=structuredClone(draft);another.collection.id+='-second';another.collection.name+=' — second goal';
-  await page.getByLabel('Or paste collection JSON').fill(JSON.stringify(another));await page.getByRole('button',{name:'Validate and preview'}).click();
+  await page.getByLabel('Or paste the collection JSON').fill(JSON.stringify(another));await page.getByRole('button',{name:'Validate and preview'}).click();
   await page.getByRole('heading',{name:another.collection.name,exact:true}).waitFor();
   await page.getByRole('checkbox',{name:'I reviewed the fields, scope and checklist.',exact:false}).check();await page.getByRole('button',{name:'Create collection',exact:true}).click();
   await page.getByText('Your figure draft is still in its original collection',{exact:false}).waitFor();
@@ -172,7 +172,7 @@ test('owner-reviewed checklist progress counts distinct active entries and recov
   const concurrent=await page.evaluate(async ({cid,id})=>Promise.all([1,2].map(()=>fetch(`/api/v1/custom-collections/${cid}/copies/${id}/checklist-match`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({entry_id:null,confirmed:false,expected_revision:5})}).then(r=>r.status))),{cid:collection.id,id:first});assert.deepEqual(concurrent.sort(),[200,409]);
   await match.getByRole('button',{name:'Reload saved checklist match',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#checklist-entry')?.value==='');
   await progress.getByRole('button',{name:'Refresh checklist progress'}).click();await progress.getByText('1 of 10 collected',{exact:true}).waitFor();await progress.getByRole('checkbox',{name:'Show only entries without a confirmed figure'}).check();assert.equal(await progress.getByText('Leonardo',{exact:true}).count(),0);assert.equal(await progress.getByText('Donatello',{exact:true}).count(),1);
-  await match.getByText('Checklist match history',{exact:true}).click();await match.getByText('Revision 6',{exact:false}).waitFor();
+  await match.getByText('Checklist match history',{exact:true}).click();await match.locator('ol.movement-history li').first().waitFor();
   assert.equal(await detailsDraft.inputValue(),'Unsaved synthetic details draft');assert.equal((await (await context.request.get(base+'/api/v1/inventory/'+first)).json()).title,'Unrelated synthetic name');
   const history=await (await context.request.get(base+`/api/v1/custom-collections/${collection.id}/copies/${first}/checklist-history`)).json();assert.deepEqual(history.map(e=>e.revision),[6,5,4,3,2,1]);
   const artifacts=process.env.RELICRAT_TEST_ARTIFACTS;if(artifacts)await mkdir(artifacts,{recursive:true});for(const width of [1440,390]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);if(artifacts){await progress.screenshot({path:`${artifacts}/checklist-progress-${width}.png`});await match.screenshot({path:`${artifacts}/checklist-match-${width}.png`});}}

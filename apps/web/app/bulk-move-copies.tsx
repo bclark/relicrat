@@ -2,7 +2,7 @@
 
 import {useEffect,useId,useRef,useState} from 'react';
 import CollectionRows from './collection-rows';
-import {api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
+import {copyCodes,api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
 type Props={items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
 
@@ -19,7 +19,7 @@ export default function BulkMoveCopies({items,busy,runSave,types,selected,open,r
  const [error,setError]=useState(''),[blocked,setBlocked]=useState(false);
  const [checking,setChecking]=useState(false),pathRead=useRef<AbortController|null>(null);
  const locked=busy||checking,reviewedPath=review?.map(place=>place.name).join(' / ');
- const ids=new Set(copies.map(copy=>copy.id));
+ const code=copyCodes(items),ids=new Set(copies.map(copy=>copy.id));
  // Phones get a modal sheet; wider screens keep the review in the page. The same
  // dialog is reopened when the width changes, so the draft review is kept.
  useEffect(()=>{
@@ -101,13 +101,13 @@ export default function BulkMoveCopies({items,busy,runSave,types,selected,open,r
    <dialog className="move-review" ref={reviewDialog} aria-labelledby={id+'-review'} onCancel={event=>{event.preventDefault();if(!busy&&!blocked)changeSelection();}} onClose={reviewClosed}>
    <h4 id={id+'-review'} ref={reviewHeading} tabIndex={-1}>Review move to {reviewedPath}</h4>
    <dl className="move-route"><div><dt>From</dt><dd>{from}</dd></div><div><dt>To</dt><dd>{reviewedPath}</dd></div></dl>
-   <ul className="bulk-move-review">{copies.map(copy=><li key={copy.id}><strong>{copyName(copy)}</strong><span>{copy.edition_label||'Edition not entered'} · Copy {copy.id.slice(0,8)}</span><span>From {copy.storage_location_name||(copy.storage_location_id?'assigned location':'Unassigned')}{copy.storage_location_id===destination?' · Already at destination':''}</span></li>)}</ul>
+   <ul className="bulk-move-review">{copies.map(copy=><li key={copy.id}><strong>{copyName(copy)}</strong><span>{[copy.edition_label||'Edition not entered',code(copy)].filter(Boolean).join(' · ')}</span><span>From {copy.storage_location_name||(copy.storage_location_id?'assigned location':'Unassigned')}{copy.storage_location_id===destination?' · Already at destination':''}</span></li>)}</ul>
    <p>Each moved copy keeps its own history. If any selection or this destination has changed, none will move.</p>
    <label className="bulk-review-confirm"><input type="checkbox" checked={confirmed} disabled={busy||blocked} onChange={e=>setConfirmed(e.target.checked)}/><span>I reviewed these copies and their destination.</span></label>
    <div className="bulk-move-actions"><button type="button" className="primary" disabled={busy||blocked||!confirmed} onClick={()=>void move()}>Move {copies.length} {copies.length===1?'copy':'copies'}</button><button type="button" disabled={busy||blocked} onClick={changeSelection}>Change selection</button><button type="button" className="text-button" disabled={busy} onClick={cancelSelection}>Cancel selection</button></div>
    {busy&&<p role="status">Saving move… Keep this page open.</p>}
    {error&&<p ref={errorMessage} tabIndex={-1} className="error" role="alert">{error}</p>}
-   {blocked&&<><p>Reload and inspect the copies before reviewing a new selection. An unconfirmed save is never retried automatically.</p><button type="button" disabled={busy} onClick={reload}>Reload copies to review</button></>}
+   {blocked&&<><p>Reload the copies to see where they are now, then start a new review.</p><button type="button" disabled={busy} onClick={reload}>Reload copies to review</button></>}
    </dialog>
   </>}
  </section>;

@@ -8,6 +8,7 @@ import Identification, {releaseName,type Release} from './identification';
 import CopyDetailsForm from './copy-details-form';
 import ChecklistMatch from './checklist-match';
 
+const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
 type Props = { active?:boolean; guard?:RefObject<()=>boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
@@ -115,7 +116,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   function locationName(id: string | null) {
     if (!id) return 'Unassigned';
     const found = locations.find(location => location.id === id);
-    return found?.name || `Location ${id}`;
+    return found?.name || `Location ${id.slice(0,8)}`;
   }
   function optionLabel(location: Location) {
     const parentName = location.parent_id ? locations.find(item => item.id === location.parent_id)?.name : null;
@@ -124,7 +125,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   async function upload(event: FormEvent) {
     event.preventDefault();
     if (!file || locked) return;
-    if (!file.size || file.size > 15 * 1024 * 1024) { setError('Choose a photo between 1 byte and 15 MiB.'); return; }
+    if (!file.size || file.size > 15 * 1024 * 1024) { setError('Choose a photo between 1 byte and 15 MB.'); return; }
     try {
       await runSave(async () => {
         setError(''); setPhotoNotice('Uploading photo…');
@@ -227,7 +228,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
           <label htmlFor="photo">Photo file</label>
           <input ref={photoInput} id="photo" type="file" accept="image/jpeg,image/png,image/webp"
             onChange={e => { setFile(e.target.files?.[0] || null); setPhotoNotice(''); }} aria-describedby="photo-help" />
-          <p className="hint" id="photo-help">JPEG, PNG, or WebP. Up to 15 MiB. Photos save separately from the copy.</p>
+          <p className="hint" id="photo-help">JPEG, PNG, or WebP. Up to 15 MB. Photos save separately from the copy.</p>
           {file && <figure className="copy-photo-preview">
             {previewUrl && !previewFailed && <img src={previewUrl} alt="Preview of the selected photo" onError={() => setPreviewFailed(true)} />}
             <figcaption><strong>Selected photo · not saved</strong><br />{file.name}
@@ -251,9 +252,9 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       <p className="hint">{locations.length} locations loaded.{moreLocations ? ' More may be available.' : ''}</p>
       {moreLocations && <button className="quiet" disabled={busy || readBusy || loading} onClick={() => loadMore('locations')}>Load more locations</button>}
       <details className="new-location"><summary>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{optionLabel(location)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
-      </section></div>{copy.description&&<section className="item-section"><h3>Notes</h3><p className="copy-notes">{copy.description}</p><p className="hint">Notes are read-only.</p></section>}<details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first. Locations not loaded above are shown by their full reference.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>Revision {move.after_revision} · {new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
+      </section></div>{copy.description&&<section className="item-section"><h3>Notes</h3><p className="copy-notes">{copy.description}</p></section>}<details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first. Locations not loaded above show a short code.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
       <details key={loadedVersion} className="new-location" onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}><summary>{copy.collection_type==='game'?'Game release and catalog match':'Advanced: catalog matching'}</summary>{catalogRequested && <Identification copy={copy} runSave={runSave} locked={locked||detailsDirty} saved={record => {setCatalogDirty(false);setCopy(record);changed();}} failed={failed} />}</details>
-      <details className="copy-meta"><summary>Record information</summary><dl><dt>Physical copy ID</dt><dd>{copy.id}</dd><dt>Added</dt><dd>{new Date(copy.created_at).toLocaleString()}</dd><dt>Ownership status</dt><dd>{copy.ownership_status}</dd><dt>Identification</dt><dd>{copy.identification_status}</dd>{copy.catalog_item_id && <><dt>Catalog reference</dt><dd>{copy.catalog_item_id}</dd></>}</dl>{!review&&!error&&<button type="button" disabled={busy||loading||readBusy} onClick={reloadCopy}>Reload copy</button>}<p className="hint">Manual identification keeps this physical copy and its provisional information. Catalog editing and automatic matching remain unavailable.</p></details>
+      <details className="copy-meta"><summary>Record information</summary><dl><dt>Physical copy ID</dt><dd>{copy.id}</dd><dt>Added</dt><dd>{new Date(copy.created_at).toLocaleString()}</dd><dt>Ownership</dt><dd>{copy.ownership_status[0].toUpperCase()+copy.ownership_status.slice(1)}</dd><dt>Identification</dt><dd>{identificationLabels[copy.identification_status]||copy.identification_status}</dd>{copy.catalog_item_id && <><dt>Catalog reference</dt><dd>{copy.catalog_item_id}</dd></>}</dl></details>
       </div>
     </>}
   </section>;

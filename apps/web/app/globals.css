@@ -159,21 +159,6 @@ main {
 .account-actions .owner-controls { margin:0; }
 .intake-toggle { width:100%; align-items:center; justify-content:space-between; text-align:left; font:inherit; padding:0; background:transparent; border:0; }
 .intake-toggle span { font-size:.875rem; font-weight:500; color:var(--muted); }
-.development {
-  display:flex;
-  align-items:baseline;
-  gap:16px;
-  margin-top:calc(var(--space) * 1.5);
-  padding:20px 0 0;
-  border-top:1px solid var(--rule);
-  font-size:.875rem;
-  color:var(--muted);
-}
-.development strong {
-  font-weight:650;
-  color:var(--ink);
-  white-space:nowrap;
-}
 .workspace {
   display:grid;
   grid-template-columns:minmax(320px,.9fr) minmax(0,1.35fr);
@@ -511,14 +496,6 @@ h3 {
   overflow-wrap:anywhere;
   font-variant-numeric:tabular-nums;
 }
-footer {
-  max-width:1320px;
-  margin:auto;
-  padding:24px 36px 36px;
-  border-top:1px solid var(--rule);
-  color:var(--muted);
-  font-size:.8rem;
-}
 @media(prefers-reduced-motion:no-preference) {
   button {
     transition:background-color .15s ease-out,border-color .15s ease-out;
@@ -543,13 +520,6 @@ footer {
   .section-heading {
     flex-wrap:wrap;
     gap:8px;
-  }
-  .development {
-    display:block;
-  }
-  .development strong {
-    display:block;
-    margin-bottom:4px;
   }
   .masthead .brand-tagline { display:none; }
   .masthead,main {
@@ -611,9 +581,6 @@ footer {
   }
   .search-controls button {
     padding:9px 12px;
-  }
-  footer {
-    padding:22px 20px 30px;
   }
 }
 

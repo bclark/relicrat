@@ -293,7 +293,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               setImportsOpen(true);
             }}>Start a CSV import</button>}
           </aside>
-          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={()=>changed()}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={()=>{changed();closeIntake();}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={()=>changed()}/>
           <section className="collection" hidden={intakeVisible} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&viewControls}</div>
@@ -322,7 +322,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               {!locationIndex&&<p className="hint">{locationBrowse.unassigned?'Copies without a physical location. Open a copy to assign one.':'Copies stored directly here. Open a nested location to see its copies.'}</p>}
             </>}
             {!locationIndex&&<>
-            <div className="collection-actions"><button className="primary" type="button" disabled={busy} aria-expanded={intakeVisible} onClick={()=>startIntake()}>Add an item</button><button className="text-button" disabled={busy||loading} onClick={reloadInventory}>Reload inventory</button></div>
+            <div className="collection-actions"><button className="primary" type="button" disabled={busy} aria-expanded={intakeVisible} onClick={()=>startIntake()}>Add an item</button></div>
             {importBatchId&&<div className="browse-active" aria-label="Import scope">
               <span>Showing copies from this import</span>
               <button className="text-button" type="button" disabled={busy} onClick={()=>{chooseCollection(browseCollection);requestAnimationFrame(()=>collectionHeading.current?.focus());}}>View full collection</button>
@@ -364,12 +364,12 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
             {moveNotice&&<p role="status">{moveNotice}</p>}
             {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);}}>Select copies to move</button>}
             {grouped?<GroupedCollection key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
-            <div role="status" className="result-status">{loading ? 'Loading copies…' : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? 'copy' : 'copies'} on this page${customCollectionId?' · Custom collection':typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
+            <div role="status" className="result-status">{loading ? 'Loading copies…' : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? 'copy' : 'copies'}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
             {listError ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={reloadInventory}>Try again</button></p>
               : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
-              : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'Your first find starts here'}</h3><p>{page ? 'Go back to the previous page or reload the inventory.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'There are no copies here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Enter a title and save. You can add everything else later.'}</p></div>
+              : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'No items yet'}</h3><p>{page ? 'Go back to the previous page.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'There are no copies here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Add an item to start your collection.'}</p></div>
               : selecting?<BulkMoveCopies key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
-              : <CollectionRows groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
+              : <CollectionRows paged={page>0||more} groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 
             <nav className="pagination" data-single-page={page===0&&!more} aria-label="Inventory pages"><button disabled={busy || loading || page === 0} onClick={() => {setLoading(true);setPage(value => value - 1);}}>Previous</button><span>Page {page + 1}</span><button disabled={busy || loading || !!listError || !more} onClick={() => {setLoading(true);setPage(value => value + 1);}}>Next</button></nav>
             </>}
@@ -383,9 +383,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               : <div className="record-placeholder"><h2>Open a copy to edit it</h2><p>Choose a saved copy to edit its title, edition, photos and storage.</p></div>}
           </aside>
         </div>
-        <div className="development"><strong>Synthetic collection trial</strong><span>Use made-up records and test photos. Owner sign-in is enabled. Production backups are not ready.</span></div>
       </main>
-      <footer>Provisional intake, photos, manual identification, storage, and search. Production recovery and broader deployment hardening remain unfinished.</footer>
     </div>
   );
 }

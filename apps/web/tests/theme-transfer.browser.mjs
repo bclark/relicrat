@@ -48,7 +48,7 @@ try {
   await page.getByText('Import or export a theme', {exact: true}).click();
   const input = source ? example : await readFile(transferFile, 'utf8');
   assert.deepEqual(JSON.parse(input), JSON.parse(example));
-  await page.getByLabel('Theme JSON (up to 8 KiB)', {exact: true}).fill(input);
+  await page.getByLabel('Theme JSON (up to 8 KB)', {exact: true}).fill(input);
   await button('Import and preview').click();
   await page.getByRole('status').filter({hasText: 'Preview ready'}).waitFor();
   assert.equal((await saved()).revision, baseline.revision);

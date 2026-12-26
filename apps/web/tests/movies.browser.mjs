@@ -59,7 +59,7 @@ test('Blu-ray.com preview, 389 synthetic imports, warnings, source evidence, ret
  await imports.getByRole('status').filter({hasText:'Imported 389 physical copies into Movies.'}).waitFor({timeout:35000});
  await imports.getByRole('button',{name:'Import another file',exact:true}).click();
  await preview();await imports.getByRole('status').filter({hasText:'This exact file was already imported'}).waitFor();assert.equal(await imports.getByRole('button',{name:'Import 389 copies',exact:true}).count(),0);
- await openDisclosure(page,'Import history');await imports.getByRole('button',{name:'Reload import history',exact:true}).click();await imports.getByRole('button',{name:/Blu-ray.com Movies · 389 copies/}).first().click();
+ await openDisclosure(page,'Import history');await imports.getByRole('button',{name:/Blu-ray.com Movies · 389 copies/}).first().click();
  await imports.getByRole('button',{name:'Open copy from row 2, copy 1',exact:true}).waitFor();await imports.getByRole('button',{name:'Open copy from row 2, copy 1',exact:true}).click();
  await page.getByRole('heading',{name:moviePrefix+' 0',exact:true}).waitFor();
  await imports.getByRole('button',{name:'Close imports',exact:true}).click();await chooseCollection(page,'movie');await page.getByLabel('Browse view',{exact:true}).selectOption('groups');

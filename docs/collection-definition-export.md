@@ -4,7 +4,7 @@ Implemented for review, 2026-11-03; not deployed. Frontend only: no API, schema,
 dependency, provider or network-access change.
 
 Choose a saved collection under **Your custom collections**, then use **Export
-collection JSON**. The browser downloads `relicrat-collection.json` in the existing
+collection file**. The browser downloads `relicrat-collection.json` in the existing
 `relicrat-collection-proposal-1` format. Import through **Start a new collection**,
 validate and review the definition, then explicitly create the collection.
 Export never creates or changes ownership or checklist qualification.

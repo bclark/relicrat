@@ -50,7 +50,7 @@ test('real UI imports 1915 synthetic copies, retains source, scopes pages and bl
   await page.getByRole('heading',{name:'Previous import',exact:true}).waitFor();
  }
  const batches=await (await context.request.get(base+'/api/v1/imports')).json();assert.equal(batches.length,2);assert.equal(batches.reduce((n,b)=>n+b.copy_count,0),1915);
- await openDisclosure(page,'Import history');await page.getByRole('button',{name:'Reload import history',exact:true}).click();
+ await openDisclosure(page,'Import history');
  const rowButton=page.getByRole('button',{name:/Discogs Albums · 465 copies/});await rowButton.click();await page.getByRole('heading',{name:'Original source rows · Discogs Albums'}).waitFor();await page.getByRole('button',{name:'Next source rows',exact:true}).click();await page.getByRole('button',{name:'Open copy from row 22, copy 1',exact:true}).waitFor();
  await page.getByRole('button',{name:'Close imports',exact:true}).click();
  await chooseCollection(page,'record');await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('status').filter({hasText:'20 copies on this page · Albums'}).waitFor();await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();
@@ -126,7 +126,6 @@ test('compare possible duplicates across imports on desktop and phone', async t 
  assert.ok(move.ok());
 
  await page.getByText('Import history',{exact:true}).click();
- await page.getByRole('button',{name:'Reload import history',exact:true}).click();
  await page.getByRole('button',{name:'Review possible duplicates',exact:true}).first().click();
  await page.getByRole('button',{name:'Synthetic comparison',exact:true}).click();
  const review=page.getByRole('region',{name:'Compare copies'});
@@ -365,13 +364,13 @@ for (const [layout, viewport] of [
 test('download an agent prompt and import a reviewed video game recipe', async t => {
  const {page,context}=await pageFor(t,{width:390,height:844});
  await page.getByLabel('Export format',{exact:true}).selectOption('custom_recipe');
- await openDisclosure(page,'Create an import recipe with an agent');
+ await openDisclosure(page,'Create an import recipe with an AI app');
  const pending=page.waitForEvent('download');
- await page.getByRole('button',{name:'Download agent prompt',exact:true}).click();
+ await page.getByRole('button',{name:'Download AI prompt',exact:true}).click();
  assert.equal((await pending).suggestedFilename(),'relicrat-import-recipe-prompt.txt');
  const recipe={schema_version:1,name:'Synthetic games',collection:'game',
   columns:{title:'Name',platform:'System',quantity:'Copies',manual:'Booklet'}};
- await page.getByLabel('Upload import recipe JSON',{exact:true}).setInputFiles({
+ await page.getByLabel('Import recipe file (JSON)',{exact:true}).setInputFiles({
   name:'recipe.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(recipe))
  });
  await page.getByLabel('CSV file',{exact:true}).setInputFiles({

@@ -28,10 +28,10 @@ export default function BarcodeScanner({disabled=false,formats,onUse,replacing=f
   });
  }
  function close(){stop();setOpen(false);onOpenChange?.(false);setReading(null);setError('');launchButton.current?.focus();}
- return <section className="barcode-scanner" aria-label="Barcode scanning trial">
+ return <section className="barcode-scanner" aria-label="Barcode scanner">
   <button type="button" disabled={disabled} ref={launchButton} onClick={active?stop:start}>{active?'Stop camera':reading?'Scan another barcode':open?'Start camera':'Scan barcode'}</button>
   <div hidden={!open}>
-   <h2>Scan a barcode</h2><p>Read a UPC or EAN barcode. Nothing is saved by scanning. {onLookup ? "A successful scan searches the configured catalog for possible matches. Review a match before filling the form. Camera frames stay on your device." : onUse ? "Choose Use barcode, then save the copy to keep it. No catalog lookup is configured." : "This reading stays on this page."}</p>
+   <h2>Scan a barcode</h2><p>Read a UPC or EAN barcode. Nothing is saved by scanning. {onLookup ? "A successful scan searches the online catalog for possible matches. Review a match before filling the form. Camera frames stay on your device." : onUse ? "Choose Use barcode, then save the copy to keep it. There is no online lookup for this type." : "This reading stays on this page."}</p>
    <div className="barcode-camera" ref={container} hidden={phase!=='starting'&&phase!=='scanning'}/>
    {active&&<p role="status">{phase==='starting'?'Waiting for camera access…':'Hold the barcode steady and keep the bars in view.'}</p>}
    <button type="button" onClick={close}>Close scanner</button>

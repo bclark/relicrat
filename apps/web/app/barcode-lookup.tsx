@@ -39,7 +39,7 @@ export default function BarcodeLookup({definition,reading,values,apply,locked,re
   setSelected(null);setResult(null);setNotice('Selection added to this draft. Review the form, then save.');apply(fields,cover);
  }
  return <section className="barcode-lookup" aria-label="Barcode lookup">
-  <p className="hint">Search the configured catalog ({config.provider}) using this barcode. Photos stay on your device.</p>
+  <p className="hint">Search the online catalog ({config.provider}) using this barcode. Photos stay on your device.</p>
   <button ref={button} type="button" disabled={locked||busy} onClick={()=>void search()}>{busy?'Looking up…':config.action_label}</button>
   {busy&&<p role="status">Looking for possible matches… You can still enter details manually.</p>}
   {error&&<p role="alert" className="error">{error}</p>}
