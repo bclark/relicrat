@@ -110,6 +110,9 @@ retention system. Any later deletion/rotation policy requires an explicit choice
 
 ## Verification scope
 
+This is historical evidence. [Release checks](release-checks.md) covers what to
+repeat for a new release.
+
 A fresh Ubuntu guest was provisioned from the official checksum-verified
 [Ubuntu cloud image](https://cloud-images.ubuntu.com/noble/current/), with a new
 OS disk, kernel boot and empty Docker stores. After provisioning its external

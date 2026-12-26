@@ -4,6 +4,10 @@ The finish line is a private, single-owner installation that a collector can
 operate from a desktop and a phone, use with outbound internet blocked, and
 recover on a replacement host from an independently stored encrypted backup.
 
+**Evidence status:** every dated result below is **historical** and applies only
+to the SHA it names. No candidate or live result is recorded here yet. New
+entries follow the labels and record format in [release checks](release-checks.md).
+
 ## Post-v0.1.0 release confidence · November 19, 2026
 
 [PR #145](https://github.com/bclark/relicrat/pull/145) adds a distinct upgrade

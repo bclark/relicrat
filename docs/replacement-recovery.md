@@ -62,6 +62,9 @@ passwords, keys or collection contents.
 
 ## What the rehearsal established
 
+This is historical evidence for the release tested then. Plan the next rehearsal
+with [release checks](release-checks.md).
+
 The tested replacement VM had a fresh OS disk and kernel boot, an independently
 empty image/container/volume store and no external default route before restore.
 Missing images were deliberately rejected. Exact saved images were loaded;

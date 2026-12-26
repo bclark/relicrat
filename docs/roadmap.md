@@ -56,7 +56,8 @@ remain separate owner actions. The earlier release-confidence milestone remains
    fix observed installation/import/browsing friction in a bounded batch.
 2. Choose the next concrete collection problem from that feedback. Improve
    finding and managing existing copies before adding another intake pathway.
-3. Keep upgrades, recovery and backup-alert drills as recurring release checks.
+3. Keep upgrades, recovery and backup-alert drills as
+   [recurring release checks](release-checks.md).
    Capacity and failed off-site copies remain operational work, not new features.
 
 Checklist packs, including the proposed 1988 TMNT pack, are **deferred by the
