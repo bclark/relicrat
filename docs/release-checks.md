@@ -384,9 +384,22 @@ guard supplements the A0 engine ID and isolation checks; keep all of them.
 Recovery runs the `backup.py` archived inside the backup. This sequence requires
 a backup from a release with restore's `--engine` option. For an older backup,
 create a separate replacement host named `relicrat-worker`, verify its independent
-engine ID and isolation through A0, and omit `--engine` from the archived restore
-command. Record that older-release exception. Never rename the live host,
-substitute a newer script or edit an authenticated capsule.
+engine ID and isolation through A0, and record that older-release exception.
+Replace only step 1's distinct-name guard with:
+
+```bash
+[ "$RESTORE_ENGINE_NAME" = relicrat-worker ] || stop 'older archived restore requires relicrat-worker'
+```
+
+Replace only step 2's `python3 ... backup.py restore --engine ...` command with:
+
+```bash
+python3 "$RUN/source/scripts/backup.py" restore "$CAPSULE/backup" "$RUN/restored"
+```
+
+All A0 engine-ID, isolation, pinned-socket, empty-store and cleanup guards still
+apply. Never rename the live host, substitute a newer script or edit an
+authenticated capsule.
 
 This sequence is **untested**. No script performs it. Record the commands
 actually used in the runbook.

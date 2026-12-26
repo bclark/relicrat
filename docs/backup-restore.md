@@ -1,7 +1,8 @@
 # Offline backup and verified restore
 
-This is an initial **trusted-operator, synthetic-only workflow on the dedicated
-`relicrat-worker` guest**. It backs up a running single-writer db/api[/web] Compose
+This is an initial **trusted-operator, synthetic-only workflow**. Capture runs on
+the dedicated `relicrat-worker` guest; restore can run on an explicitly named
+replacement Docker engine. It backs up a running single-writer db/api[/web] Compose
 project. It is not production disaster recovery. Single-owner authentication is implemented,
 and a [manual encrypted off-host recovery copy](off-host-backup.md) has been
 verified. Scheduling, retention, independent off-site/key custody and recovery

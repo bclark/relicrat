@@ -152,7 +152,9 @@ identity and verify the referenced blob's hash, not these unlike identifiers.
 
 Upload only the authenticated, verified `backup/` directory to a new private
 worker recovery location. Run the existing restore command against it and a new
-destination. This verifies all database rows, migration head, media references
+destination, following [recovery sequence step 4](replacement-recovery.md#recovery-sequence)
+for the engine name rule, including older archived scripts. This verifies all
+database rows, migration head, media references
 and complete media checksums in fresh volumes. Keep the restored project stopped;
 never start its API/web or point the live bridge at it. Remove temporary decrypted
 Mac data after verification, preserving the encrypted archive and receipts.
@@ -160,7 +162,9 @@ Mac data after verification, preserving the encrypted archive and receipts.
 For actual loss of the original worker, first load the saved images on a compatible
 replacement engine using `docker image load --input images.tar.gz`, verify the
 required IDs exist, unpack the matching reviewed source and use its `backup.py`
-to restore offline. The initial test below did not use an empty image store. A
+to restore offline. Follow [recovery sequence step 4](replacement-recovery.md#recovery-sequence)
+for the engine name rule, including older archived scripts.
+The initial test below did not use an empty image store. A
 subsequent
 [isolated empty-store rehearsal](empty-engine-recovery.md) loaded the saved images
 and verified recovery successfully. It reused the installed host binaries/kernel;
