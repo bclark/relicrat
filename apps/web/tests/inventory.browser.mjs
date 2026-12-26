@@ -361,7 +361,8 @@ test('storage conflicts require reload; location and history pages are not silen
   await open(page, 'Stored find', '', {edit:false});
   assert.equal(await page.getByLabel('Location', { exact: true }).inputValue(), places[101].id);
   await page.getByRole('button', { name: 'Load more locations', exact: true }).click();
-  await page.getByText('102 locations loaded.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Load more locations', exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await page.getByLabel('Location', { exact: true }).locator('option').count(), 103);
   await page.getByText('Movement history · 10+ recorded', { exact: true }).click();
   await page.getByRole('button', { name: 'Load more movements', exact: true }).click();
   await page.getByText('Movement history · 12 recorded', { exact: true }).waitFor();
