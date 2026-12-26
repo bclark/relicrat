@@ -2912,3 +2912,22 @@ All fixtures are synthetic. These are desktop/mobile Chromium viewport checks,
 not physical phone/camera or iOS testing. No runtime dependency, migration,
 production deployment, retention deletion or backup-resource change is included.
 See the [bulk-move contract](bulk-copy-moves.md).
+
+### Bulk move review corrections · December 25, 2026
+
+Two release-review findings (RAT-1) were reproduced in the browser on
+`d77d8baf47689c11d38c2ba65c29e94b0ab5cc10`, then corrected: selection jumped to
+page one, and a move saved after the destination's reviewed path had changed.
+The move request now requires the reviewed path. No migration or dependency.
+
+Validation in a Linux container with disposable PostgreSQL 17, Python 3.13 and
+Chromium, using synthetic records only:
+
+- `python -m pytest`: **458 passed**, then downgrade to base and upgrade to 0021.
+  In a scratch copy without the new row locks, all three concurrency cases failed.
+- `npm test`: **37 passed**; type check and production build passed.
+- Desktop 1440 and mobile 320 browser cases passed: bulk moves (6), location
+  browsing and audits plus phone sorting (7), and the CI CSV import subset (4).
+
+Not run locally: `scripts/test-api.sh`, the Linux Compose lanes and the MCP smoke
+test, which CI runs. No physical phone or iOS testing.

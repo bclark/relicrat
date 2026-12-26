@@ -8,26 +8,35 @@ change or an import mapping.
 
 Selection is limited to the visible page (currently 20 copies). Search, filter,
 page and data refresh changes clear it. Grouped browsing switches to individual
-copies for selection. Opening a copy cancels selection. Leaving an existing edit
+copies for selection, starting at page one; selection from individual copies stays
+on the page already shown. Opening a copy cancels selection. Leaving an existing edit
 uses its existing unsaved-change guard; returning to an inspected copy after a
 move loads its current location and history.
 
 ## Atomic writes and retained history
 
 `POST /api/v1/storage-locations/{destination_id}/move-copies` accepts
-`{"copies":[{"id":"copy UUID","expected_storage_revision":0}]}`.
+`{"expected_path":[{"id":"location UUID","name":"Room"}],"copies":[{"id":"copy UUID","expected_storage_revision":0}]}`.
+`expected_path` is the complete reviewed destination path, outermost location
+first and the destination last (one to 100 levels); it is required.
 One to 100 distinct IDs are allowed at the API boundary; the UI selects one
 visible page. Extra fields, duplicate IDs and invalid revisions are rejected.
 
 The service locks selected copy rows in UUID order and validates every revision
 and active ownership before staging any movement. A missing, archived, sold or
 stale copy rejects the entire request with 409 and no partial move. A missing
-destination returns 404. Existing single-copy edits serialize on the same locks.
+destination returns 404. Choosing **Review move** reads the destination and its
+ancestors again, so the path shown is the path submitted. After the copy locks,
+the service takes shared row locks from the destination up to its root and
+compares every ID and name. A rename or move of the destination or any ancestor
+since review rejects the request with 409 and no movement, even when every copy
+is already there. Those locks last until commit, so a concurrent path change
+either is seen by the check or waits for the move. Existing single-copy edits serialize on the same locks.
 Each changed copy uses the existing location-assignment service and gets its own
 before/after movement event. UUID, catalog/release links, photos, details and
 earlier history remain intact. Copies already at the destination add no event.
 
-There is no automatic retry. A stale selection requires reload and a new review.
+There is no automatic retry. A stale selection or destination requires reload and a new review.
 A lost response may mean the transaction committed: inspect current locations
 before another save. The UI blocks further confirmation until reload (or cancel
 with a refresh). Concurrent duplicate requests cannot create duplicate movement
@@ -41,11 +50,14 @@ new runtime dependency, pack ownership change or live deployment is included.
 
 `apps/api/tests/test_bulk_moves.py` runs on disposable PostgreSQL and covers
 retained catalog/media/history, unchanged destinations, invalid selections,
-stale/inactive/missing copies, and overlapping batches. The existing agent test
+stale/inactive/missing copies, overlapping batches, renamed or reparented
+destinations and ancestors, and path changes concurrent with a move. The existing agent test
 also denies the new write route.
 
 `apps/web/tests/bulk-move.browser.mjs` uses synthetic data at desktop 1440px and
 mobile 320px. It checks review before save, reopening the inspector, persistence
 after reload, per-copy history, rejection after one external move, a fresh review
-with one unchanged copy, and a committed request whose response is lost.
+with one unchanged copy, and a committed request whose response is lost. It also
+checks selection from page two of 45 copies, and rejection plus a fresh review
+after a destination's ancestor is renamed or its parent changes.
 Synthetic review/conflict screenshots are retained as short-lived CI artifacts.
