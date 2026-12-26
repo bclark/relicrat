@@ -42,6 +42,8 @@ separately; old captured sessions must not become the restored login setup.
    It creates fresh volumes and compares every row, migration and media checksum.
    It starts only the database and verification helpers. Keep any failure private
    and offline; preserve its receipt and the original encrypted archive.
+   **Known limit:** this command currently fails unless the host's Docker engine
+   is named `relicrat-worker`. See [known gaps](release-checks.md#known-gaps).
 5. **Prepare access separately.** After offline verification, create a new owner
    password hash and session secret with the matching source's owner setup tool.
    Recreate private Compose/HTTPS/SSH access deliberately. Do not use captured
@@ -61,6 +63,9 @@ the operator runbook; nothing in this public guide embeds the owner's addresses,
 passwords, keys or collection contents.
 
 ## What the rehearsal established
+
+This is historical evidence for the release tested then. Plan the next rehearsal
+with [release checks](release-checks.md).
 
 The tested replacement VM had a fresh OS disk and kernel boot, an independently
 empty image/container/volume store and no external default route before restore.
