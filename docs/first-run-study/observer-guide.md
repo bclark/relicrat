@@ -60,7 +60,7 @@ Untested is not a pass.
 Read one prompt at a time. Wait until that task is done, stuck, or skipped.
 
 1. Install RelicRat on this Linux host by following the published guide and the commit we gave you. Stop when you can open the app.
-2. Create the owner for this install, then sign in.
+2. Sign in to the app as its owner.
 3. Add a copy of this stand-in object, attach a photo of it, and record that it is kept in a made-up place such as Demo Shelf.
 4. Import this small practice file. Review what would be added, and add the copies only if you choose to confirm.
 5. On this desktop browser, find that photographed copy and show where it is kept.
@@ -76,7 +76,7 @@ Optional, if time permits:
 Expected results. Record what the collector actually does.
 
 1. They follow [linux-compose-install.md](../linux-compose-install.md) from a fresh checkout through a running install and the loopback URL.
-2. `scripts/configure-owner.py` asks twice for a new owner password of 15–256 characters and does not echo it. The published install guide does not mention that prompt. Record whether the collector notices that a password is required, and whether they can sign in later with it. The sign-in screen asks for **Owner password**.
+2. Owner creation happens during prompt 1; record it in template row 2. `scripts/configure-owner.py` asks twice for a new owner password of 15–256 characters and does not echo it. The published install guide does not mention that prompt. Record whether the collector notices that a password is required, and whether they can sign in later with it. The sign-in screen asks for **Owner password**.
 3. A saved copy can take a photo. Storage is separate. They need a location whose name matches the made-up place, then that copy must show that place. The copy page says **Current location:** and uses **Unassigned** when no place is set. A list row also shows **Unassigned**. If the copy stays **Unassigned**, find-and-locate is not a pass.
 4. The practice file is built for **CLZ Games**. A successful preview is 8 valid rows and 8 physical copies in Video games. Other built-in presets reject this file. Import must wait for an explicit confirmation.
 5. Desktop find-and-locate must use the same photographed copy from task 3, and the collector must be able to show its place.
