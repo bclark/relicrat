@@ -65,8 +65,10 @@ if (process.argv[2] === 'seed') {
   assert.equal(process.argv[2], 'verify');
 }
 const { copy, photo, box } = JSON.parse(readFileSync(fixture, 'utf8'));
-assert.deepEqual(await get('inventory'), [copy]);
-assert.deepEqual(await get(`inventory?q=${encodeURIComponent('50%_')}`), [copy]);
+// List reads enrich the stored copy with its current place and preview photo.
+const listedCopy = { ...copy, storage_location_name: box.name, preview_photo_id: photo.id, preview_photo_role: 'photo' };
+assert.deepEqual(await get('inventory'), [listedCopy]);
+assert.deepEqual(await get(`inventory?q=${encodeURIComponent('50%_')}`), [listedCopy]);
 assert.deepEqual(await get('inventory?q=absent-synthetic-match'), []);
 assert.deepEqual(await get(`inventory/${copy.id}`), copy);
 assert.deepEqual(await get(`inventory/${copy.id}/photos`), [photo]);
