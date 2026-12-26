@@ -174,10 +174,15 @@ def collect(config, current=None):
         try:
             expected = config['nas_vm']
             result = subprocess.run(['docker', 'inspect', expected['container']], capture_output=True, timeout=15, check=True)
-            item = json.loads(result.stdout)[0]
-            valid = item['State']['Running'] and item['Image'] == expected['image'] and item['HostConfig']['RestartPolicy']['Name'] == 'unless-stopped' and item['HostConfig']['PortBindings'] == expected['port_bindings']
+            [item] = json.loads(result.stdout)
+            # State.Running stays true while a container is paused or restarting.
+            status, image = item['State']['Status'], item['Image']
+            policy, ports = item['HostConfig']['RestartPolicy']['Name'], item['HostConfig']['PortBindings']
+            if status not in ('created', 'running', 'paused', 'restarting', 'removing', 'exited', 'dead') or type(image) is not str or type(policy) is not str or not (ports is None or type(ports) is dict):
+                raise ValueError('Invalid worker VM state')
+            valid = status == 'running' and image == expected['image'] and policy == 'unless-stopped' and ports == expected['port_bindings']
             checks.append(check('worker-vm', 'Isolated worker VM', 'ok' if valid else 'action', 'Running; boot restart policy and access match' if valid else 'Worker VM state or configuration changed'))
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
             checks.append(check('worker-vm', 'Isolated worker VM', 'unknown', 'NAS worker VM could not be checked'))
     for service in config.get('capture_services', []):
         try:
