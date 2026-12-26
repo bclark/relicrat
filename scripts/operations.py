@@ -108,9 +108,8 @@ assert subprocess.check_output(D+['info','--format','{{.Name}}'],text=True).stri
 checks=[]
 for service,name in c['containers'].items():
  v=json.loads(subprocess.check_output(D+['inspect',name],stderr=subprocess.DEVNULL))[0]
- checks.append({'service':service,'running':v['State']['Running'],'image_matches':v['Image']==c['images']['web' if service=='phone' else service],'private':not bool(v['HostConfig']['PortBindings']),'restart_policy':v['HostConfig']['RestartPolicy']['Name'],'healthy':v['State'].get('Health',{}).get('Status')=='healthy' if service=='db' else True})
-api_health=subprocess.run(D+['exec',c['containers']['api'],'python','-c',"import urllib.request
-from zoneinfo import ZoneInfo;assert urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=5).status==200"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15).returncode==0
+ checks.append({'service':service,'running':v['State']['Status']=='running','image_matches':v['Image']==c['images']['web' if service=='phone' else service],'private':not bool(v['HostConfig']['PortBindings']),'restart_policy':v['HostConfig']['RestartPolicy']['Name'],'healthy':v['State'].get('Health',{}).get('Status')=='healthy' if service=='db' else True})
+api_health=subprocess.run(D+['exec',c['containers']['api'],'python','-c',"import urllib.request;assert urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=5).status==200"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15).returncode==0
 web_health=subprocess.run(D+['exec',c['containers']['web'],'node','-e',"fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15).returncode==0
 print(json.dumps({'api_health':api_health,'web_health':web_health,'services':checks,'free_bytes':shutil.disk_usage(c['capacity_path']).free,'symphony_stopped':json.loads(Path(c['symphony_state']).read_text())['status']=='stopped'}))
 '''
