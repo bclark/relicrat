@@ -1,4 +1,5 @@
 """Synthetic status/incident and private HTTP boundary checks."""
+import ast
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
@@ -175,6 +176,209 @@ class OperationsTests(unittest.TestCase):
         finally:
             process.terminate(); process.wait(timeout=5)
             process.stdout.close(); process.stderr.close()
+
+
+# Stands in for the worker's docker CLI. It accepts only the pinned socket and the
+# read-only commands the probe needs, and answers from docker.json beside it.
+FAKE_DOCKER = r"""import json, sys
+with open(__file__ + '.json') as source:
+    state = json.load(source)
+args = sys.argv[1:]
+if args[:2] != ['--host', 'unix:///var/run/docker.sock'] or state['fail'] == args[2]:
+    sys.exit(1)
+args = args[2:]
+if args == ['info', '--format', '{{.Name}}']:
+    print(state['engine'])
+elif args[0] == 'inspect' and len(args) == 2:
+    print(json.dumps([state['containers'][args[1]]]))
+elif args[0] == 'exec' and len(args) == 5:
+    name, program, flag, code = args[1:]
+    if state['containers'][name]['State']['Status'] != 'running':
+        sys.exit(1)
+    if (name, program, flag) == ('app-web', 'node', '-e') and "fetch('http://127.0.0.1:3000/login')" in code:
+        sys.exit(state['web_exit'])
+    if (name, program, flag) != ('app-api', 'python', '-c'):
+        sys.exit(2)
+    def urlopen(url, timeout):
+        assert url == 'http://127.0.0.1:8000/health' and timeout < 15
+        return type('Response', (), {'status': state['api_status']})
+    # A stub module keeps this fast and can never reach a network.
+    request = type(sys)('urllib.request')
+    request.urlopen = urlopen
+    sys.modules.update({'urllib': type(sys)('urllib'), 'urllib.request': request})
+    sys.modules['urllib'].request = request
+    exec(compile(code, 'api-health', 'exec'), {})
+else:
+    sys.exit(2)
+"""
+
+
+class WorkerProbeTests(unittest.TestCase):
+    """Run the exact program collect() sends, without SSH or a Docker engine."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        docker = self.root/'docker'
+        docker.write_text(f'#!{sys.executable} -IS\n{FAKE_DOCKER}')
+        docker.chmod(0o700)
+        self.symphony = self.root/'symphony.json'
+        self.reset()
+
+    def reset(self):
+        self.symphony.write_text('{"status": "stopped"}')
+        images = {name: 'sha256:' + digit * 64 for name, digit in [('db', '1'), ('api', '2'), ('web', '3')]}
+        # The phone frontend runs the web image and, like api and web, has no healthcheck.
+        self.config = {
+            # Like ssh, sh -c receives the remote command as one final argument.
+            'worker_ssh': ['env', f'PATH={self.root}:{Path(sys.executable).parent}:/usr/bin:/bin', 'sh', '-c'],
+            'minimum_free_bytes': 1,
+            'worker': {
+                'engine': 'synthetic-engine', 'images': images,
+                'containers': {name: 'app-' + name for name in ('db', 'api', 'web', 'phone')},
+                'expected_restart_policy': 'unless-stopped',
+                'capacity_path': str(self.root), 'symphony_state': str(self.symphony),
+            },
+        }
+        self.state = {'engine': 'synthetic-engine', 'fail': None, 'api_status': 200, 'web_exit': 0, 'containers': {
+            'app-' + name: {
+                'Image': images['web' if name == 'phone' else name],
+                'State': {'Status': 'running', 'Running': True, 'Paused': False, 'Restarting': False},
+                'HostConfig': {'PortBindings': {}, 'RestartPolicy': {'Name': 'unless-stopped', 'MaximumRetryCount': 0}},
+            } for name in ('db', 'api', 'web', 'phone')}}
+        self.state['containers']['app-db']['State']['Health'] = {'Status': 'healthy', 'FailingStreak': 0}
+
+    def states(self):
+        (self.root/'docker.json').write_text(json.dumps(self.state))
+        checks = ops.collect(self.config)['checks']
+        self.assertEqual([c['id'] for c in checks], ['app-services', 'worker-capacity', 'symphony'])
+        return [c['state'] for c in checks]
+
+    def test_sent_program_and_nested_api_program_compile(self):
+        with patch.object(ops.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'{}')) as run:
+            ops.collect(self.config)
+        self.assertEqual(run.call_args.args[0][-1], 'python3 -')
+        tree = ast.parse(run.call_args.kwargs['input'].decode())
+        compile(tree, 'worker-probe', 'exec')
+        nested = [node.elts[-1].value for node in ast.walk(tree) if isinstance(node, ast.List)
+                  and any(isinstance(item, ast.Constant) and item.value == '-c' for item in node.elts)]
+        self.assertEqual(len(nested), 1)
+        compile(nested[0], 'api-health', 'exec')
+
+    def test_healthy_worker_is_ok(self):
+        self.assertEqual(self.states(), ['ok', 'ok', 'ok'])
+
+    def test_service_faults_need_action(self):
+        def container(name, section, **values):
+            item = self.state['containers']['app-' + name]
+            (item[section] if section else item).update(values)
+        stopped = {'Status': 'exited', 'Running': False}
+        # Docker keeps Running true while a container is crash-looping or paused.
+        restarting = {'Status': 'restarting', 'Running': True, 'Restarting': True}
+        paused = {'Status': 'paused', 'Running': True, 'Paused': True}
+        faults = {
+            'api unhealthy': lambda: self.state.update(api_status=503),
+            'web unhealthy': lambda: self.state.update(web_exit=1),
+            'exec refused': lambda: self.state.update(fail='exec'),
+            'db unhealthy': lambda: container('db', 'State', Health={'Status': 'unhealthy'}),
+            'db without healthcheck': lambda: self.state['containers']['app-db']['State'].pop('Health'),
+            'phone restarting': lambda: container('phone', 'State', **restarting),
+            'phone paused': lambda: container('phone', 'State', **paused),
+        }
+        for name in ('db', 'api', 'web', 'phone'):
+            faults.update({
+                name + ' stopped': lambda name=name: container(name, 'State', **stopped),
+                name + ' wrong image': lambda name=name: container(name, None, Image='sha256:' + '9' * 64),
+                name + ' published port': lambda name=name: container(name, 'HostConfig', PortBindings={'80/tcp': [{'HostIp': '', 'HostPort': '80'}]}),
+                name + ' wrong restart policy': lambda name=name: container(name, 'HostConfig', RestartPolicy={'Name': 'no'}),
+            })
+        for label, fault in faults.items():
+            with self.subTest(label):
+                self.reset()
+                fault()
+                self.assertEqual(self.states(), ['action', 'ok', 'ok'])
+
+    def test_low_disk_and_active_symphony_need_action(self):
+        self.config['minimum_free_bytes'] = 2 ** 63
+        self.assertEqual(self.states(), ['ok', 'action', 'ok'])
+        self.reset()
+        self.symphony.write_text('{"status": "running"}')
+        self.assertEqual(self.states(), ['ok', 'ok', 'action'])
+
+    def test_unreadable_worker_is_unknown(self):
+        faults = {
+            'wrong engine': lambda: self.state.update(engine='other-engine'),
+            'engine unavailable': lambda: self.state.update(fail='info'),
+            'inspect failed': lambda: self.state.update(fail='inspect'),
+            'container missing': lambda: self.state['containers'].pop('app-phone'),
+            'symphony state missing': self.symphony.unlink,
+            'no containers configured': lambda: self.config['worker']['containers'].clear(),
+        }
+        for name in ('db', 'api', 'web'):
+            faults[name + ' not configured'] = lambda name=name: self.config['worker']['containers'].pop(name)
+        for value in ([], '', False, 0, [{'HostPort': '80'}]):
+            faults[f'PortBindings {value!r}'] = lambda value=value: self.state['containers']['app-phone']['HostConfig'].update(PortBindings=value)
+        for label, fault in faults.items():
+            with self.subTest(label):
+                self.reset()
+                fault()
+                self.assertEqual(self.states(), ['unknown'] * 3)
+
+
+    def test_phone_is_optional_and_null_port_bindings_are_private(self):
+        del self.config['worker']['containers']['phone']
+        self.state['containers']['app-web']['HostConfig']['PortBindings'] = None
+        self.assertEqual(self.states(), ['ok', 'ok', 'ok'])
+
+    def injected(self, stdout):
+        with patch.object(ops.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout)):
+            checks = ops.collect(self.config)['checks']
+        self.assertEqual([c['id'] for c in checks], ['app-services', 'worker-capacity', 'symphony'])
+        return [c['state'] for c in checks]
+
+    def test_malformed_probe_result_is_unknown(self):
+        def payload():
+            return {'api_health': True, 'web_health': True, 'symphony_stopped': True, 'free_bytes': 5, 'services': [
+                {'service': name, 'running': True, 'image_matches': True, 'private': True, 'healthy': True,
+                 'restart_policy': 'unless-stopped'} for name in ('db', 'api', 'web', 'phone')]}
+        good = json.dumps(payload()).encode()
+        self.assertEqual(self.injected(good), ['ok', 'ok', 'ok'])
+        faults = {
+            'duplicate replaces phone': lambda p: p['services'].__setitem__(3, p['services'][2]),
+            'duplicate service': lambda p: p['services'].append(p['services'][0]),
+            'extra service': lambda p: p['services'].append({**p['services'][0], 'service': 'other'}),
+            'renamed service': lambda p: p['services'][3].update(service='other'),
+            'missing service': lambda p: p['services'].pop(),
+            'null services': lambda p: p.update(services=None),
+            'null restart policy': lambda p: p['services'][0].update(restart_policy=None),
+        }
+        for key in ('api_health', 'web_health', 'symphony_stopped'):
+            for value in ('true', 'false', 1, None):
+                faults[f'{key} {value!r}'] = lambda p, key=key, value=value: p.update({key: value})
+        for key in ('running', 'image_matches', 'private', 'healthy'):
+            for value in ('true', 'false', 1, None):
+                faults[f'{key} {value!r}'] = lambda p, key=key, value=value: p['services'][1].update({key: value})
+        for value in (True, -1, 5.0, '5', None):
+            faults[f'free_bytes {value!r}'] = lambda p, value=value: p.update(free_bytes=value)
+        for key in payload():
+            faults[key + ' absent'] = lambda p, key=key: p.pop(key)
+        for key in payload()['services'][0]:
+            faults[f'service {key} absent'] = lambda p, key=key: p['services'][1].pop(key)
+        # Without a configured policy, a bad restart_policy must still be rejected.
+        del self.config['worker']['expected_restart_policy']
+        for label, fault in faults.items():
+            with self.subTest(label):
+                value = payload()
+                fault(value)
+                self.assertEqual(self.injected(json.dumps(value).encode()), ['unknown'] * 3)
+        for stdout in (b'', good[:-1], good[:40], b'[]', b'null', good + good):
+            with self.subTest(stdout=stdout[:45]):
+                self.assertEqual(self.injected(stdout), ['unknown'] * 3)
+        with self.subTest('free_bytes too large to format'):
+            self.assertEqual(self.injected(json.dumps({**payload(), 'free_bytes': 10 ** 400}).encode()), ['unknown'] * 3)
+        with self.subTest('deeply nested JSON'):
+            self.assertEqual(self.injected(b'[' * 200000), ['unknown'] * 3)
 
 
 if __name__ == '__main__':
