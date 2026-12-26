@@ -6,6 +6,15 @@ import {chooseCollection} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable synthetic stack');
+// Runs in the page: contrast of each visible text in a row against the row's own fill.
+function readableRatios(row){
+ const luminance=color=>{const [r,g,b]=color.match(/[\d.]+/g).slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
+ const fill=getComputedStyle(row).backgroundColor,back=luminance(/, 0\)$/.test(fill)?'rgb(255, 255, 255)':fill);
+ return [...row.querySelectorAll('strong,small,.copy-edition,.copy-location')].filter(node=>node.getClientRects().length&&node.textContent.trim()).map(node=>{
+  const front=luminance(getComputedStyle(node).color);
+  return {text:node.textContent,ratio:(Math.max(front,back)+.05)/(Math.min(front,back)+.05)};
+ });
+}
 let browser;
 before(async()=>{browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});});
 after(async()=>{await browser?.close();});
@@ -39,6 +48,14 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[0].name}`,{exact:true}).waitFor();
   await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  // Rows alternate their fill, so check the last-opened state on both.
+  for(const copy of copies){
+   const row=page.locator(`#copy-row-${copy.id}`);
+   if(copy!==copies[0]){await row.click();await page.getByRole('button',{name:'Back to collection',exact:true}).click();}
+   assert.equal(await row.getAttribute('aria-pressed'),'true');
+   const ratios=await row.evaluate(readableRatios);
+   assert.ok(ratios.length>=2&&ratios.every(item=>item.ratio>=4.5),`Last-opened row stays readable: ${JSON.stringify(ratios)}`);
+  }
   let capturedSelection=false;
   async function select(destination,start=true){
    if(start){await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();}
