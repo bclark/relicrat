@@ -47,7 +47,7 @@ const collections={clz:'Comics',discogs:'Albums',bluray:'Movies',game_recipe:'Vi
 const collectionTypes = { clz: 'comic', discogs: 'record', bluray: 'movie', game_recipe: 'game' } as const;
 const steps = ['Choose export', 'Review', 'Result'] as const;
 type Step = 'choose' | 'review' | 'result' | 'recover';
-export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,browse}:{open:boolean;setOpen:(value:boolean)=>void;runSave:RunSave;locked:boolean;changed:()=>void;openCopy:(id:string)=>void;browse:(type:CollectionTypeId,batchId?:string)=>void}){
+export default function CsvImport({open,close,runSave,locked,changed,openCopy,browse}:{open:boolean;close:()=>void;runSave:RunSave;locked:boolean;changed:()=>void;openCopy:(id:string)=>void;browse:(type:CollectionTypeId,batchId?:string)=>void}){
  const [format,setFormat]=useState<Format>('clz'),[file,setFile]=useState<File|null>(null);
  const source = format === 'custom_recipe' ? 'game_recipe' : format;
  const [recipeText,setRecipeText] = useState('');
@@ -199,14 +199,15 @@ export default function CsvImport({open,setOpen,runSave,locked,changed,openCopy,
    try{await history(0);}catch{setError('Import completed; history could not be loaded. Reload import history.');}
   });
  }
- return <section className="collection-setup csv-import" aria-label="CSV imports">
-  <button disabled={disabled} onClick={()=>setOpen(!open)} aria-expanded={open} aria-controls="csv-task">{open?'Close imports':'Import CSV'}</button>
-  <div id="csv-task" hidden={!open}>
-   <h2 ref={step==='choose'?heading:undefined} tabIndex={-1}>Import a collection</h2>
+ return <section className="collection-setup csv-import task-panel" hidden={!open} aria-label="CSV imports">
+  <button type="button" className="text-button" onClick={close}>Back to collection</button>
+  <div id="csv-task">
+   <h1 id="import-title" ref={step==='choose'?heading:undefined} tabIndex={-1}>Import a collection</h1>
    <p>Review the file before adding copies to your collection.</p>
    <ol className="csv-steps" aria-label="Import steps">{steps.map((label,index)=><li key={label} aria-current={index===(step==='choose'?0:step==='result'?2:1)?'step':undefined}>{label}</li>)}</ol>
    <fieldset disabled={disabled} hidden={step!=='choose'}>
     <legend>Choose an export</legend>
+    <p>This import creates copies. Storage labels in the file do not place them. Map those labels later in a separate reviewed move.</p>
     <label htmlFor="csv-source">Export format</label><select id="csv-source" value={format} onChange={e=>{setFormat(e.target.value as Format);chooseFile(true);}}><option value="clz">CLZ Comics</option><option value="discogs">Discogs Albums</option><option value="bluray">Blu-ray.com Movies</option><option value="game_recipe">CLZ Games</option><option value="custom_recipe">Custom video game recipe</option></select>
     <p>Collection: <strong>{collections[source]}</strong></p>
     {source==='game_recipe'&&<details><summary>Create an import recipe with an AI app</summary>

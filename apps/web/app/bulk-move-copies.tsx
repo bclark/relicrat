@@ -1,12 +1,12 @@
 'use client';
 
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import CollectionRows from './collection-rows';
 import {copyCodes,api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
-type Props={items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
+type Props={active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
 
-export default function BulkMoveCopies({items,busy,runSave,types,selected,open,reload,close,done}:Props){
+export default function BulkMoveCopies({active,items,busy,runSave,types,selected,open,reload,close,done}:Props){
  const id=useId(),reviewDialog=useRef<HTMLDialogElement>(null);
  const selectionHeading=useRef<HTMLHeadingElement>(null),reviewHeading=useRef<HTMLHeadingElement>(null),errorMessage=useRef<HTMLParagraphElement>(null);
  const [copies,setCopies]=useState<InventoryCopy[]>([]);
@@ -22,9 +22,11 @@ export default function BulkMoveCopies({items,busy,runSave,types,selected,open,r
  const code=copyCodes(items),ids=new Set(copies.map(copy=>copy.id));
  // Phones get a modal sheet; wider screens keep the review in the page. The same
  // dialog is reopened when the width changes, so the draft review is kept.
- useEffect(()=>{
+ // While another screen covers this one it is closed: a hidden modal would freeze the page.
+ // This runs with the change that covers or shows it, so a late close event never finds it closed and uncovered.
+ useLayoutEffect(()=>{
   const panel=reviewDialog.current;
-  if(!review||!panel){selectionHeading.current?.focus();return;}
+  if(!active||!review||!panel)return;
   const compact=window.matchMedia('(max-width:759px)');
   const place=()=>{
    const focused=panel.contains(document.activeElement)?document.activeElement as HTMLElement:null;
@@ -34,7 +36,9 @@ export default function BulkMoveCopies({items,busy,runSave,types,selected,open,r
   };
   place();compact.addEventListener('change',place);
   return()=>{compact.removeEventListener('change',place);if(panel.open)panel.close();};
- },[review]);
+ },[review,active]);
+ // Starting a selection or ending a review moves here; coming back from another screen does not.
+ useEffect(()=>{if(!review)selectionHeading.current?.focus();},[review]);
  useEffect(()=>()=>pathRead.current?.abort(),[]);
  useEffect(()=>{if(error)errorMessage.current?.focus();},[error]);
  useEffect(()=>{
@@ -76,7 +80,7 @@ export default function BulkMoveCopies({items,busy,runSave,types,selected,open,r
  // Browsers can close a modal without a cancelable request. Never hide a save or its outcome.
  function reviewClosed(){
   const panel=reviewDialog.current;
-  if(!panel||panel.open)return;
+  if(!panel||panel.open||!active)return;
   if(busy||blocked)panel.showModal();else changeSelection();
  }
  // Count places by identity: two boxes can share a name.

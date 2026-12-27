@@ -26,7 +26,8 @@ there is no theme history or time-based behavior. A no-op does not increment it.
 Uncertain writes are never retried automatically; reload and review are required.
 
 The app loads the theme after authentication; login retains its default styling.
-Loading/failure uses the default appearance and exposes reload. Browser loading
+Loading/failure uses the default appearance. The Appearance panel reports a failure
+and offers reload; other screens show no appearance messages. Browser loading
 can briefly show the default before saved appearance arrives. Local exports are
 portable JSON drafts, not an installation format for code. The Markdown download
 contains the owner's description, theme, and JSON Schema; users choose what to

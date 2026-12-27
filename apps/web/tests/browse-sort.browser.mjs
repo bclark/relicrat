@@ -138,3 +138,46 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   assert.equal(await page.getByRole('group',{name:'Collection view',exact:true}).count(),0);
   assert.deepEqual(errors,[]);
 });
+
+for (const width of [1440, 390]) test(`All items groups ignore Covers, and long place names wrap, at ${width}px`, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width, height: 1000 } });
+  const post = async (path, data) => {
+    const response = await context.request.post(base+'/api/v1/'+path, { data, headers: { Origin: base } });
+    assert.ok(response.ok(), await response.text());
+    return response.json();
+  };
+  await post('auth/login', { password: 'synthetic-only-owner-password' });
+  await post('inventory', { title: 'Synthetic layout album '+width, collection_type: 'record' });
+  const place = await post('storage-locations', { name: width+'x'.repeat(200) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const nav = page.getByRole('navigation', { name: 'Collections', exact: true });
+  const back = page.getByRole('button', { name: 'Back to collections', exact: true });
+  await page.goto(base);
+  await nav.getByRole('button', { name: 'Albums', exact: true }).click();
+  await page.getByRole('button', { name: 'Covers', exact: true }).click();
+  assert.match(await page.locator('.inventory-results').getAttribute('class'), /bricks/);
+  if (width < 760) await back.click();
+  await nav.getByRole('button', { name: 'All items', exact: true }).click();
+  if (width < 760) await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByLabel('Browse view', { exact: true }).selectOption('groups');
+  const group = page.locator('.collection-group-toggle').first();
+  await group.waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Covers', exact: true }).count(), 0);
+  assert.equal(await group.evaluate(row => getComputedStyle(row.closest('.inventory-list')).display), 'block');
+  if (width >= 760) {
+    const [search, storage] = await Promise.all(['#query', '#collection-storage-filter'].map(id => page.locator(id).boundingBox()));
+    assert.ok(Math.abs(search.y-storage.y) < .5, `Search ${search.y} is level with storage ${storage.y}`);
+  }
+  // Covers is only set aside there, not forgotten.
+  await page.getByLabel('Browse view', { exact: true }).selectOption('copies');
+  assert.equal(await page.getByRole('button', { name: 'Covers', exact: true }).getAttribute('aria-pressed'), 'true');
+
+  await page.goto(base+'/?location='+place.id);
+  const heading = page.getByRole('heading', { name: place.name, exact: true });
+  await heading.waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.ok(await heading.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= document.querySelector('.collection').getBoundingClientRect().right));
+});

@@ -426,3 +426,109 @@ test('screens stay in collector language and show a code only for copies that re
  await page.getByText('Record information',{exact:true}).click();
  await page.getByText('Not identified',{exact:true}).waitFor();await page.getByText(single.id,{exact:true}).waitFor();
 });
+
+// A panel can cover an open review. The page must stay usable, and the review must come back as it was.
+for(const width of [1440,390])for(const state of ['open review','move being saved','unclear move'])
+test(`Import covers and returns an ${state} across 760px, starting at ${width}px`.replace('an move','a move'),async t=>{
+ const size=value=>({width:value,height:value<760?844:1050});
+ const context=await browser.newContext({viewport:size(width)});t.after(()=>context.close());
+ const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+ const get=async path=>{const r=await context.request.get(base+'/api/v1/'+path);assert.ok(r.ok(),await r.text());return r.json();};
+ await post('auth/login',{password:'synthetic-only-owner-password'});
+ const prefix=`Synthetic covered ${state} ${width}`;
+ const box=await post('storage-locations',{name:prefix+' box'}),copies=[];
+ for(const n of [0,1])copies.push(await post('inventory',{title:`${prefix} copy ${n}`,collection_type:'other'}));
+ const page=await context.newPage(),errors=[],dialogs=[];page.setDefaultTimeout(10000);
+ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{dialogs.push(d.message());return d.dismiss();});t.after(()=>assert.deepEqual(errors,[]));
+ let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+ await page.route('**/move-copies',async route=>{
+  sends++;if(state==='move being saved')await held;
+  const saved=await route.fetch();assert.ok(saved.ok(),await saved.text());
+  return state==='unclear move'?route.abort('failed'):route.fulfill({response:saved});
+ });
+ const press=name=>page.getByRole('button',{name,exact:true}).click();
+ const wide=()=>page.setViewportSize(size(1440)),narrow=()=>page.setViewportSize(size(390));
+ const dialog=page.locator('.move-review'),tick=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
+ const unclear='Save could not be confirmed. Reload and inspect the record before trying again.';
+ async function kept(){
+  await page.getByRole('heading',{name:`Review move to ${box.name}`,exact:true}).waitFor();
+  if(state==='unclear move')await dialog.getByRole('alert').filter({hasText:unclear}).waitFor();
+  assert.equal(await dialog.count(),1);
+  assert.equal(await dialog.locator('.bulk-move-review li').count(),2);
+  assert.equal(await tick.isChecked(),state!=='unclear move');
+  assert.equal(await tick.isDisabled(),state!=='open review');
+  const move=page.getByRole('button',{name:'Move 2 copies',exact:true});
+  assert.equal(await move.isEnabled(),state==='open review');
+  if(state==='move being saved')await dialog.getByText('Saving move… Keep this page open.',{exact:true}).waitFor();
+  // The dialog changes mode just after the width does.
+  await page.waitForFunction(phone=>document.querySelector('.move-review').matches(':modal')===phone,page.viewportSize().width<760);
+ }
+ await page.goto(base);await chooseCollection(page,'other');
+ await page.getByRole('searchbox').fill(prefix);await press('Search');
+ for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();
+ await page.getByRole('status').filter({hasText:/^2 copies/}).waitFor();
+ await press('Select copies to move');await press('Select all copies on this page');
+ await page.getByLabel('Move selected copies to',{exact:true}).selectOption(box.id);await press('Review move');
+ await tick.check();if(state!=='open review')await press('Move 2 copies');
+ await kept();
+ // The sheet is modal on a phone, so a panel can only be opened over a review from a wider page.
+ await wide();await kept();
+ await page.locator('.collection-tools > summary').click();
+ // Opened and closed before the browser has reported the dialog closing.
+ await page.evaluate(async()=>{
+  document.getElementById('import-control').click();
+  // Let the panel render, but stay ahead of the dialog's queued close event.
+  await new Promise(resolve=>queueMicrotask(resolve));
+  document.querySelector('.csv-import > button').click();
+  await new Promise(resolve=>setTimeout(resolve,200));
+ });
+ await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+ await press('Import CSV');
+ for(const cross of [narrow,wide,narrow]){
+  await cross();
+  assert.equal(await dialog.evaluate(node=>node.open),false);
+  // A real click, on a control that stays available during a save, shows the page is not frozen.
+  const history=page.getByText('Import history',{exact:true}),open=await history.evaluate(node=>node.parentElement.open);
+  await history.click();assert.equal(await history.evaluate(node=>node.parentElement.open),!open);
+  await page.waitForFunction(()=>[...document.querySelectorAll('h1')].filter(node=>node.checkVisibility()).map(node=>node.textContent).join()==='Import a collection');
+ }
+ if(state==='open review'){
+  // A finished import must not read the list again underneath the review.
+  await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
+  await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'covered.csv',mimeType:'text/csv',buffer:Buffer.from(`Title,Artist,Format,release_id\n${prefix} album,Synthetic band,CD,${width}`)});
+  await press('Preview import');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await press('Import 1 copy');
+  await page.getByRole('heading',{name:'Import complete',exact:true}).waitFor();
+ }
+ if(width===1440)await wide();
+ await press('Back to collection');await kept();
+ if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+ else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
+ if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/covered-${state.replaceAll(' ','-')}-${width}.png`});}
+ await (width===1440?narrow:wide)();await kept();
+ if(state==='unclear move'){
+  await press('Reload copies to review');await page.getByRole('heading',{name:'0 copies selected',exact:true}).waitFor();
+ }else{
+  if(state==='open review')await press('Move 2 copies');else release();
+  await page.getByRole('status').filter({hasText:`Moved 2 copies to ${box.name}.`}).waitFor();
+ }
+ assert.equal(sends,1);assert.deepEqual(dialogs,[]);
+ for(const copy of copies)assert.equal((await get(`inventory/${copy.id}/locations`)).length,1);
+});
+
+test('returning from a panel leaves focus on its opener when no review is open',async t=>{
+ const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
+ const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+ await post('auth/login',{password:'synthetic-only-owner-password'});
+ const copy=await post('inventory',{title:'Synthetic selected copy '+Date.now(),collection_type:'other'});
+ const page=await context.newPage();await page.goto(base);await chooseCollection(page,'other');
+ await page.getByRole('searchbox').fill(copy.title);await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByRole('status').filter({hasText:/^1 copy/}).waitFor();
+ await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+ await page.getByRole('checkbox',{name:new RegExp(copy.title)}).check();
+ await page.locator('.collection-tools > summary').click();
+ await page.getByRole('button',{name:'Import CSV',exact:true}).click();
+ await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await page.waitForFunction(()=>document.activeElement?.id==='import-control');await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'import-control');
+ await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();
+});

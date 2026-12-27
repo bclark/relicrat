@@ -18,7 +18,7 @@ that every future deployment has been tested or that ongoing maintenance is done
 | Owner data portability | Versioned ZIP export with copy/release IDs, photos, nested boxes and movement history inspectable with standard tools | 100% of the approved export scope; #134. [Owner export](owner-export.md). This is distinct from disaster recovery. |
 | Appearance and sharing | Portable Blueprint theme, two-install transfer, persistence, factory reset and upgrade preservation | 100% of the approved sharing scope; #136. [Theme contract](../packages/themes/AUTHORING-PROMPT.md). Layout plugins are not part of themes. |
 | CSV import milestone | Reviewed presets including CLZ Games, custom recipes, downloadable agent prompt, Copy prompt and explicit ownership preview | 100% of the approved CSV milestone; #140. [Import recipes](import-recipes.md). No access to the owner's private CSV was needed for synthetic regression. |
-| First-time collection setup | Desktop/phone clean-install journey, title/photo intake, CSV preview/import, location assignment and search; phone import shortcut | 100% of the approved batch; #143. [Linux install](linux-compose-install.md), [browser regression](../apps/web/tests/linux-install.browser.mjs). |
+| First-time collection setup | Desktop/phone clean-install journey, title/photo intake, CSV preview/import, location assignment and search | 100% of the approved batch; #143. [Linux install](linux-compose-install.md), [browser regression](../apps/web/tests/linux-install.browser.mjs). |
 
 Video games are also implemented: title-only ownership, release platform/region/
 edition, per-copy contents, optional IGDB title lookup, barcode fallback and a

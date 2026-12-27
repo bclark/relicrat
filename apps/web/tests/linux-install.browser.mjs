@@ -78,16 +78,15 @@ for (const [layout, profile] of [
     if (process.env.RELICRAT_TEST_AFTER_RESTART !== '1') {
       if (layout === 'phone') {
         await page.getByRole('button', {name: 'Back to collections', exact: true}).click();
-        const shortcut = page.getByRole('button', {name: 'Start a CSV import', exact: true});
-        await shortcut.click();
-        await page.locator('h2:focus').filter({hasText: 'Import a collection'}).waitFor();
-        await page.locator('.collection-tools > summary').click();
-        await shortcut.click();
-      } else {
         await showTools(page);
         await page.getByRole('button', {name: 'Import CSV', exact: true}).click();
+        await page.locator('h1:focus').filter({hasText: 'Import a collection'}).waitFor();
+        await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+        await page.getByRole('heading', {name: 'Your collections', exact: true}).waitFor();
       }
-      await page.locator('h2:focus').filter({hasText: 'Import a collection'}).waitFor();
+      await showTools(page);
+      await page.getByRole('button', {name: 'Import CSV', exact: true}).click();
+      await page.locator('h1:focus').filter({hasText: 'Import a collection'}).waitFor();
       await page.getByLabel('Export format', {exact: true}).selectOption('game_recipe');
       await page.getByLabel('CSV file', {exact: true}).setInputFiles({
         name: 'synthetic-games.csv', mimeType: 'text/csv',
