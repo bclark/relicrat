@@ -655,8 +655,8 @@ From the interface audit's first-run findings. Implemented for review; not deplo
   with no saved copies. The list only grows during a visit, and a slow or failed count
   lists every type. Add an item still offers every type.
 
-Remaining: setup does not yet ask about Video games, and the Other label is unchanged.
-Both are separate work. The rules are in [DESIGN.md](../../DESIGN.md#navigation).
+Setup now also asks about Video games; see the December 27 entry below. Remaining:
+the Other label is unchanged and is separate work. The rules are in [DESIGN.md](../../DESIGN.md#navigation).
 
 ### Copy record names and locations · December 26, 2026
 
@@ -686,3 +686,14 @@ reopened from, until the owner confirms Clear inspected draft. This supersedes t
 same-save retry in the November 4 intake concept. The behavior contract is in
 [item intake](../item-intake.md#save-outcomes). Drafts still do not survive a page
 reload.
+
+### Video games in collection setup · December 27, 2026
+
+Implemented for review from RAT-24 (audit finding F18); not deployed. Setup offers
+Video games beside Albums, Comics and Movies, and it can be the default for new
+items. Video games has no optional-field choices, so choosing it alone goes from
+step 1 to the preview. With other types, step 2 says there are no field choices for
+it. Saving entry preferences for another type keeps the choice. Migration 0022
+needs the API and web app released together; the
+[rollback steps](../linux-compose-install.md#roll-back-the-video-games-setup-choice)
+downgrade the database first.

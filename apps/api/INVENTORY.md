@@ -355,6 +355,13 @@ is owner-only, read-only and returns at most 20 deduplicated literal prefix matc
 `q` is at most 250 characters without NUL. Definitions now include `comic`.
 Migration 0007 requires the release plan in ADR 0006 and refuses destructive downgrade.
 
+Settings also expose `games_enabled`, and allow default `game` only when enabled.
+Video games has no optional-field preferences. An older client that omits
+`games_enabled` keeps the saved choice. Migration `0022_games_setup` adds the
+column. Its downgrade changes a `game` default to `other`, raises `revision` when
+it takes a Video games choice away, and changes no copy; see
+[the rollback steps](../../docs/linux-compose-install.md#roll-back-the-video-games-setup-choice).
+
 `GET /api/v1/inventory` accepts optional `collection_type=record|comic|other`.
 Omitting it returns all types. The validated exact type condition is combined
 with literal `q` search and applied before limit/offset; ordering, deletion filters
