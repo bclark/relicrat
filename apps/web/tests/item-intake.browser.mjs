@@ -6,8 +6,121 @@ import {chooseCollection,skipSetup} from './journey-test-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1100}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.collection-sidebar [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
 async function add(page,target){await chooseCollection(page,target);await page.getByRole('button',{name:'Add an item',exact:true}).click();await page.locator('.item-intake').waitFor();}
-async function code(page){await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();}
+async function code(page){const summary=page.locator('.intake-barcode-options > summary');if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();}
 const data={provider:'musicbrainz',provider_label:'MusicBrainz',candidates:[{id:'00000000-0000-0000-0000-000000000001',title:'Synthetic Album',description:'Synthetic Artist · Vinyl',source_url:'https://musicbrainz.org/release/00000000-0000-0000-0000-000000000001',cover_url:null,fields:{title:'Synthetic Album',artist:'Synthetic Artist',format:'Vinyl'}}]};
+
+for(const width of [1440,390]){
+ test(`Collection then Title is the visual and keyboard order for every built-in and custom collection at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width),collection=await customCollection(context,'order',[{id:'finish',label:'Finish',input:'text',max_length:40}]);
+  await page.reload();await add(page,'');
+  const picker=page.locator('#intake-destination'),title=page.locator('#find-title');
+  assert.equal(await picker.inputValue(),'');assert.equal(await picker.locator('option:checked').innerText(),'Choose a collection');
+  await picker.focus();await page.keyboard.press('Tab');assert.equal(await title.evaluate(el=>el===document.activeElement),true);
+  const before=(await context.request.get(base+'/api/v1/inventory?limit=100')).ok();assert.equal(before,true);
+  let writes=0,dialogs=0;page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname.endsWith('/inventory'))writes++;});page.on('dialog',async d=>{dialogs++;await d.dismiss();});
+  await title.fill('Keep this first title');await page.getByRole('button',{name:'Save item',exact:true}).click();
+  assert.equal(writes,0);assert.equal(await picker.evaluate(el=>el===document.activeElement),true);
+  await page.getByText('Choose a collection before saving this item.',{exact:true}).waitFor();assert.equal(await page.locator('.item-intake [role=alert]').count(),0);
+  await picker.selectOption('record');assert.equal(dialogs,0);assert.equal(await title.inputValue(),'Keep this first title');
+  // Replacing an identified draft still requires an explicit discard decision.
+  await picker.selectOption('comic');assert.equal(dialogs,1);assert.equal(await picker.inputValue(),'record');assert.equal(await title.inputValue(),'Keep this first title');
+  await title.fill('');
+  for(const target of ['other','record','comic','movie','game','custom:'+collection.id]){
+   await picker.selectOption(target);await title.waitFor();await title.waitFor({state:'visible'});
+   await page.waitForFunction(()=>!document.querySelector('#find-title').disabled&&!document.querySelector('#find-title').closest('fieldset').disabled);
+   assert.equal(await page.locator('.item-intake input:not([type=checkbox]),.item-intake textarea').first().getAttribute('id'),'find-title');
+   await picker.focus();await page.keyboard.press('Tab');assert.equal(await title.evaluate(el=>el===document.activeElement),true);
+   const a=await picker.boundingBox(),b=await title.boundingBox();assert.ok(a.y+a.height<=b.y);
+   if(target==='record'){
+    const summary=page.locator('.intake-barcode-options > summary');assert.equal(await summary.evaluate(el=>el.parentElement.open),false);
+    await page.keyboard.press('Tab');assert.equal(await summary.evaluate(el=>el===document.activeElement),true);
+    await page.keyboard.press('Enter');assert.equal(await summary.evaluate(el=>el.parentElement.open),true);
+    await page.getByRole('button',{name:'Scan barcode',exact:true}).waitFor();await summary.click();
+   }
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   if(process.env.RELICRAT_TEST_ARTIFACTS&&(target==='record'||target.startsWith('custom:'))){await mkdir(process.env.RELICRAT_TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_TEST_ARTIFACTS}/title-first-${target==='record'?'album':'custom'}-${width}.png`,fullPage:true});}
+  }
+ });
+
+ test(`a title survives the first custom collection choice and Add another item keeps it at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width),collection=await customCollection(context,'first-choice');await page.reload();await add(page,'');
+  const title='First custom title '+crypto.randomUUID().slice(0,8);await page.locator('#find-title').fill(title);
+  page.on('dialog',d=>{assert.fail('The first collection choice must keep the title without asking to discard it');void d.dismiss();});
+  await page.locator('#intake-destination').selectOption('custom:'+collection.id);assert.equal(await page.locator('#find-title').inputValue(),title);
+  await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Add another item',exact:true}).click();assert.equal(await page.locator('#intake-destination').inputValue(),'custom:'+collection.id);assert.equal(await page.locator('#find-title').inputValue(),'');
+  assert.equal((await(await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json()).length,1);
+ });
+
+ test(`kept barcodes, matches and lookup errors stay outside the closed optional section at ${width}px`,async t=>{
+  const {page}=await setup(t,width);let fail=false;await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill(fail?{status:503,json:{detail:'Synthetic lookup error'}}:{json:data}));
+  await add(page,'record');await page.locator('#find-title').fill('Keep manual album');await code(page);
+  const summary=page.locator('.intake-barcode-options > summary');await summary.click();assert.equal(await summary.evaluate(el=>el.parentElement.open),false);
+  await page.getByText('Barcode 012345678905 · UPC-A',{exact:true}).waitFor();await page.getByText('A barcode does not confirm the edition.',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Possible matches from MusicBrainz',exact:true}).waitFor();
+  await page.getByRole('button',{name:/Synthetic Album.*Review this match/}).click();assert.equal(await page.locator('#find-title').inputValue(),'Keep manual album');
+  fail=true;await page.getByRole('button',{name:'Find album details',exact:true}).click();await page.getByRole('alert').filter({hasText:'Synthetic lookup error'}).waitFor();
+  assert.equal(await summary.evaluate(el=>el.parentElement.open),false);assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);
+ });
+}
+
+for(const [status,defaultType,available,expected] of [['skipped','other',true,''],['skipped','record',true,''],['configured','record',true,'record'],['configured','other',true,'other'],['configured','record',false,'']])
+test(`All items uses default ${defaultType} only after ${status} setup and while available=${available}`,async t=>{
+ const {page,context}=await setup(t);const settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();
+ await page.route('**/api/v1/collection-settings',r=>r.fulfill({json:{...settings,status,default_type:defaultType}}));
+ if(!available){const types=await(await context.request.get(base+'/api/v1/collection-settings/types')).json();delete types[defaultType];await page.route('**/api/v1/collection-settings/types',r=>r.fulfill({json:types}));}
+ await page.reload();await add(page,'');await page.waitForFunction(value=>document.querySelector('#intake-destination')?.value===value,expected);assert.equal(await page.locator('#intake-destination').inputValue(),expected);
+});
+
+test('late settings cannot replace the collector collection choice or the title already typed',async t=>{
+ const {page,context}=await setup(t);const settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();
+ let release;const pending=new Promise(resolve=>{release=resolve;});
+ await page.route('**/api/v1/collection-settings',async r=>{await pending;await r.fulfill({json:{...settings,status:'configured',default_type:'other'}});});
+ await page.reload();await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Collector chose Comics');const loaded=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');release();await loaded;
+ assert.equal(await page.locator('#intake-destination').inputValue(),'comic');assert.equal(await page.locator('#find-title').inputValue(),'Collector chose Comics');
+});
+
+async function enableSyntheticTitleSearch(page,context){const types=await(await context.request.get(base+'/api/v1/collection-settings/types')).json();types.game.title_lookup={provider:'igdb',max_results:5};await page.route('**/api/v1/collection-settings/types',r=>r.fulfill({json:types}));await page.reload();}
+
+test('game barcode ownership warning stays visible outside the closed section and saves nothing',async t=>{
+ const {page,context}=await setup(t);const created=await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic already owned game',collection_type:'game',barcode:{value:'012345678905',format:'UPC_A'}}});assert.equal(created.status(),201);
+ let lookups=0,writes=0;await page.route('**/api/v1/barcode-lookups/game',r=>{lookups++;return r.fulfill({json:{provider:'synthetic',provider_label:'Synthetic catalog',candidates:[]}});});page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/v1/inventory')writes++;});
+ await enableSyntheticTitleSearch(page,context);await add(page,'game');await page.locator('#find-title').fill('Another synthetic copy');await code(page);await page.getByRole('heading',{name:'Already in your collection',exact:true}).waitFor();
+ await page.locator('.intake-barcode-options > summary').click();await page.getByRole('heading',{name:'Already in your collection',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isDisabled(),true);assert.equal(lookups,0);assert.equal(writes,0);
+ await page.getByRole('button',{name:'Add another copy',exact:true}).click();await page.getByText('No match for this barcode. It stays in your draft.',{exact:true}).waitFor();assert.equal(lookups,1);assert.equal(writes,0);assert.equal(await page.locator('#find-title').inputValue(),'Another synthetic copy');
+});
+
+test('Video game title lookup reviews inline and Add another item retains Games without saving a match',async t=>{
+ const {page,context}=await setup(t);const result={...data,provider:'synthetic',provider_label:'Synthetic catalog',candidates:[{...data.candidates[0],id:'synthetic-game',title:'Synthetic title game',fields:{title:'Synthetic title game'}}]};
+ await page.route('**/api/v1/title-lookups/game',r=>r.fulfill({json:result}));let writes=0;page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/v1/inventory')writes++;});
+ await enableSyntheticTitleSearch(page,context);await add(page,'game');await page.locator('#find-title').fill('Synthetic title');await page.getByRole('button',{name:'Search online by title',exact:true}).click();await page.getByRole('button',{name:/Synthetic title game.*Use this title/}).click();assert.equal(writes,0);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic title game');
+ await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic title game added.',exact:true}).waitFor();assert.equal(writes,1);await page.getByRole('button',{name:'Add another item',exact:true}).click();assert.equal(await page.locator('#find-title').inputValue(),'');await page.getByRole('button',{name:'Search online by title',exact:true}).waitFor();
+ const copies=await(await context.request.get(base+'/api/v1/inventory?q=Synthetic%20title%20game&collection_type=game')).json();assert.equal(copies.length,1);assert.equal(copies[0].catalog_item_id,null);
+});
+
+test('optional barcode camera starts only when asked and stops on section, collection and intake close',async t=>{
+ const {page}=await setup(t);await page.addInitScript(()=>{
+  window.__streams=[];window.__cameraRequests=0;
+  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>{window.__cameraRequests++;const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const drawing=canvas.getContext('2d');drawing.fillStyle='white';drawing.fillRect(0,0,640,480);const stream=canvas.captureStream(5);window.__streams.push(stream);return stream;}}});
+ });await page.reload();await add(page,'comic');
+ const summary=page.locator('.intake-barcode-options > summary'),scanner=page.getByRole('region',{name:'Barcode scanner',exact:true});
+ assert.equal(await page.evaluate(()=>window.__cameraRequests),0);await summary.click();assert.equal(await page.evaluate(()=>window.__cameraRequests),0);
+ async function startCamera(){await scanner.getByRole('button',{name:/^(Scan barcode|Start camera)$/}).click();await scanner.getByText('Hold the barcode steady and keep the bars in view.',{exact:true}).waitFor();}
+ async function stopped(){await page.waitForFunction(()=>window.__streams.length&&window.__streams.every(s=>s.getTracks().every(t=>t.readyState==='ended')));}
+ await startCamera();await summary.click();await stopped();await summary.click();await startCamera();await page.getByRole('button',{name:'Back to Comics',exact:true}).click();await stopped();
+ await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.evaluate(()=>window.__cameraRequests),2);await startCamera();
+ await chooseCollection(page,'movie');await page.getByRole('button',{name:'Add an item',exact:true}).click();await stopped();assert.equal(await page.evaluate(()=>window.__cameraRequests),3);
+ await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();assert.equal(await summary.evaluate(el=>el.parentElement.open),false);
+});
+
+test('Enter in the optional typed barcode retains it without submitting the item form',async t=>{
+ const {page,context}=await setup(t);await add(page,'comic');const title='Synthetic barcode Enter '+crypto.randomUUID().slice(0,8);await page.locator('#find-title').fill(title);
+ let writes=0;page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/v1/inventory')writes++;});
+ await page.locator('.intake-barcode-options > summary').click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByLabel('Barcode',{exact:true}).press('Enter');
+ await page.getByText('Barcode 012345678905 · UPC-A',{exact:true}).waitFor();assert.equal(writes,0);assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal((await(await context.request.get(base+'/api/v1/inventory?q='+encodeURIComponent(title))).json()).length,0);
+ await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();assert.equal(writes,1);
+});
 test('scoped entry has no repeated picker and Back retains query and draft',async t=>{const {page,context}=await setup(t);await add(page,'movie');await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();assert.equal(await page.locator('#intake-destination').count(),0);await page.locator('#find-title').fill('Scoped Movie '+Date.now());await page.getByRole('button',{name:'Back to Movies',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.match(await page.locator('#find-title').inputValue(),/^Scoped Movie/);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.locator('.item-intake [role=status]').filter({hasText:'Saved in Movies.'}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=movie')).json();assert.ok(records.some(r=>r.title.startsWith('Scoped Movie')));await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();});
 test('All items chooses a destination; suggestions keep existing text and final save uses reviewed values',async t=>{const {page,context}=await setup(t);await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill({json:data}));await add(page,'');await page.locator('#intake-destination').selectOption('record');await page.locator('#find-title').fill('Manual Album '+Date.now());const title=await page.locator('#find-title').inputValue();await page.getByRole('button',{name:'Back to All items',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.locator('#intake-destination').inputValue(),'record');assert.equal(await page.locator('#find-title').inputValue(),title);await code(page);await page.getByRole('button',{name:/Synthetic Album.*Review this match/}).click();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.locator('#find-artist').inputValue(),'Synthetic Artist');await page.getByLabel('Use catalog suggestion: Vinyl',{exact:true}).uncheck();assert.equal(await page.locator('#find-format').inputValue(),'');assert.equal(await page.getByRole('button',{name:'Use these details',exact:true}).count(),0);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=record')).json();const found=records.find(r=>r.title===title);assert.equal(found.record_details.artist,'Synthetic Artist');assert.equal(found.record_details.format,undefined);});
 test('custom collection uses the same scoped entry, typed fields and explicit ownership',async t=>{const {page,context}=await setup(t,390);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='intake-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='intake-'+suffix;raw.collection.name='Synthetic figures '+suffix;raw.type_definition.optional_fields=[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:20}];const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(response.status(),200,await response.text());const collection=await response.json();await page.reload();await add(page,'custom:'+collection.id);await page.getByRole('heading',{name:'Add to '+collection.name,exact:true}).waitFor();await page.locator('#find-title').fill('Synthetic figure');await page.getByRole('radio',{name:'Soft',exact:true}).check();assert.equal(await page.locator('#intake-destination').count(),0);assert.equal(await page.locator('.item-intake').getByRole('button',{name:'Scan barcode',exact:true}).count(),0);const artifacts=process.env.RELICRAT_TEST_ARTIFACTS;if(artifacts){await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/intake-phone.png',fullPage:true});}await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic figure added.',exact:true}).waitFor();const copies=await (await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json();assert.equal(copies.length,1);assert.equal(copies[0].custom_details.head,'Soft');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).click();await page.waitForFunction(()=>window.scrollY<5);});

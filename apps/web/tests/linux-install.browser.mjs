@@ -174,6 +174,7 @@ test('video game release and physical contents survive reload', {skip: process.e
       fields: {title: suggestion}, cover_url: null,
     }]}});
   });
+  await openDisclosure(page, 'Scan or type a barcode (optional)');
   await page.getByRole('button', {name: 'Type a barcode instead', exact: true}).click();
   await page.getByLabel('Barcode', {exact: true}).fill(barcode);
   await page.getByRole('button', {name: 'Use barcode', exact: true}).click();
@@ -252,6 +253,7 @@ test('game barcode offers existing copy or a separate copy on phone', {
 
   await chooseCollection(page, 'game');
   await showIntake(page);
+  await openDisclosure(page, 'Scan or type a barcode (optional)');
   await page.getByRole('button', {name: 'Type a barcode instead', exact: true}).click();
   await page.getByLabel('Barcode', {exact: true}).fill(barcode);
   await page.getByRole('button', {name: 'Use barcode', exact: true}).click();

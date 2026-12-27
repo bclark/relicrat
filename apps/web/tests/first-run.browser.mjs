@@ -97,7 +97,8 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   assert.equal((await settings()).status,'not_started');
   await page.getByRole('button',{name:'Add an item',exact:true}).click();
   await page.locator('#find-title').waitFor();
-  assert.deepEqual((await page.locator('#intake-destination option').allTextContents()).sort(),['Albums','Comics','Movies','Other','Video games']);
+  assert.deepEqual((await page.locator('#intake-destination option').allTextContents()).sort(),['Albums','Choose a collection','Comics','Movies','Other','Video games']);
+  assert.equal(await page.locator('#intake-destination').inputValue(),'');
   await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
 
   // Still reachable, and Skip is a confirmed save.
