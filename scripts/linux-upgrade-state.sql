@@ -1,5 +1,6 @@
 -- Synthetic v0.1.0 upgrade fixture only. Ignore the three additive Games
--- columns (migration 0020); compare all pre-existing domain fields exactly.
+-- columns (migration 0020) and the additive games_enabled setting (migration
+-- 0022); compare all pre-existing domain fields exactly.
 -- Sessions/login rate limits change during browser checks and are not inventory.
 WITH rows AS (
     SELECT 'owned_copies' AS name, to_jsonb(t) - 'game_contents' AS data FROM owned_copies t
@@ -12,7 +13,7 @@ WITH rows AS (
     UNION ALL SELECT 'reconciliation_events', to_jsonb(t) FROM reconciliation_events t
     UNION ALL SELECT 'copy_location_events', to_jsonb(t) FROM copy_location_events t
     UNION ALL SELECT 'appearance_settings', to_jsonb(t) FROM appearance_settings t
-    UNION ALL SELECT 'collection_settings', to_jsonb(t) FROM collection_settings t
+    UNION ALL SELECT 'collection_settings', to_jsonb(t) - 'games_enabled' FROM collection_settings t
     UNION ALL SELECT 'custom_collection_types', to_jsonb(t) FROM custom_collection_types t
     UNION ALL SELECT 'custom_type_revisions', to_jsonb(t) FROM custom_type_revisions t
     UNION ALL SELECT 'custom_collections', to_jsonb(t) FROM custom_collections t

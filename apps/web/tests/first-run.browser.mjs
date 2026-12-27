@@ -7,7 +7,7 @@ import {chooseCollection,showTools} from './journey-test-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 const headers={Origin:base};
-const fresh={status:'not_started',records_enabled:false,comics_enabled:false,movies_enabled:false,default_type:'other',
+const fresh={status:'not_started',records_enabled:false,comics_enabled:false,movies_enabled:false,games_enabled:false,default_type:'other',
   record_fields:['artist','format','edition','notes'],comic_fields:['issue_number','publisher','edition','notes'],
   movie_fields:['media_format','studio','edition','notes'],revision:0};
 
@@ -174,6 +174,73 @@ for(const width of [1440,390])test(`first setup can be saved or skipped at ${wid
   await page.getByRole('heading',{name:'New-item defaults',exact:true}).waitFor();
   assert.equal(await page.getByRole('checkbox',{name:'Comics',exact:true}).isChecked(),true);
   assert.equal(await page.getByRole('button',{name:'Skip for now',exact:true}).count(),0);
+});
+
+// Video games has no optional fields of its own, so it never adds choices to step 2.
+for(const width of [1440,390])test(`Video games can be chosen alone, with others, cleared or skipped at ${width}px`,async t=>{
+  const {page}=await setup(t,width);const state=await synthetic(page);
+  const box=name=>page.getByRole('checkbox',{name,exact:true}),start=page.getByLabel('Start new finds as',{exact:true});
+  const press=name=>page.getByRole('button',{name,exact:true}).click();
+  const step=n=>page.getByRole('heading',{name:`Step ${n} of 3`,exact:true}).waitFor();
+  const preview=page.locator('.setup-preview');
+  await page.goto(base);await wizard(page).waitFor();
+  await page.getByText('Albums, Comics, Movies and Video games have tailored fields. Use Other for anything else.',{exact:true}).waitFor();
+  assert.equal(await start.count(),0);
+  assert.ok((await page.locator('label').filter({has:box('Video games')}).boundingBox()).height>=44);
+
+  // Clearing moves the default back to Other, and only this type's own choice moves it.
+  await box('Video games').check();assert.equal(await start.inputValue(),'game');
+  assert.deepEqual(await start.locator('option').allTextContents(),['Other','Video game']);
+  await noOverflow(page);await capture(page,`games-step1-${width}`);
+  await box('Video games').uncheck();assert.equal(await start.count(),0);
+  await box('Comics').check();await box('Video games').check();assert.equal(await start.inputValue(),'comic');
+  await start.selectOption('game');await box('Video games').uncheck();assert.equal(await start.inputValue(),'other');
+  await box('Comics').uncheck();
+
+  // Nothing chosen previews Other only.
+  await press('Continue');await step(3);
+  assert.deepEqual(await preview.locator('h4').allTextContents(),['Other']);
+  await press('Back');await step(1);
+
+  // Alone: step 2 has nothing to ask, in both directions.
+  await box('Video games').check();await press('Continue');await step(3);
+  assert.deepEqual(await preview.locator('h4').allTextContents(),['Video game']);
+  await preview.getByText('Game title: Example game',{exact:true}).waitFor();
+  await page.getByText('New finds start as Video game.',{exact:false}).waitFor();
+  await noOverflow(page);await capture(page,`games-only-preview-${width}`);
+  await press('Back');await step(1);assert.equal(await box('Video games').isChecked(),true);
+
+  // With another type, step 2 asks about that type only.
+  await box('Comics').check();await press('Continue');await step(2);
+  assert.deepEqual(await page.locator('#collection-editor h3').allTextContents(),['What matters to you about your comics?']);
+  await page.getByText('There are no field choices for Video games.',{exact:true}).waitFor();
+  await noOverflow(page);await capture(page,`games-with-comics-step2-${width}`);
+  await press('Continue');await step(3);
+  assert.deepEqual((await preview.locator('h4').allTextContents()).sort(),['Comic','Video game']);
+  await capture(page,`games-with-comics-preview-${width}`);
+
+  // Skipping keeps the saved choices, not the unsaved ones on screen.
+  await press('Skip for now');await page.getByRole('status').filter({hasText:'Setup skipped.'}).waitFor();
+  const {revision,...untouched}=fresh;
+  assert.deepEqual(state.saves,[{...untouched,status:'skipped'}]);
+
+  state.settings={...fresh};await page.reload();await wizard(page).waitFor();
+  await box('Video games').check();await press('Continue');await press('Save setup');
+  await page.getByRole('status').filter({hasText:'Your collection is set up.'}).waitFor();
+  assert.deepEqual(state.saves.at(-1),{...untouched,status:'configured',games_enabled:true,default_type:'game'});
+
+  // The saved default starts new items after a reload, and can be cleared later.
+  await page.reload();await waitLinks(page,everything);
+  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.locator('#find-title').waitFor();
+  assert.equal(await page.locator('#intake-destination').inputValue(),'game');
+  await page.getByLabel('Game title',{exact:true}).waitFor();await capture(page,`games-new-item-${width}`);
+  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await manage(page);await press('New-item defaults and supported types');
+  assert.equal(await box('Video games').isChecked(),true);assert.equal(await start.inputValue(),'game');
+  await box('Video games').uncheck();await press('Continue');await press('Save setup');
+  await page.getByRole('status').filter({hasText:'New-item defaults saved.'}).waitFor();
+  assert.deepEqual(state.saves.at(-1),{...untouched,status:'configured'});
 });
 
 test('phone home lists only what is in use until setup is finished, plus custom collections',async t=>{

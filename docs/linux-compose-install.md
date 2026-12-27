@@ -99,6 +99,27 @@ and build the new images. Stop web and API before migrating. Run
 `compose up -d --no-build --wait`. If a migration fails, keep the writers
 stopped and inspect it before reopening the app.
 
+### Roll back the Video games setup choice
+
+Migration `0022_games_setup` adds only the Video games choice in collection
+setup. To return to a release that ends at `0021_game_import_recipes`,
+downgrade the database before running the older app. The older app cannot read
+a Video games default, and its image does not contain the 0022 downgrade.
+
+1. Make a new offline backup as described above.
+2. Stop the writers: `compose stop web api`.
+3. With the newer checkout and `RELICRAT_RELEASE` still selected, run
+   `compose run --rm --no-deps api alembic downgrade 0021_game_import_recipes`.
+   If it fails, keep the writers stopped and inspect it.
+4. Check out the older commit, export its full SHA as `RELICRAT_RELEASE`, and
+   start its retained API and web images together with
+   `compose up -d --no-build --wait`.
+
+Only the Video games setup choice is lost. If Video games was the default for
+new items, the default becomes Other. Video game copies, all other copies and
+all other settings stay as they were. Upgrading again leaves Video games
+unselected until the owner chooses it in setup.
+
 
 ## Release regression checks
 
@@ -109,8 +130,8 @@ local install. A separate check starts at immutable v0.1.0 commit
 takes a pre-upgrade backup and migrates the same volumes to the candidate.
 It compares pre-existing inventory field fingerprints and exact photo bytes,
 then tests current intake/import features and container recreation. The test
-excludes session counters and the three additive Games fields from the old-row
-comparison; it does not ignore changes to existing inventory values.
+excludes session counters, the three additive Games fields and the additive
+Video games setup choice from the old-row comparison; it does not ignore changes to existing inventory values.
 
 These checks use disposable synthetic data. They do not perform a live upgrade,
 configure your backup destination or certify a particular phone/camera. See the

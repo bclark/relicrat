@@ -61,7 +61,7 @@ export function locationNames(locations: Location[], visibleIds = locations.map(
   };
 }
 export type RecordField = 'artist' | 'format' | 'edition' | 'notes';
-export type CollectionSettings = { status: 'not_started'|'skipped'|'configured'; records_enabled: boolean; default_type: Exclude<CollectionTypeId,'game'>; record_fields: RecordField[]; movies_enabled?: boolean; movie_fields?: MovieField[]; comics_enabled?: boolean; comic_fields?: ComicField[]; revision: number };
+export type CollectionSettings = { status: 'not_started'|'skipped'|'configured'; records_enabled: boolean; default_type: CollectionTypeId; record_fields: RecordField[]; movies_enabled?: boolean; movie_fields?: MovieField[]; comics_enabled?: boolean; comic_fields?: ComicField[]; games_enabled?: boolean; revision: number };
 export type TypeField = { key: EntryField; label: string; max_length: number; placeholder: string; suggested: boolean; input?: 'text'|'autocomplete'|'select'; options?: string[] };
 export type BrowseGrouping = {field:'artist'|'title';plural_label:string;unknown_label:string;order:'title'|'issue_number'};
 export type BarcodeLookupConfig={provider:string;action_label:string;max_results:number;field_mappings:Record<string,string>;value_maps:Record<string,Record<string,string>>;cover_art:boolean};
