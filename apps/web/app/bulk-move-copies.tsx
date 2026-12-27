@@ -81,8 +81,9 @@ export default function BulkMoveCopies({items,busy,runSave,types,selected,open,r
  }
  // Count places by identity: two boxes can share a name.
  const places=new Map(copies.filter(copy=>copy.storage_location_id).map(copy=>[copy.storage_location_id,copy.storage_location_name||'Assigned location']));
- const loose=copies.some(copy=>!copy.storage_location_id);
- const from=!places.size?'Unassigned':places.size===1&&!loose?[...places.values()][0]:`${places.size} ${places.size===1?'place':'places'}${loose?' and unassigned':''}`;
+ const loose=copies.filter(copy=>!copy.storage_location_id).length;
+ const assigned=places.size===1?[...places.values()][0]:`${places.size} places`;
+ const from=!places.size?'Unassigned':`${assigned}${loose?`, and ${loose} unassigned ${loose===1?'copy':'copies'}`:''}`;
  return <section className="bulk-move" data-reviewing={!!review} aria-label="Move selected copies">
   {!review?<>
    <div className="bulk-move-actions"><h3 ref={selectionHeading} tabIndex={-1}>{copies.length} {copies.length===1?'copy':'copies'} selected</h3><button type="button" disabled={busy} onClick={cancelSelection}>Cancel selection</button></div>

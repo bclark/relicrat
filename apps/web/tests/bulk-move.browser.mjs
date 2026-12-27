@@ -291,6 +291,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
    await post(`inventory/${copy.id}/location`,{storage_location_id:box.id,expected_storage_revision:0});placed.push(copy);
   }
   const loose=await post('inventory',{title:`${prefix} loose`,collection_type:'other'});
+  const extraLoose=await post('inventory',{title:`${prefix} extra loose`,collection_type:'other'});
   const twinBox=await post('storage-locations',{name:box.name,parent_id:target.id});
   const twin=await post('inventory',{title:`${prefix} twin`,collection_type:'other'});
   await post(`inventory/${twin.id}/location`,{storage_location_id:twinBox.id,expected_storage_revision:0});
@@ -299,7 +300,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
   await page.getByRole('button',{name:'Search',exact:true}).click();
   await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
-  for(const copy of [...placed,loose,twin])await page.locator(`#copy-row-${copy.id}`).waitFor();
+  for(const copy of [...placed,loose,extraLoose,twin])await page.locator(`#copy-row-${copy.id}`).waitFor();
 
   // A saved place reads as a label for every item type, with its whole name.
   for(const copy of placed){
@@ -323,8 +324,33 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.getByRole('button',{name:'Change selection',exact:true}).click();
   await page.locator('li').filter({has:page.locator(`#copy-row-${twin.id}`)}).getByRole('checkbox').uncheck();
   await page.locator('li').filter({has:page.locator(`#copy-row-${loose.id}`)}).getByRole('checkbox').check();await choose();
-  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'1 place and unassigned');
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),`${box.name}, and 1 unassigned copy`);
+  for(const width of [390,1440]){
+   await page.setViewportSize({...viewport,width});
+   await page.waitForFunction(compact=>document.querySelector('.move-review')?.matches(':modal')===compact,width<760);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mixed source names do not widen the page');
+   const source=dialog.locator('.move-route dd').first();
+   assert.ok(await source.evaluate(node=>node.scrollWidth<=node.clientWidth&&node.getBoundingClientRect().height>parseFloat(getComputedStyle(node).lineHeight)),'Long source names wrap');
+   if(process.env.RELICRAT_SCREENSHOTS){
+    await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});
+    await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/bulk-${layout}-mixed-${width}.png`});
+   }
+  }
+  await page.setViewportSize(viewport);
   await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${extraLoose.id}`)}).getByRole('checkbox').check();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),`${box.name}, and 2 unassigned copies`);
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${twin.id}`)}).getByRole('checkbox').check();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'2 places, and 2 unassigned copies');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${extraLoose.id}`)}).getByRole('checkbox').uncheck();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'2 places, and 1 unassigned copy');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  for(const copy of [...placed,twin])await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').uncheck();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'Unassigned');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  for(const copy of placed)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
   await page.locator('li').filter({has:page.locator(`#copy-row-${loose.id}`)}).getByRole('checkbox').uncheck();await choose();
   const confirmation=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
   await confirmation.check();
