@@ -148,13 +148,48 @@ for(const width of [1440,390]){
   if(width<760)await button(page,'Menu').click();await button(page,'Sign out').click();
   assert.deepEqual(dialogs,['This copy is still being placed. Wait for it to finish, then sign out.']);assert.equal(await page.evaluate(()=>window.samePage),true);
   if(width<760)await page.keyboard.press('Escape');
-  release();await page.locator('.item-intake [role=status]').filter({hasText:`This copy is now in ${place.name} and has no photos yet.`}).waitFor();
+  release();await page.locator('.item-intake [role=status]').getByText(`Saved in Comics. This copy is now in ${place.name}.`,{exact:true}).waitFor();
   assert.equal(await button(page,'Place in '+place.name).count(),0);assert.equal(await button(page,'Place in a box or shelf').count(),0);
   await page.waitForFunction(()=>document.activeElement?.id==='add-find');await shot(page,`location-placed-${width}`);
   assert.deepEqual(totals(sent),[1,0,1,0]);assert.deepEqual(sent.moves,[{storage_location_id:place.id,expected_storage_revision:0}]);
   await button(page,'Back to '+place.name).click();
   await page.locator(`#copy-row-${copy.id}`).waitFor();await page.locator('.result-status').getByText('1 copy',{exact:true}).waitFor();
   await button(page,'All locations').click();const row=await directoryRow(page,place);await row.getByText('1 copy',{exact:true}).waitFor();
+ });
+
+ // Something else changed, or could not be read, between saving the copy and placing it.
+ for(const change of ['a renamed location','a photo added elsewhere','an unreadable name'])
+ test(`placing with ${change} confirms only what is known at ${width}px`,async t=>{
+  const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:`Before ${change} ${width}`}),title=`Synthetic known ${change} ${width}`;
+  await saveAt(page,place,title);const [copy]=await get(context,'inventory?q='+encodeURIComponent(title));let now=place.name;
+  if(change==='a renamed location'){now=`Renamed ${width}`;await post(context,'storage-locations/'+place.id,{name:now,parent_id:null,expected_name:place.name,expected_parent_id:null});}
+  if(change==='a photo added elsewhere'){const r=await context.request.post(`${base}/api/v1/inventory/${copy.id}/photos`,{headers:{Origin:base},multipart:{file:{name:'synthetic.png',mimeType:'image/png',buffer:png}}});assert.equal(r.status(),201,await r.text());}
+  let reads=0;if(change==='an unreadable name')await page.route('**/api/v1/storage-locations/'+place.id,r=>{reads++;return r.fulfill({status:503,json:{detail:'Synthetic outage'}});});
+  const moved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/inventory/${copy.id}/location`));
+  await button(page,'Place in '+place.name).click();assert.equal((await moved).status(),200);
+  const shown='Saved in Comics. '+(change==='an unreadable name'?'This copy was placed. View item shows where it is.':`This copy is now in ${now}.`);
+  await page.locator('.item-intake').getByText(shown,{exact:true}).waitFor();
+  if(change==='an unreadable name'){await page.waitForLoadState('networkidle');assert.ok(reads>0);assert.equal(await status(page),shown);}
+  assert.equal(await page.locator('.item-intake').getByRole('alert').count(),0);assert.doesNotMatch(await page.locator('.item-intake').innerText(),/could not be confirmed|no photos/);
+  assert.equal(await button(page,'Add a photo of this copy').isEnabled(),true);assert.equal(await button(page,'Place in '+place.name).count(),0);
+  await noOverflow(page);await shot(page,`placed-with-${change.replaceAll(' ','-')}-${width}`);
+  assert.deepEqual(totals(sent),[1,0,1,0]);assert.deepEqual(sent.moves,[{storage_location_id:place.id,expected_storage_revision:0}]);
+  assert.equal((await get(context,'inventory/'+copy.id)).storage_location_id,place.id);
+ });
+
+ test(`a confirmation shown again after a panel drops what may have changed at ${width}px`,async t=>{
+  const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:`Covered box ${width}`}),intake=page.locator('.item-intake');
+  const cover=async()=>{if(!await button(page,'Appearance').isVisible())await button(page,'Menu').click();await button(page,'Appearance').click();await page.locator('#theme-name').waitFor();assert.equal(await intake.isVisible(),false);await button(page,'Back to collection').click();await intake.waitFor();};
+  await saveAt(page,place,`Synthetic covered ${width}`);assert.equal(await status(page),'Saved in Comics. '+unassigned);
+  await cover();assert.equal(await status(page),'Saved in Comics.');assert.doesNotMatch(await intake.innerText(),/unassigned|no photos/i);
+  await button(page,'Place in '+place.name).click();await intake.getByText(`Saved in Comics. This copy is now in ${place.name}.`,{exact:true}).waitFor();
+  await cover();assert.equal(await status(page),'Saved in Comics. This copy was placed. View item shows where it is.');assert.deepEqual(totals(sent),[1,0,1,0]);
+  // A refused move is checked again rather than repeated.
+  await button(page,'Back to '+place.name).click();await button(page,'Add a copy to '+place.name).click();await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Synthetic covered refusal');await button(page,'Save item').click();
+  await page.route('**/location',r=>r.fulfill({status:404,json:{detail:'Location not found'}}));
+  await button(page,'Place in '+place.name).click();await intake.getByRole('alert').waitFor();assert.equal(await status(page),'Saved in Comics. This copy is still Unassigned.');
+  await cover();assert.equal(await status(page),'Saved in Comics. Its place needs checking.');assert.doesNotMatch(await intake.innerText(),/unassigned/i);
+  await button(page,'Check this copy').waitFor();assert.deepEqual(totals(sent),[2,0,2,0]);
  });
 
  for(const problem of ['gone','changed','placed elsewhere','dropped','server error'])

@@ -54,7 +54,15 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  guard.current=()=>!busy;
  const [placing,setPlacing]=useState(false),[placeProblem,setPlaceProblem]=useState<''|'refused'|'check'>(''),[placeError,setPlaceError]=useState('');
  const placeAlert=useRef<HTMLParagraphElement>(null),place=start.place;
+ // The place name as read after the move, and the copy whose confirmation a panel has covered since.
+ const [placedIn,setPlacedIn]=useState<{id:string;name:string}|null>(null),[coveredCopy,setCoveredCopy]=useState('');
  useEffect(()=>{if(placeError)placeAlert.current?.focus();},[placeError]);
+ // Closing a panel shows the same confirmation again, so stop stating what may have changed meanwhile.
+ useEffect(()=>{
+  if(visible||!completed||placing)return;
+  setCoveredCopy(completed.id);setPlacedIn(null);
+  if(place&&placeProblem==='refused'){setPlaceProblem('check');setPlaceError(`This copy was not placed in ${place.name}. Check where it is before placing it again.`);}
+ },[visible,completed,placing,placedIn,placeProblem,place]);
  const saveState=uncertain?'unclear':saving?'saving':placing?'placing':'',held=!!saveState;
  useLayoutEffect(()=>{unclearSave.current=saveState;},[saveState]);
  useEffect(()=>{
@@ -167,7 +175,10 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   await runSave(async()=>{
    setPlacing(true);
    try{
-    setCompleted(await api<InventoryCopy>(`inventory/${completed.id}/location`,jsonSave({storage_location_id:place.id,expected_storage_revision:completed.storage_revision})));
+    const moved=await api<InventoryCopy>(`inventory/${completed.id}/location`,jsonSave({storage_location_id:place.id,expected_storage_revision:completed.storage_revision}));
+    setCompleted(moved);
+    // The remembered name may be old. The move is already saved, so a failed read only leaves the name out.
+    void api<Location>(`storage-locations/${place.id}`).then(now=>setPlacedIn({id:moved.id,name:now.name}),()=>{});
     requestAnimationFrame(()=>heading.current?.focus());
    }catch(e){
     if(!(e instanceof ApiError)||e.uncertain){report('check',`Placing this copy in ${place.name} could not be confirmed. Check where it is before placing it again.`);return;}
@@ -180,12 +191,15 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   });
  }
  function confirmation(copy:InventoryCopy){
-  const placed=!!copy.storage_location_id,offer=!!place&&!placed&&!placeProblem;
-  const status=placeProblem==='check'?'Its place needs checking.':placeProblem?'This copy is still Unassigned.':`This copy is ${placed?`now in ${place?.name}`:'unassigned'} and has no photos yet.`;
+  const placed=!!copy.storage_location_id,offer=!!place&&!placed&&!placeProblem,covered=coveredCopy===copy.id;
+  const status=placeProblem==='check'?'Its place needs checking.'
+   :placeProblem?'This copy is still Unassigned.'
+   :placed?(placedIn?.id===copy.id?`This copy is now in ${placedIn.name}.`:'This copy was placed. View item shows where it is.')
+   :covered?'':'This copy is unassigned and has no photos yet.';
   return <>
-   <p role="status">Saved in {name}. {status}</p>
+   <p role="status">Saved in {name}.{status&&` ${status}`}</p>
    {placeError&&<p ref={placeAlert} tabIndex={-1} role="alert" className="error">{placeError}</p>}
-   {offer&&<div className="intake-place"><p>This copy is saved and still Unassigned. Placing it is a separate save, and you can skip it.</p><button type="button" className="primary" disabled={busy} onClick={()=>void placeCopy()}>{placing?'Placing…':`Place in ${place!.name}`}</button></div>}
+   {offer&&<div className="intake-place"><p>{covered?'This copy is saved.':'This copy is saved and still Unassigned.'} Placing it is a separate save, and you can skip it.</p><button type="button" className="primary" disabled={busy} onClick={()=>void placeCopy()}>{placing?'Placing…':`Place in ${place!.name}`}</button></div>}
    <div className="intake-actions">
     {placeProblem==='check'&&<button type="button" className="primary" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Check this copy</button>}
     {placeProblem==='refused'&&<button type="button" className="primary" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Place in a box or shelf</button>}
