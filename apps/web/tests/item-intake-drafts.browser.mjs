@@ -118,7 +118,9 @@ for(const width of widths)test(`RAT-27: nothing is shown without a lookup or a s
  const {page}=await setup(t,width);await page.route('**/api/v1/barcode-lookups/movie',r=>r.fulfill({json:{provider:'synthetic',provider_label:'Synthetic catalog',candidates:[{...match('first',null),source_url:''}]}}));
  await add(page,'comic');await useBarcode(page);assert.equal(await intakeOf(page).getByRole('link').count(),0);
  await button(page,'Remove barcode from draft').click();await intakeOf(page).getByRole('button',{name:/^Back to /}).click();
- await add(page,'movie');await useBarcode(page);await button(page,'Synthetic match first Synthetic retail match Review this match').click();
+ await add(page,'movie');await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();
+ await page.locator('.intake-barcode-options > summary').click();await button(page,'Type a barcode instead').waitFor();
+ await useBarcode(page);await button(page,'Synthetic match first Synthetic retail match Review this match').click();
  await intakeOf(page).getByText('Review the catalog suggestions below. Only Save item adds a physical copy.',{exact:true}).waitFor();assert.equal(await intakeOf(page).getByRole('link').count(),0);
 });
 
