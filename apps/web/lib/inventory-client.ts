@@ -75,11 +75,17 @@ export class ApiError extends Error {
 
 // Reads sent together all fail when a session ends. Ask to leave once; after a stay, the next action may ask again.
 let openingLogin = false;
-const allowLogin = () => { openingLogin = false; };
+const actions = ['click', 'input', 'submit'];
+// Going back to the text after a stay is not a new action: suggestions read while typing must not ask again.
+function allowLogin(event: Event) {
+  if (event.type !== 'submit' && event.target instanceof Element && event.target.closest('input,textarea,label')) return;
+  openingLogin = false;
+  for (const type of actions) window.removeEventListener(type, allowLogin, true);
+}
 function openLogin() {
   if (openingLogin) return;
   openingLogin = true;
-  for (const type of ['click', 'input', 'submit']) window.addEventListener(type, allowLogin, { capture: true, once: true });
+  for (const type of actions) window.addEventListener(type, allowLogin, true);
   window.location.replace('/login');
 }
 

@@ -715,3 +715,6 @@ Status: implemented for review, not deployed. The behavior contract is in
   draft is kept. Unclear saves keep their own message.
 - RAT-27: every reviewed match with a source shows View release on the provider,
   with or without a cover.
+- RAT-28: Sign out, reload, closing the tab, browser Back and the RelicRat link ask
+  once before an unfinished item is lost. This replaces the rule that ordinary drafts
+  have no leave warning. Drafts are still not stored.

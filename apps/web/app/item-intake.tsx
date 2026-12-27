@@ -1,5 +1,5 @@
 'use client';
-import {Fragment,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject} from 'react';
+import {Fragment,useCallback,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject} from 'react';
 import CollectionFilter from './collection-filter';
 import { GameContentsFields } from './game-contents';
 import ObservationInput from './observation-input';
@@ -17,15 +17,16 @@ type Candidate={id:string;title:string;description:string;source_url:string;cove
 type ReviewedMatch=Candidate&{provider_label:string};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
 // `visible` stays true behind Manage collections, which leaves a lookup running; `covered` is true for every panel.
-type Props={start:IntakeStart;visible:boolean;covered:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
+type Props={start:IntakeStart;visible:boolean;covered:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;itemDraft:MutableRefObject<boolean>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
 
 const fieldsChanged='Item not saved. The fields in this collection changed. ';
 const reloadChangedFields=fieldsChanged+'Reload them, then review your draft.',reviewChangedFields=fieldsChanged+'Review your draft, then save it.';
 
-export default function ItemIntake({start,visible,covered,types,settings,busy,runSave,guard,unclearSave,close,check,saved,changed,openCopy}:Props){
+export default function ItemIntake({start,visible,covered,types,settings,busy,runSave,guard,unclearSave,itemDraft,close,check,saved,changed,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
  const [target,setTarget]=useState(''),[scope,setScope]=useState(''),[scopeName,setScopeName]=useState('All items');
- const [barcodeOpen,setBarcodeOpen]=useState(false),[scannerAttention,setScannerAttention]=useState(false);
+ const [barcodeOpen,setBarcodeOpen]=useState(false),[scannerAttention,setScannerAttention]=useState(false),[scannerReading,setScannerReading]=useState(false);
+ const scannerChanged=useCallback((attention:boolean,hasReading:boolean)=>{setScannerAttention(attention);setScannerReading(hasReading);},[]);
  const [scannerVersion,setScannerVersion]=useState(0),[manualError,setManualError]=useState('');
  const keptBarcode=useRef<HTMLDivElement>(null),barcodeOutcome=useRef<HTMLDivElement>(null),reloadFields=useRef<HTMLButtonElement>(null),pickerSequence=useRef(0);
  const [values,setValues]=useState<Record<string,string>>({}),[customValues,setCustomValues]=useState<CustomValues>({}),[custom,setCustom]=useState<SavedCollection|null>(null);
@@ -51,6 +52,8 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
  const definition=customId?null:types?.[target as CollectionTypeId];
  const name=customId?custom?.name||'Selected collection':definition?.plural_label||'Selected collection';
  const dirty=Object.keys(gameContents).length>0||!!reading||Object.values(values).some(v=>v.trim())||Object.keys(normalizeCustomValues(customValues)).length>0;
+ // Leaving also loses a barcode still being typed, a scan not used yet and a match whose suggestions are all switched off.
+ const unfinished=dirty||!!candidate||scannerReading||(manualOpen&&!!manual.trim());
  const locked=busy||uncertain||loading;
  function canReplace(){return !uncertain&&!busy&&(!dirty||window.confirm('Discard this unfinished item and start in another collection?'));}
  guard.current=()=>!busy;
@@ -74,13 +77,13 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   return()=>{c.abort();setPlacedIn('');};
  },[shown,completed,coveredCopy]);
  const saveState=uncertain?'unclear':saving?'saving':placing?'placing':'',held=!!saveState;
- useLayoutEffect(()=>{unclearSave.current=saveState;},[saveState]);
+ useLayoutEffect(()=>{unclearSave.current=saveState;itemDraft.current=unfinished;},[saveState,unfinished]);
  useEffect(()=>{
-  if(!held)return;
-  function warn(e:BeforeUnloadEvent){if(unclearSave.current){e.preventDefault();e.returnValue='';}}
+  if(!held&&!unfinished)return;
+  function warn(e:BeforeUnloadEvent){if(unclearSave.current||itemDraft.current){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
- },[held]);
- function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');}
+ },[held,unfinished]);
+ function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerReading(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');}
  useEffect(()=>{
   if(!visible||!start.sequence||lastStart.current===start.sequence||((!types||!settings)&&!(start.target&&target)))return;
   lastStart.current=start.sequence;
@@ -263,7 +266,7 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
  {definition&&!!definition.barcode_formats?.length&&<details className="intake-barcode-options" open={barcodeOpen} onToggle={e=>{if(!e.currentTarget.open&&scannerAttention)e.currentTarget.open=true;setBarcodeOpen(e.currentTarget.open);}}>
  <summary>Scan or type a barcode (optional)</summary>
  <p className="hint">A barcode does not confirm the edition. Only Save item adds a physical copy.</p>
- <BarcodeScanner key={`${target}:${scannerVersion}`} disabled={locked||!visible||!barcodeOpen} formats={definition.barcode_formats} onUse={observe} onLookup={definition.lookup?observe:undefined} onAttentionChange={setScannerAttention}/><button type="button" className="text-button" disabled={locked} onClick={()=>setManualOpen(v=>!v)}>Type a barcode instead</button>
+ <BarcodeScanner key={`${target}:${scannerVersion}`} disabled={locked||!visible||!barcodeOpen} formats={definition.barcode_formats} onUse={observe} onLookup={definition.lookup?observe:undefined} onAttentionChange={scannerChanged}/><button type="button" className="text-button" disabled={locked} onClick={()=>setManualOpen(v=>!v)}>Type a barcode instead</button>
  {manualOpen&&<div aria-label="Type barcode"><label htmlFor="typed-barcode">Barcode</label><input id="typed-barcode" inputMode="numeric" maxLength={14} value={manual} onChange={e=>{setManual(e.target.value);setManualError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat)useManualBarcode();}}}/><label htmlFor="typed-barcode-format">Barcode format</label><select id="typed-barcode-format" value={format} onChange={e=>setFormat(e.target.value)}>{definition.barcode_formats.map(v=><option key={v} value={v}>{v.replaceAll('_','-')}</option>)}</select><button disabled={locked} type="button" onKeyDown={e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();}} onClick={useManualBarcode}>Use barcode</button>{manualError&&<p role="alert" className="error">{manualError}</p>}</div>}</details>}
  {reading&&<div className="intake-barcode" ref={keptBarcode} tabIndex={-1} role="region" aria-label="Kept barcode"><p>Barcode {reading.value} · {reading.format.replaceAll('_','-')}{reading.supplement?` · Supplement ${reading.supplement}`:''}</p><p className="hint">A barcode does not confirm the edition.</p><button type="button" disabled={locked} onClick={()=>{lookupRequest.current?.abort();setReading(null);resetOwnedCheck();searchingTitle.current=false;setCandidate(null);setIncludeCover(false);setResult(null);setLookupError('');setLookupBusy(false);}}>Remove barcode from draft</button>{!definition?.lookup&&<p className="hint">Barcode kept. There is no online lookup for this type. Enter the details below.</p>}{definition?.lookup&&!ownedMatches.length&&<button type="button" disabled={locked||lookupBusy||checkingOwned} onClick={()=>void lookup(reading)}>{definition.lookup.action_label}</button>}</div>}
  <div ref={barcodeOutcome} tabIndex={hasBarcodeResults?-1:undefined} role={hasBarcodeResults?'region':undefined} aria-label={hasBarcodeResults?'Barcode results':undefined} aria-live="polite">
