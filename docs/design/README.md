@@ -641,3 +641,20 @@ From the interface audit's first-run findings. Implemented for review; not deplo
 
 Remaining: setup does not yet ask about Video games, and the Other label is unchanged.
 Both are separate work. The rules are in [DESIGN.md](../../DESIGN.md#navigation).
+
+### Copy record names and locations · December 26, 2026
+
+Implemented for review from RAT-13 (audit findings F10 and F11): the record uses
+the collection list name, including comic issue and album artist. Saved details
+show each remaining fact once, even when intake settings hide that optional
+field. Location labels use the whole known parent path; only identical visible
+paths receive a distinguishing short code. Loading and failed name reads are
+stated plainly. Paging and ancestor lookups do not change independent move/create saves.
+Deployment remains pending.
+
+RAT-13 review follow-up — implemented for review, December 26, 2026: saved custom
+editions stay visible independently of the collection-definition read. Pending
+location-name reads say they are loading; failed reads offer Reload copy and
+state that the name could not be loaded. All record path displays wrap unbroken
+names. Duplicate paths use the first eight identifier characters, matching copy
+codes. Save boundaries remain unchanged; deployment is pending.

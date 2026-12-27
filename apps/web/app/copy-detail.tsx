@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type RefObject } from 'react';
-import { api, ApiError, copyName, errorText, jsonSave, type InventoryCopy, type Location, type Photo, type Movement, type RecordField, type ComicField, type MovieField, type CollectionTypes, type RunSave } from '../lib/inventory-client';
+import { api, ApiError, copyName, locationNames, errorText, jsonSave, type InventoryCopy, type Location, type Photo, type Movement, type RecordField, type ComicField, type MovieField, type CollectionTypes, type RunSave } from '../lib/inventory-client';
 
 import { GameContentsSummary } from './game-contents';
 import Identification, {releaseName,type Release} from './identification';
@@ -35,6 +35,8 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   }, [copy?.collection_type,copy?.catalog_item_id,copy?.release_id]);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [relatedLocations, setRelatedLocations] = useState<Location[]>([]);
+  const [unavailableLocations, setUnavailableLocations] = useState<ReadonlySet<string>>(() => new Set());
   const [locationOffset, setLocationOffset] = useState(0);
   const [moreLocations, setMoreLocations] = useState(false);
   const [moves, setMoves] = useState<Movement[]>([]);
@@ -45,7 +47,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
   const [photoNotice, setPhotoNotice] = useState('');
-  const [inspectedLocation, setInspectedLocation] = useState('');
+  const [inspectedLocation, setInspectedLocation] = useState<string | null>(null);
   useEffect(() => {
     setPreviewFailed(false);
     const url = file && file.size <= 15 * 1024 * 1024 &&
@@ -60,6 +62,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [storageNotice, setStorageNotice] = useState('');
+  const [storageResult, setStorageResult] = useState<{id:string;created:boolean}|null>(null);
   const [requestedLocation, setRequestedLocation] = useState<string | null>(null);
   const [review, setReview] = useState(false);
   const [version, setVersion] = useState(0);
@@ -78,17 +81,25 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       api<Movement[]>(`inventory/${copyId}/locations?limit=11&offset=0`, options),
     ]).then(async ([record, images, places, history]) => {
       const pageSize = places.length;
+      let currentLocationUnknown = false;
       if (record.storage_location_id && !places.some(location => location.id === record.storage_location_id)) {
-        const current = await api<Location>(`storage-locations/${record.storage_location_id}`, options);
-        places = [...places, current];
+        try {
+          const current = await api<Location>(`storage-locations/${record.storage_location_id}`, options);
+          places = [...places, current];
+        } catch (problem) {
+          if (controller.signal.aborted) throw problem;
+          currentLocationUnknown = true;
+        }
       }
       if (controller.signal.aborted) return;
-      setEditing(false); setDetailsDirty(false); setDetailsReview(false); setInspected(null);
+      setEditing(false); setDetailsDirty(false); setDetailsReview(false); setInspected(null); setInspectedLocation(null);
       setCatalogDirty(false); setChecklistDirty(false); setCatalogRequested(false);
       detailsState.current = { dirty: false, uncertain: false };
       setName(''); setParent(''); setFile(null);
       if (photoInput.current) photoInput.current.value = '';
-      setNotice(''); setStorageNotice(''); setPhotoNotice(''); setRequestedLocation(null);
+      setNotice(''); setStorageNotice(''); setStorageResult(null); setPhotoNotice(''); setRequestedLocation(null);
+      setRelatedLocations([]);
+      setUnavailableLocations(new Set(currentLocationUnknown && record.storage_location_id ? [record.storage_location_id] : []));
       setCopy(record); setPhotos(images); setLocations(places); setLoadedVersion(version);
       // Current-location lookup is not part of the first paginated page.
       setLocationOffset(pageSize);
@@ -113,15 +124,33 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       ? 'This copy changed elsewhere. Reload the copy and review its saved details before saving again.'
       : errorText(problem));
   }
-  function locationName(id: string | null) {
-    if (!id) return 'Unassigned';
-    const found = locations.find(location => location.id === id);
-    return found?.name || `Location ${id.slice(0,8)}`;
-  }
-  function optionLabel(location: Location) {
-    const parentName = location.parent_id ? locations.find(item => item.id === location.parent_id)?.name : null;
-    return `${parentName ? `${parentName} / ` : ''}${location.name} · ${location.id.slice(0, 8)}`;
-  }
+  const knownLocations = mergeLocations(relatedLocations, locations);
+  const locationReadFailed = unavailableLocations.size > 0;
+  const locationName = locationNames(knownLocations, [
+    ...locations.map(place => place.id),
+    ...moves.flatMap(move => [move.before_location_id, move.after_location_id]),
+    copy?.storage_location_id, requestedLocation, inspectedLocation, storageResult?.id,
+  ].filter((id): id is string => !!id), loading ? new Set<string>() : unavailableLocations);
+  // Ancestors and history can be outside the paginated choices. Read them without
+  // adding them to that page or changing its offset.
+  // Updating failed labels alone must not restart the other pending reads.
+  useEffect(() => {
+    const controller = new AbortController();
+    const known = new Set(knownLocations.map(place => place.id));
+    const missing = [...new Set([
+      ...knownLocations.map(place => place.parent_id),
+      ...moves.flatMap(move => [move.before_location_id, move.after_location_id]),
+      inspectedLocation,
+    ].filter((id): id is string => !!id && !known.has(id) && !unavailableLocations.has(id)))];
+    if (!missing.length) return;
+    void Promise.all(missing.map(async id => {
+      try { return await api<Location>(`storage-locations/${id}`, {signal:controller.signal}); }
+      catch { if (!controller.signal.aborted) setUnavailableLocations(before => new Set([...before, id])); return null; }
+    })).then(places => {
+      if (!controller.signal.aborted) setRelatedLocations(before => mergeLocations(before, places.filter((place): place is Location => place !== null)));
+    });
+    return () => controller.abort();
+  }, [locations, relatedLocations, moves, inspectedLocation]);
   async function upload(event: FormEvent) {
     event.preventDefault();
     if (!file || locked) return;
@@ -142,11 +171,12 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     if (!copy || locked || locationId === (copy.storage_location_id || '')) return;
     try {
       await runSave(async () => {
-        setError(''); setNotice(''); setStorageNotice('Saving location…');
-        setRequestedLocation(locationName(locationId || null));
+        setError(''); setNotice(''); setStorageResult(null); setStorageNotice('Saving location…');
+        setRequestedLocation(locationId || '');
         const record = await api<InventoryCopy>(`inventory/${copyId}/location`, jsonSave({ storage_location_id: locationId || null, expected_storage_revision: copy.storage_revision }));
         setCopy(record); changed(); setRequestedLocation(null);
-        setStorageNotice(record.storage_location_id ? `Added to ${locationName(record.storage_location_id)}.` : 'Copy is now unassigned.');
+        setStorageNotice(record.storage_location_id ? '' : 'Copy is now unassigned.');
+        setStorageResult(record.storage_location_id ? {id:record.storage_location_id,created:false} : null);
         // A follow-up read failure does not turn a confirmed save into a retry.
         try {
           const history = await api<Movement[]>(`inventory/${copyId}/locations?limit=11&offset=0`);
@@ -166,7 +196,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         setError(''); setNotice('');
         const place = await api<Location>('storage-locations', jsonSave({ name: name.trim(), parent_id: parent || null }));
         setLocations(before => mergeLocations(before, [place])); setName(''); setParent('');
-        setStorageNotice(`${place.name} created. Choose it under Location to move this copy there.`);
+        setStorageNotice(''); setStorageResult({id:place.id,created:true});
       });
     } catch (problem) { failed(problem); }
   }
@@ -176,6 +206,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     try {
       if (kind === 'locations') {
         const result = await api<Location[]>(`storage-locations?limit=100&offset=${locationOffset}`);
+        setUnavailableLocations(before => { const remaining = new Set(before); for (const place of result) remaining.delete(place.id); return remaining; });
         setLocations(before => mergeLocations(before, result)); setLocationOffset(before => before + result.length); setMoreLocations(result.length === 100);
       } else {
         const result = await api<Movement[]>(`inventory/${copyId}/locations?limit=11&offset=${moves.length}`);
@@ -192,9 +223,10 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         api<InventoryCopy>(`inventory/${copyId}`), api<Photo[]>(`inventory/${copyId}/photos`),
       ]);
       const location = record.storage_location_id
-        ? await api<Location>(`storage-locations/${record.storage_location_id}`)
+        ? await api<Location>(`storage-locations/${record.storage_location_id}`).catch(() => { setUnavailableLocations(before => new Set([...before, record.storage_location_id!])); return null; })
         : null;
-      setInspectedLocation(location?.name || 'Unassigned');
+      if (location) { setUnavailableLocations(before => new Set([...before].filter(id => id !== location.id))); setRelatedLocations(before => mergeLocations(before, [location])); }
+      setInspectedLocation(record.storage_location_id);
       setInspectionPhotos(images); setInspected(record);
     } catch (problem) { setError(errorText(problem)); }
     finally { readLock.current = false; setReadBusy(false); }
@@ -202,15 +234,16 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   function reloadCopy(){if((detailsState.current.dirty||detailsState.current.uncertain||otherDirty||file||name||parent)&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
   return <section className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview?<span role="status">Save needs review</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copy.title||copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error} onClick={reloadCopy}>Reload copy</button></div>
+    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview?<span role="status">Save needs review</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {review && <section className="save-inspection" aria-label="Save recovery"><p>Inspect the saved record before replacing your draft.</p>{requestedLocation&&<p>Requested location: <strong>{requestedLocation}</strong></p>}{file&&<p>Selected photo: <strong>{file.name}</strong>. Compare it with the saved photos before uploading again.</p>}<button type="button" disabled={busy||readBusy} onClick={inspectSavedCopy}>Inspect saved details</button>{inspected&&<><h3>Saved record — separate from your draft</h3><dl className="copy-summary"><dt>Storage</dt><dd>{inspectedLocation}</dd><dt>Title</dt><dd>{copyName(inspected)}</dd><dt>Collection</dt><dd>{inspected.custom_collection_name||types?.[inspected.collection_type]?.label||inspected.collection_type}</dd><dt>Barcode</dt><dd>{inspected.barcode?.value?`${inspected.barcode.value} · ${inspected.barcode.format}${inspected.barcode.supplement?` · ${inspected.barcode.supplement}`:''}`:'Not entered'}</dd><dt>Edition</dt><dd>{inspected.edition_label||'Not entered'}</dd>{Object.entries({...inspected.record_details,...inspected.comic_details,...inspected.movie_details,...inspected.custom_details}).map(([key,value])=><Fragment key={key}><dt>{types&&Object.values(types).flatMap(t=>t.fields).find(f=>f.key===key)?.label||key.replaceAll('_',' ')}</dt><dd>{value===null?'Not recorded':Array.isArray(value)?value.join(', ')||'None selected':typeof value==='boolean'?(value?'Yes':'No'):value||'Not entered'}</dd></Fragment>)}</dl><h4>Saved photos of your copy</h4>
+    {locationReadFailed && <p className="error" role="alert">Some location names could not be loaded. Reload this copy to try again.</p>}
+    {review && <section className="save-inspection" aria-label="Save recovery"><p>Inspect the saved record before replacing your draft.</p>{requestedLocation!==null&&<p>Requested location: <strong>{locationName(requestedLocation)}</strong></p>}{file&&<p>Selected photo: <strong>{file.name}</strong>. Compare it with the saved photos before uploading again.</p>}<button type="button" disabled={busy||readBusy} onClick={inspectSavedCopy}>Inspect saved details</button>{inspected&&<><h3>Saved record — separate from your draft</h3><dl className="copy-summary"><dt>Storage</dt><dd>{locationName(inspectedLocation)}</dd><dt>Title</dt><dd>{copyName(inspected)}</dd><dt>Collection</dt><dd>{inspected.custom_collection_name||types?.[inspected.collection_type]?.label||inspected.collection_type}</dd><dt>Barcode</dt><dd>{inspected.barcode?.value?`${inspected.barcode.value} · ${inspected.barcode.format}${inspected.barcode.supplement?` · ${inspected.barcode.supplement}`:''}`:'Not entered'}</dd><dt>Edition</dt><dd>{inspected.edition_label||'Not entered'}</dd>{Object.entries({...inspected.record_details,...inspected.comic_details,...inspected.movie_details,...inspected.custom_details}).map(([key,value])=><Fragment key={key}><dt>{types&&Object.values(types).flatMap(t=>t.fields).find(f=>f.key===key)?.label||key.replaceAll('_',' ')}</dt><dd>{value===null?'Not recorded':Array.isArray(value)?value.join(', ')||'None selected':typeof value==='boolean'?(value?'Yes':'No'):value||'Not entered'}</dd></Fragment>)}</dl><h4>Saved photos of your copy</h4>
     <CopyPhotos images={inspectionPhotos} copy={inspected} />
     <p>Saved catalog covers: {inspectionPhotos.filter(photo=>photo.role==='catalog_cover').length}</p>{inspectionPhotos.filter(photo=>photo.role==='catalog_cover').map(photo=><figure key={photo.id} className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt="Saved catalog artwork"/><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>)}<p className="hint">Your draft is still preserved. Use Reload copy above only after inspection; it replaces the local draft with the saved record.</p></>}</section>}
     <p className="notice" role="status">{notice}</p>
     {loading && <p role="status">{copy ? 'Refreshing saved copy…' : 'Loading copy, photos, and storage…'}</p>}
     {!copy ? !loading && <p>Reload this copy to try again, or open another copy.</p> : <>
-      <p className="detail-context">{copy.custom_collection_name||types?.[copy.collection_type]?.plural_label||copy.collection_type}{editing?` · ${copyName(copy)}`:''}</p><div hidden={editing} className="item-reading"><p className="copy-subtitle">{[copy.record_details.artist,copy.record_details.format,copy.movie_details?.media_format,copy.movie_details?.studio,copy.comic_details?.publisher,copy.edition_label].filter(Boolean).join(' · ')}</p>
+      <p className="detail-context">{copy.custom_collection_name||types?.[copy.collection_type]?.plural_label||copy.collection_type}{editing?` · ${copyName(copy)}`:''}</p><div hidden={editing} className="item-reading">
 
       {photos.find(photo=>photo.role==='catalog_cover')&&<figure className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photos.find(photo=>photo.role==='catalog_cover')!.id}`} alt={`Catalog cover for ${copyName(copy)}`} /><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>}
       {copy.collection_type==='game'&&<>
@@ -246,12 +279,12 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         <p className="notice" role="status">{photoNotice}</p>
       </form>
       </section><section className="item-section"><h3>Storage</h3><p className="saved-location">Current location: {locationName(copy.storage_location_id)}</p>
-      <fieldset disabled={locked||detailsDirty} aria-label="Assign storage"><label htmlFor="copy-location">Location</label><select id="copy-location" value={copy.storage_location_id || ''} onChange={e => { void assign(e.target.value); }} aria-describedby="storage-help"><option value="">Unassigned</option>{locations.map(location => <option key={location.id} value={location.id}>{optionLabel(location)}</option>)}</select></fieldset>
+      <fieldset disabled={locked||detailsDirty} aria-label="Assign storage"><label htmlFor="copy-location">Location</label><select id="copy-location" value={copy.storage_location_id || ''} onChange={e => { void assign(e.target.value); }} aria-describedby="storage-help"><option value="">Unassigned</option>{copy.storage_location_id&&!locations.some(place=>place.id===copy.storage_location_id)&&<option value={copy.storage_location_id}>{locationName(copy.storage_location_id)}</option>}{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select></fieldset>
       <p className="hint" id="storage-help">Choosing a location saves it immediately.</p>
-      <p className="notice" role="status">{storageNotice}</p>
+      <p className="notice" role="status">{storageResult ? storageResult.created ? `${locationName(storageResult.id)} created. Choose it under Location to move this copy there.` : `Added to ${locationName(storageResult.id)}.` : storageNotice}</p>
       {moreLocations && <button className="quiet" disabled={busy || readBusy || loading} onClick={() => loadMore('locations')}>Load more locations</button>}
-      <details className="new-location"><summary>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{optionLabel(location)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
-      </section></div>{copy.description&&<section className="item-section"><h3>Notes</h3><p className="copy-notes">{copy.description}</p></section>}<details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first. Locations not loaded above show a short code.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
+      <details className="new-location"><summary>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
+      </section></div>{copy.description&&<section className="item-section"><h3>Notes</h3><p className="copy-notes">{copy.description}</p></section>}<details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
       <details key={loadedVersion} className="new-location" onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}><summary>{copy.collection_type==='game'?'Game release and catalog match':'Advanced: catalog matching'}</summary>{catalogRequested && <Identification copy={copy} runSave={runSave} locked={locked||detailsDirty} saved={record => {setCatalogDirty(false);setCopy(record);changed();}} failed={failed} />}</details>
       <details className="copy-meta"><summary>Record information</summary><dl><dt>Physical copy ID</dt><dd>{copy.id}</dd><dt>Added</dt><dd>{new Date(copy.created_at).toLocaleString()}</dd><dt>Ownership</dt><dd>{copy.ownership_status[0].toUpperCase()+copy.ownership_status.slice(1)}</dd><dt>Identification</dt><dd>{identificationLabels[copy.identification_status]||copy.identification_status}</dd>{copy.catalog_item_id && <><dt>Catalog reference</dt><dd>{copy.catalog_item_id}</dd></>}</dl></details>
       </div>

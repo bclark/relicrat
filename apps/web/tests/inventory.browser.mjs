@@ -284,7 +284,7 @@ test('add-first workflow keeps one copy across photo, immediate nested storage, 
   await page.getByRole('button', { name: 'Create location', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#location-name').value === '');
   await page.getByLabel('Location', { exact: true }).selectOption(state.locations[1].id);
-  await page.getByRole('status').filter({ hasText: 'Added to Comic box A.' }).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Added to Study / Comic box A.' }).waitFor();
   assert.equal(state.copies[0].id, cid); assert.equal(state.copies[0].storage_location_id, state.locations[1].id);
   await page.getByRole('button', { name: 'Back to collection', exact: true }).click();
   await page.getByLabel('Find a copy', { exact: true }).fill('does not match');
@@ -612,7 +612,7 @@ test('real browser preserves three physical copies across shared editions, photo
   const box = await page.getByLabel('Location', { exact: true }).locator('option').filter({ hasText: /Synthetic study \/ Synthetic box/ }).getAttribute('value');
   assert.ok(box);
   await page.getByLabel('Location', { exact: true }).selectOption(box);
-  await page.getByRole('status').filter({ hasText: 'Added to Synthetic box.' }).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Added to Synthetic study / Synthetic box.' }).waitFor();
   const saved = await page.evaluate(() => fetch('/api/v1/inventory').then(response => response.json())); assert.equal(saved.length, 1);
   const cid = saved[0].id;
   await catalog(page);
@@ -680,7 +680,7 @@ test('real browser preserves three physical copies across shared editions, photo
     await page.getByRole('button', { name: 'Save catalog match', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Catalog match saved.' }).waitFor();
     await page.getByLabel('Location', { exact: true }).selectOption(index === 0 ? room : box);
-    await page.getByRole('status').filter({ hasText: index === 0 ? 'Added to Synthetic study.' : 'Added to Synthetic box.' }).waitFor();
+    await page.getByRole('status').filter({ hasText: index === 0 ? 'Added to Synthetic study.' : 'Added to Synthetic study / Synthetic box.' }).waitFor();
   }
   await page.getByLabel('Find a copy', { exact: true }).fill('Synthetic Canonical Hero #1');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -1643,7 +1643,7 @@ test('journey: confirmed photo and nested location saves do not leave a false dr
  await page.getByRole('button',{name:'Upload photo',exact:true}).click();await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
  await openDisclosure(page,'Create a storage location');await page.getByLabel('Location name',{exact:true}).fill('Box B');await page.getByLabel('Inside another location',{exact:true}).selectOption(id(500));
  await page.getByRole('button',{name:'Create location',exact:true}).click();await page.getByRole('status').filter({hasText:'Box B created.'}).waitFor();
- const box=state.locations.find(v=>v.name==='Box B');assert.ok(box);await page.getByLabel('Location',{exact:true}).selectOption(box.id);await page.getByRole('status').filter({hasText:'Added to Box B.'}).waitFor();
+ const box=state.locations.find(v=>v.name==='Box B');assert.ok(box);await page.getByLabel('Location',{exact:true}).selectOption(box.id);await page.getByRole('status').filter({hasText:'Added to Study / Box B.'}).waitFor();
  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
  await page.getByRole('button',{name:'Back to collection',exact:true}).click();await page.getByRole('button',{name:'Open Next copy',exact:true}).click();await page.getByRole('heading',{name:'Next copy',exact:true}).waitFor();assert.deepEqual(dialogs,[]);assert.equal(state.copies[0].storage_location_id,box.id);assert.equal(state.photos[first.id].length,1);
 });
@@ -1758,7 +1758,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByLabel('Storage location',{exact:true}).selectOption(shelf.id);
   await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
   await row.tap();
-  await page.getByRole('heading',{name:'Harbor Signals',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Mira Vale — Harbor Signals',exact:true}).waitFor();
   await page.getByRole('button',{name:'Back to collection',exact:true}).tap();
   await page.waitForFunction(()=>document.activeElement?.id==='copy-row-00000000-0000-0000-0000-000000000001');
   assert.equal(await page.getByRole('searchbox',{name:'Find a copy'}).inputValue(),'Harbor');
@@ -1786,4 +1786,145 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByRole('button',{name:'Collection tools and imports',exact:true}).tap();
   await page.getByRole('button',{name:'Import CSV',exact:true}).waitFor();
   assert.equal(state.writes.length,0);
+});
+
+test('copy record: comic and album headings keep each saved fact once even with optional fields hidden',async t=>{
+ const collection=id(90);
+ const cases=[
+  copy(1,'The Amazing Spider-Man',{collection_type:'comic',comic_details:{issue_number:'300',publisher:'Lantern Press'},edition_label:'First printing'}),
+  copy(2,'North Window',{collection_type:'record',record_details:{artist:'Tideline',format:'Vinyl'},edition_label:'Blue vinyl'}),
+  copy(3,'Night Harbour',{collection_type:'movie',movie_details:{media_format:'Blu-ray',studio:'Northlight'},edition_label:'Steelbook'}),
+  copy(4,null,{description:null,barcode:{value:'012345678905',format:'UPC_A'}}),
+  copy(5,'Moon Scout',{custom_collection_id:collection,custom_collection_name:'Synthetic figures',custom_details:{head:'Soft'},edition_label:'Numbered release'}),
+ ];
+ const {page}=await fixture(t,{browseOnly:true,copies:cases,settings:{status:'configured',records_enabled:true,comics_enabled:true,movies_enabled:true,default_type:'other',record_fields:[],comic_fields:[],movie_fields:[],revision:1}});
+ await page.route('**/api/v1/custom-collections/'+collection,route=>route.fulfill({json:{id:collection,type_revision:0,name:'Synthetic figures',proposal:{collection:{checklist:[],completion:{eligibility:'Synthetic fixture only'}},type_definition:{id:'figure',label:'Figure',title:{label:'Figure name',max_length:100},optional_fields:[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:50}]}}}}));
+ await page.route('**/api/v1/custom-collections/'+collection+'/copies/*/checklist-match',route=>route.fulfill({json:{entry_id:null,confirmed:false,revision:0}}));
+ for(const [index,name,facts] of [[0,'The Amazing Spider-Man #300',['Lantern Press','First printing']],[1,'Tideline — North Window',['Vinyl','Blue vinyl']],[2,'Night Harbour',['Blu-ray','Northlight','Steelbook']],[3,'Untitled copy',[]],[4,'Moon Scout',['Soft','Numbered release']]]){
+  await page.getByRole('button',{name:'Open '+name+(cases[index].edition_label?' · '+cases[index].edition_label:''),exact:true}).click();
+  await page.locator('#record-title').filter({hasText:name}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.copy-summary')?.textContent&&!document.querySelector('.copy-summary')?.textContent.includes('Loading saved edition'));
+  const record=page.locator('.copy-record');
+  assert.equal(await record.locator('#record-title').innerText(),name);
+  for(const fact of facts){await record.getByText(fact,{exact:true}).filter({visible:true}).waitFor();assert.equal(await record.getByText(fact,{exact:true}).filter({visible:true}).count(),1);}
+  assert.equal(await record.locator('.copy-subtitle').count(),0);
+  assert.equal(await record.locator('[aria-label="Saved item details"] dt').filter({hasText:/^(Artist|Issue number)$/}).count(),0);
+  if(index===0||index===1||index===4){
+   if(process.env.RELICRAT_SCREENSHOTS){const subject=index===0?'comic':index===1?'album':'custom';const dir=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(dir,{recursive:true});await page.screenshot({path:dir+`/rat13-${subject}-desktop.png`,fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:dir+`/rat13-${subject}-phone.png`,fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.setViewportSize({width:1440,height:1050});}
+  }
+  await page.getByRole('button',{name:'Edit details',exact:true}).click();assert.equal(await page.locator('#record-title').innerText(),'Edit details');assert.ok((await page.locator('.detail-context').innerText()).endsWith(name));
+  await page.getByRole('button',{name:'Back to item',exact:true}).click();
+  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ }
+});
+
+test('copy record: location paths stay distinct across paging, creation, history and uncertain moves',async t=>{
+ const study={id:'a1111111-0000-0000-0000-000000000001',name:'Study',parent_id:null};
+ const garage={id:'b2222222-0000-0000-0000-000000000002',name:'Garage',parent_id:null};
+ const box={id:'c3333333-0000-0000-0000-000000000003',name:'Box',parent_id:study.id};
+ const otherBox={id:'d4444444-0000-0000-0000-000000000004',name:'Box',parent_id:garage.id};
+ const archive={id:'e5555555-0000-0000-0000-000000000005',name:'Archive',parent_id:null};
+ const duplicate={id:'f6666666-0000-0000-0000-000000000006',name:'Archive',parent_id:null};
+ const lateParent={id:'a7777777-0000-0000-0000-000000000007',name:'Attic',parent_id:null};
+ const lateChild={id:'b8888888-0000-0000-0000-000000000008',name:'Long comic box',parent_id:lateParent.id};
+ const item=copy(1,'Location test',{storage_location_id:box.id});
+ const places=[study,garage,box,otherBox,archive,lateChild,...Array.from({length:94},(_,i)=>({id:id(200+i),name:'Extra '+i,parent_id:null})),duplicate,lateParent];
+ const {page,state}=await fixture(t,{browseOnly:true,copies:[item],locations:places,moves:{[item.id]:[{id:id(900),before_location_id:id(999),after_location_id:box.id,created_at:item.created_at}]}});
+ let releaseParent;const parentReady=new Promise(resolve=>{releaseParent=resolve;});
+ await page.route('**/api/v1/storage-locations/'+lateParent.id,async route=>{await parentReady;await route.fulfill({json:lateParent});});
+ await page.getByRole('button',{name:'Open Location test',exact:true}).click();
+ const choices=page.locator('#copy-location');
+ await choices.locator(`option[value="${lateChild.id}"]`).filter({hasText:'Loading parent… / Long comic box'}).waitFor({state:'attached'});
+ releaseParent();
+ await choices.locator(`option[value="${lateChild.id}"]`).filter({hasText:'Attic / Long comic box'}).waitFor({state:'attached'});
+ assert.equal(await choices.locator(`option[value="${lateParent.id}"]`).count(),0,'ancestor lookup does not alter the paged choices');
+ assert.equal(await choices.locator(`option[value="${box.id}"]`).innerText(),'Study / Box');assert.equal(await choices.locator(`option[value="${otherBox.id}"]`).innerText(),'Garage / Box');
+ assert.equal(await choices.locator(`option[value="${archive.id}"]`).innerText(),'Archive');
+ assert.equal(await page.locator('.saved-location').innerText(),'Current location: Study / Box');
+ if(process.env.RELICRAT_SCREENSHOTS){const dir=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/rat13-location-desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:dir+'/rat13-location-phone.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.setViewportSize({width:1440,height:1050});}
+ await openDisclosure(page,/Movement history/);await page.getByText('Location name could not be loaded to Study / Box',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Load more locations',exact:true}).click();
+ await choices.locator(`option[value="${duplicate.id}"]`).waitFor({state:'attached'});
+ assert.equal(await choices.locator(`option[value="${archive.id}"]`).innerText(),'Archive · e5555555');assert.equal(await choices.locator(`option[value="${duplicate.id}"]`).innerText(),'Archive · f6666666');
+ await openDisclosure(page,'Create a storage location');
+ const parents=page.locator('#location-parent');assert.equal(await parents.locator(`option[value="${box.id}"]`).innerText(),'Study / Box');assert.equal(await parents.locator(`option[value="${duplicate.id}"]`).innerText(),'Archive · f6666666');
+ await page.locator('#location-name').fill('Box');await parents.selectOption(study.id);await page.getByRole('button',{name:'Create location',exact:true}).click();
+ await page.getByRole('status').filter({hasText:/created\. Choose it/}).waitFor();assert.equal(state.copies[0].storage_location_id,box.id);assert.equal(state.writes.filter(w=>w.path.endsWith('/location')).length,0);
+ const created=state.locations.at(-1);assert.match(await choices.locator(`option[value="${created.id}"]`).innerText(),/^Study \/ Box · /);assert.equal(await choices.locator(`option[value="${box.id}"]`).innerText(),'Study / Box · c3333333');
+ await choices.selectOption(otherBox.id);await page.getByRole('status').filter({hasText:'Added to Garage / Box.'}).waitFor();assert.equal(state.copies[0].storage_location_id,otherBox.id);assert.equal(state.writes.filter(w=>w.path.endsWith('/location')).length,1);
+ state.failMove='uncertain';await choices.selectOption(box.id);await page.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();await page.getByText('Requested location:',{exact:false}).filter({hasText:'Study / Box · c3333333'}).waitFor();
+ assert.equal(await choices.isDisabled(),true);assert.equal(state.writes.filter(w=>w.path.endsWith('/location')).length,2);
+ await page.getByRole('button',{name:'Inspect saved details',exact:true}).click();await page.locator('.save-inspection dd').filter({hasText:'Study / Box · c3333333'}).waitFor();assert.equal(state.writes.filter(w=>w.path.endsWith('/location')).length,2);
+});
+
+test('copy record: unavailable current location stays assigned and is named plainly',async t=>{
+ const item=copy(1,'Unknown place',{storage_location_id:id(987)});
+ const {page,state}=await fixture(t,{browseOnly:true,copies:[item]});
+ await page.getByRole('button',{name:'Open Unknown place',exact:true}).click();
+ await page.locator('.saved-location').filter({hasText:'Current location: Location name could not be loaded'}).waitFor();
+ assert.equal(await page.locator('#copy-location').inputValue(),item.storage_location_id);
+ assert.equal(await page.locator('#copy-location option:checked').innerText(),'Location name could not be loaded');
+ assert.equal(await page.getByRole('button',{name:'Reload copy',exact:true}).isVisible(),true);
+ await page.getByRole('alert').filter({hasText:'Some location names could not be loaded'}).waitFor();
+ assert.equal(state.writes.length,0);assert.equal(await page.getByRole('heading',{name:'Unknown place',exact:true}).isVisible(),true);
+});
+
+test('copy record: a custom edition stays visible while its definition loads or fails',async t=>{
+ const collection=id(90),item=copy(1,'Custom edition test',{custom_collection_id:collection,custom_collection_name:'Synthetic figures',custom_details:{head:'Soft'},edition_label:'Numbered release'});
+ const {page,state}=await fixture(t,{browseOnly:true,copies:[item]});
+ let releaseDefinition,fail=true;const definitionReady=new Promise(resolve=>{releaseDefinition=resolve;});
+ await page.route('**/api/v1/custom-collections/'+collection,async route=>{
+  await definitionReady;
+  if(fail)return route.fulfill({status:503,json:{detail:'Synthetic collection definition unavailable'}});
+  return route.fulfill({json:{id:collection,type_revision:0,name:'Synthetic figures',proposal:{collection:{checklist:[],completion:{eligibility:'Synthetic fixture only'}},type_definition:{id:'figure',label:'Figure',title:{label:'Figure name',max_length:100},optional_fields:[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:50}]}}}});
+ });
+ await page.route('**/api/v1/custom-collections/'+collection+'/copies/*/checklist-match',route=>route.fulfill({json:{entry_id:null,confirmed:false,revision:0}}));
+ await page.getByRole('button',{name:'Open Custom edition test · Numbered release',exact:true}).click();
+ const edition=page.locator('.copy-record').getByText('Numbered release',{exact:true}).filter({visible:true});
+ await edition.waitFor();assert.equal(await edition.count(),1);assert.equal(await page.locator('[aria-label="Saved item details"]').count(),0);
+ releaseDefinition();await page.getByRole('alert').filter({hasText:'Synthetic collection definition unavailable'}).first().waitFor();assert.equal(await edition.count(),1);
+ fail=false;await page.getByRole('button',{name:'Reload copy',exact:true}).click();
+ await page.locator('[aria-label="Collection details"]').getByText('Soft',{exact:true}).waitFor();assert.equal(await edition.count(),1);assert.equal(state.writes.length,0);
+});
+
+test('copy record: parent names distinguish loading, failed reads and an explicit reload',async t=>{
+ const parent={id:id(990),name:'Study',parent_id:null},box={id:id(991),name:'Box',parent_id:parent.id};
+ const otherParent={id:id(994),name:'Garage',parent_id:null},otherBox={id:id(995),name:'Other box',parent_id:otherParent.id};
+ const item=copy(1,'Parent read test',{storage_location_id:box.id});
+ const {page,state}=await fixture(t,{browseOnly:true,copies:[item],locations:[box,otherBox]});
+ let releaseParent,fail=true,reads=0;const parentReady=new Promise(resolve=>{releaseParent=resolve;});
+ let releaseOther,otherReads=0;const otherReady=new Promise(resolve=>{releaseOther=resolve;});
+ await page.route('**/api/v1/storage-locations/'+parent.id,async route=>{reads++;await parentReady;return fail?route.fulfill({status:503,json:{detail:'Synthetic name read failure'}}):route.fulfill({json:parent});});
+ await page.route('**/api/v1/storage-locations/'+otherParent.id,async route=>{otherReads++;await otherReady;return route.fulfill({json:otherParent});});
+ await page.getByRole('button',{name:'Open Parent read test',exact:true}).click();
+ await page.locator('.saved-location').filter({hasText:'Loading parent… / Box'}).waitFor();assert.equal(await page.getByRole('button',{name:'Reload copy',exact:true}).isVisible(),false);
+ releaseParent();await page.locator('.saved-location').filter({hasText:'Parent name could not be loaded / Box'}).waitFor();await page.getByRole('alert').filter({hasText:'Some location names could not be loaded'}).waitFor();assert.equal(reads,1);
+ await page.locator(`#copy-location option[value="${otherBox.id}"]`).filter({hasText:'Loading parent… / Other box'}).waitFor({state:'attached'});
+ releaseOther();await page.locator(`#copy-location option[value="${otherBox.id}"]`).filter({hasText:'Garage / Other box'}).waitFor({state:'attached'});assert.equal(otherReads,1,'one failed name must not restart another pending read');
+ fail=false;await page.getByRole('button',{name:'Reload copy',exact:true}).click();
+ await page.locator('.saved-location').filter({hasText:'Current location: Study / Box'}).waitFor();assert.equal(await page.getByRole('button',{name:'Reload copy',exact:true}).isVisible(),false);assert.equal(reads,2);assert.equal(state.writes.length,0);assert.equal(await page.locator('#copy-location').inputValue(),box.id);
+});
+
+test('copy record: long unbroken parent paths wrap in every location display',async t=>{
+ const parent={id:id(990),name:'W'.repeat(119),parent_id:null},boxA={id:id(991),name:'Box A',parent_id:parent.id},boxB={id:id(992),name:'Box B',parent_id:parent.id};
+ const item=copy(1,'Long path test',{storage_location_id:boxA.id});
+ const {page,state}=await fixture(t,{browseOnly:true,copies:[item],locations:[parent,boxA,boxB]});
+ await page.getByRole('button',{name:'Open Long path test',exact:true}).click();
+ await page.locator('#copy-location').selectOption(boxB.id);const notice=page.getByRole('status').filter({hasText:'Added to '+parent.name+' / Box B.'});await notice.waitFor();
+ await openDisclosure(page,/Movement history/);
+ const current=page.locator('.saved-location'),history=page.locator('.movement-history li').filter({hasText:parent.name});
+ async function checkWidths(locators){
+  for(const width of [1440,390]){
+   await page.setViewportSize({width,height:1000});
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`page fits at ${width}px`);
+   for(const locator of locators)assert.equal(await locator.evaluate(element=>element.scrollWidth<=element.clientWidth+1),true,`location text wraps at ${width}px`);
+  }
+ }
+ await checkWidths([current,notice,history]);
+ state.failMove='uncertain';await page.locator('#copy-location').selectOption(boxA.id);await page.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();
+ const requested=page.locator('.save-inspection > p').filter({hasText:'Requested location:'});assert.ok((await requested.innerText()).includes(parent.name));
+ await page.getByRole('button',{name:'Inspect saved details',exact:true}).click();await page.getByRole('heading',{name:'Saved record — separate from your draft',exact:true}).waitFor();
+ const inspected=page.locator('.save-inspection .copy-summary dd').first();assert.equal(await inspected.innerText(),parent.name+' / Box A');
+ await checkWidths([current,history,requested,inspected]);assert.equal(state.writes.filter(write=>write.path.endsWith('/location')).length,2);
+ if(process.env.RELICRAT_SCREENSHOTS){const dir=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(dir,{recursive:true});for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await page.screenshot({path:dir+`/rat13-r2-long-path-${width}.png`,fullPage:true});}}
 });

@@ -415,6 +415,9 @@ h3 {
 .copy-record h2:focus {
   outline-offset:5px;
 }
+.copy-record .saved-location,.copy-record .notice,.copy-record .save-inspection {
+  overflow-wrap:anywhere;
+}
 .record-state {
   display:flex;
   flex-wrap:wrap;
