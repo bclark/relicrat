@@ -9,6 +9,8 @@ from relicrat.record_details import RecordDetails
 def test_bundled_definitions_and_api_limits():
     types = load_types()
     assert list(types) == ['other', 'record', 'comic', 'movie', 'game']
+    assert types['other'].id == 'other'  # Persisted identity is independent of display labels.
+    assert types['other'].label == types['other'].plural_label == 'Other finds'
     assert types['record'].label == 'Album'
     assert types['record'].plural_label == 'Albums'
     assert types['record'].id == 'record'  # Stable persisted ID; a label change needs no migration.

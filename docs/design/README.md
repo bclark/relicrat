@@ -697,3 +697,11 @@ it. Saving entry preferences for another type keeps the choice. Migration 0022
 needs the API and web app released together; the
 [rollback steps](../linux-compose-install.md#roll-back-the-video-games-setup-choice)
 downgrade the database first.
+
+### Other finds collection name · December 27, 2026
+
+Status: implemented for review, not deployed. Source: RAT-23, audit finding F05.
+The general collection is named Other finds throughout the current interface,
+including setup, entry preferences and the generic-entry fallback. Both bundled
+display labels use that name; the stored `other` ID, import parsing and ownership
+remain unchanged. No migration is needed. Remaining work: integration and deployment.

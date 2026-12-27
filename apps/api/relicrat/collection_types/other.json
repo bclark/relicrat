@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "other",
-  "label": "Other",
-  "plural_label": "Other",
+  "label": "Other finds",
+  "plural_label": "Other finds",
   "title": {
     "key": "title",
     "label": "Title",
