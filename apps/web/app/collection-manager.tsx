@@ -7,7 +7,7 @@ import CustomDefinitionEditor from './custom-definition-editor';
 import CollectionDefinitionExport from './collection-definition-export';
 import type {SavedCollection} from './custom-collections';
 import {api,errorText,type CollectionSettings,type CollectionTypes,type CollectionTypeId,type RunSave} from '../lib/inventory-client';
-type Props={firstRun:boolean;listed:CollectionTypeId[]|null;open:boolean;close:(message?:string)=>void;guard:RefObject<()=>boolean>;types:CollectionTypes|null;settings:CollectionSettings|null;runSave:RunSave;busy:boolean;saved:(v:CollectionSettings)=>void;changed:()=>void;browse:(value:string)=>void;browseLocations:()=>void};
+type Props={firstRun:boolean;listed:CollectionTypeId[]|'loading'|'all'|null;open:boolean;close:(message?:string)=>void;guard:RefObject<()=>boolean>;types:CollectionTypes|null;settings:CollectionSettings|null;runSave:RunSave;busy:boolean;saved:(v:CollectionSettings)=>void;changed:()=>void;browse:(value:string)=>void;browseLocations:()=>void};
 type Choice={id:string;name:string};
 export default function CollectionManager({firstRun,listed,open,close,guard,types,settings,runSave,busy,saved,changed,browse,browseLocations}:Props){
  const [panel,setPanel]=useState<'list'|'new'|'prefs'|'custom'|'defaults'>('list'),[selected,setSelected]=useState(''),[choices,setChoices]=useState<Choice[]>([]),[page,setPage]=useState(0),[more,setMore]=useState(false),[listBusy,setListBusy]=useState(false),[listError,setListError]=useState(''),[version,setVersion]=useState(0);

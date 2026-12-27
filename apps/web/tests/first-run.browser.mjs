@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {chooseCollection} from './journey-test-helpers.mjs';
+import {chooseCollection,showTools} from './journey-test-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 const headers={Origin:base};
@@ -29,8 +29,13 @@ async function synthetic(page,{settings=fresh,groups=[],save}={}){
     state.settings={...values,revision:expected_revision+1};
     return route.fulfill({json:state.settings});
   });
-  await page.route('**/api/v1/collection-groups?**',route=>{
+  await page.route('**/api/v1/collection-groups?**',async route=>{
     state.groupReads++;
+    // Hold only the navigation count; browsing reads its own groups.
+    if(state.hold&&new URL(route.request().url()).search==='?limit=100'){
+      state.held=(state.held||0)+1;await state.hold;
+      return route.fulfill({json:state.groups}).catch(()=>{});
+    }
     if(state.groups==='failed')return route.fulfill({status:502,json:{detail:'Synthetic group read failed'}});
     return route.fulfill({json:new URL(route.request().url()).searchParams.get('q')?[]:state.groups});
   });
@@ -44,6 +49,16 @@ const links=async page=>(await rail(page).locator('.collection-link').allTextCon
 async function waitLinks(page,expected){
   await page.waitForFunction(want=>JSON.stringify([...document.querySelectorAll('.collection-sidebar .collection-link')].map(e=>e.textContent.trim()).sort())===want,JSON.stringify([...expected].sort()))
     .catch(async()=>assert.deepEqual((await links(page)).sort(),[...expected].sort()));
+}
+// Hold later navigation counts until the returned function is called.
+function holdCounts(state){
+  let release;state.held=0;state.hold=new Promise(resolve=>{release=resolve;});
+  return ()=>{state.hold=null;release();};
+}
+// A late answer must leave every listed entry in place.
+async function releaseLate(page,state,release,expected){
+  const answer=page.waitForResponse(r=>r.url().endsWith('collection-groups?limit=100'));
+  release();await answer;await page.waitForTimeout(200);await waitLinks(page,expected);
 }
 const unfinished=['Browse locations','All items','Other'];
 const everything=[...unfinished,'Albums','Comics','Movies','Video games'];
@@ -182,10 +197,122 @@ test('when copies cannot be read, setup stays closed and every collection stays 
   await page.waitForTimeout(500);
   assert.ok(state.groupReads>=2);assert.equal(await wizard(page).count(),0);await waitLinks(page,everything);
   assert.equal(await page.getByRole('heading',{name:'No items yet',exact:true}).count(),0);
-  // A later successful read narrows the list but does not interrupt.
+  // A later successful read neither removes entries nor interrupts.
   state.groups=[];await page.getByRole('alert').getByRole('button',{name:'Try again',exact:true}).click();
-  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();await waitLinks(page,unfinished);
+  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
+  await page.waitForTimeout(200);await waitLinks(page,everything);
   assert.equal(await wizard(page).count(),0);
+});
+
+test('a new save lists its collection at once; a slow count lists everything and never removes it',async t=>{
+  const {page}=await setup(t);const other={collection_type:'other',value:null,label:'Other',copy_count:1};
+  const state=await synthetic(page,{groups:[other]});
+  await page.goto(base);await waitLinks(page,unfinished);
+  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.locator('#intake-destination').selectOption('movie');
+  await page.locator('#find-title').fill('Synthetic delayed movie');
+  const release=holdCounts(state);
+  await page.getByRole('button',{name:'Save item',exact:true}).click();
+  await page.getByRole('heading',{name:'Synthetic delayed movie added.',exact:true}).waitFor();
+  await waitLinks(page,[...unfinished,'Movies']);assert.equal(state.held,1);
+  await waitLinks(page,everything);assert.equal(state.held,1);
+  await releaseLate(page,state,release,everything);
+});
+
+test('an answered count adds to what a save listed, and repeated reads cannot postpone the limit',async t=>{
+  const {page}=await setup(t);const state=await synthetic(page,{groups:[comics]});
+  await page.goto(base);await waitLinks(page,[...unfinished,'Comics']);
+  // A later count without Comics keeps it listed until the page is reloaded.
+  state.groups=[{...comics,collection_type:'record',label:'Albums'}];
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await waitLinks(page,[...unfinished,'Albums','Comics']);
+  const release=holdCounts(state),started=Date.now();
+  for(let i=0;i<4;i++){await page.getByRole('button',{name:'Search',exact:true}).click();await page.waitForTimeout(400);}
+  await waitLinks(page,everything);assert.ok(Date.now()-started<3200);
+  await releaseLate(page,state,release,everything);
+  await page.reload();await waitLinks(page,[...unfinished,'Albums']);
+});
+
+test('editing a copy to another type lists every collection when the count is slow',async t=>{
+  const {page,context}=await setup(t);
+  const title='Synthetic retyped '+Date.now();
+  const made=await context.request.post(base+'/api/v1/inventory',{data:{title,collection_type:'other'},headers});assert.equal(made.status(),201);
+  const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other'}]});
+  await page.goto(base);await waitLinks(page,unfinished);
+  await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+  await page.getByRole('button',{name:'Open '+title,exact:true}).click();
+  await page.getByRole('button',{name:'Edit details',exact:true}).click();
+  await page.getByText('Change collection type',{exact:true}).click();
+  page.on('dialog',dialog=>dialog.accept());
+  await page.getByLabel('Collection type',{exact:true}).selectOption('record');
+  const release=holdCounts(state);state.groups=[{...comics,collection_type:'record',label:'Albums'}];
+  const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/details'));
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();assert.equal((await saved).status(),200);
+  await waitLinks(page,everything);assert.ok(state.held>=1);
+  await releaseLate(page,state,release,everything);
+});
+
+test('an import lists every collection when the count is slow',async t=>{
+  const {page}=await setup(t);
+  const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other'}]});
+  await page.goto(base);await waitLinks(page,unfinished);await showTools(page);
+  await page.getByRole('button',{name:'Import CSV',exact:true}).click();
+  await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
+  await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'synthetic.csv',mimeType:'text/csv',
+    buffer:Buffer.from('Title,Artist,Format,release_id\r\nSynthetic slow album '+Date.now()+',Synthetic band,CD,1')});
+  await page.getByRole('button',{name:'Preview import',exact:true}).click();
+  await page.getByRole('checkbox',{name:/^I reviewed the preview/}).check();
+  const release=holdCounts(state);state.groups=[{...comics,collection_type:'record',label:'Albums'}];
+  await page.getByRole('button',{name:/^Import 1 cop/}).click();
+  await page.getByRole('status').filter({hasText:/^Imported 1 physical cop/}).waitFor();
+  await waitLinks(page,everything);assert.ok(state.held>=1);
+  await releaseLate(page,state,release,everything);
+});
+
+for(const width of [1440,390])test(`the first count shows a loading status, then a list whose entries stay put at ${width}px`,async t=>{
+  const {page}=await setup(t,width);const state=await synthetic(page,{groups:[comics]});
+  state.custom=[{id:'00000000-0000-0000-0000-000000000900',name:'Synthetic figures'}];
+  let release=holdCounts(state);
+  await page.goto(base);await waitLinks(page,['Browse locations','All items']);
+  await rail(page).getByRole('status').filter({hasText:'Loading collections…'}).waitFor();
+  assert.ok(await rail(page).getByRole('button',{name:'All items',exact:true}).isEnabled());
+  assert.ok(await rail(page).getByRole('button',{name:'Browse locations',exact:true}).isEnabled());
+  await capture(page,`rail-loading-${width}`);
+  const place=async name=>(await rail(page).getByRole('button',{name,exact:true}).boundingBox()).y;
+  const before=[await place('Browse locations'),await place('All items')];
+  release();const listed=[...unfinished,'Comics','Synthetic figures'];await waitLinks(page,listed);
+  assert.deepEqual([await place('Browse locations'),await place('All items')],before);
+  assert.equal(await wizard(page).count(),0);
+
+  // No answer within the limit: list everything, do not open setup, and ignore a late empty answer.
+  state.groups=[];release=holdCounts(state);
+  await page.reload();await waitLinks(page,['Browse locations','All items']);
+  await waitLinks(page,[...everything,'Synthetic figures']);
+  await releaseLate(page,state,release,[...everything,'Synthetic figures']);
+  assert.equal(await wizard(page).count(),0);
+});
+
+test('an owner past setup never waits for a count',async t=>{
+  const {page}=await setup(t);const state=await synthetic(page,{settings:{...fresh,status:'skipped'},groups:[]});
+  holdCounts(state);
+  await page.goto(base);await waitLinks(page,everything);assert.equal(state.held,0);
+});
+
+test('leaving first setup through the rail focuses what opened',async t=>{
+  const {page}=await setup(t);await synthetic(page);
+  const inRail=name=>page.locator('#collection-management .collection-link').filter({hasText:name});
+  for(const [link,heading] of [['Other','Other'],['All items','Your collection'],['Browse locations','Locations']]){
+    await page.goto(base);await wizard(page).waitFor();
+    await inRail(link).click();
+    await page.getByRole('heading',{name:heading,exact:true,level:1}).waitFor();
+    await page.waitForFunction(()=>document.activeElement?.id==='collection-title');
+  }
+  // On a phone the way out is Back to inventory, which opens the collection list.
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base);await wizard(page).waitFor();
+  assert.equal(await inRail('Other').isVisible(),false);
+  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await page.waitForFunction(()=>document.activeElement?.id==='collection-home-title');
 });
 
 test('setup waits for settings and does not take over a linked location or a task already started',async t=>{

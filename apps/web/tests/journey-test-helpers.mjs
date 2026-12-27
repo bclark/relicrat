@@ -39,7 +39,10 @@ export async function openDisclosure(page,name){
 
 // A new owner is offered setup on sign-in. Tests of other journeys start as an owner who skipped it.
 export async function skipSetup(request,origin){
- const {revision,...values}=await (await request.get(origin+'/api/v1/collection-settings')).json();
+ const read=await request.get(origin+'/api/v1/collection-settings');
+ if(!read.ok())throw new Error(`Could not read collection settings (${read.status()}): ${await read.text()}`);
+ const {revision,...values}=await read.json();
+ if(!['not_started','skipped','configured'].includes(values.status))throw new Error('Unexpected collection settings: '+JSON.stringify(values));
  if(values.status!=='not_started')return;
  const saved=await request.post(origin+'/api/v1/collection-settings',{data:{...values,status:'skipped',expected_revision:revision},headers:{Origin:origin}});
  if(!saved.ok())throw new Error('Could not skip setup: '+await saved.text());

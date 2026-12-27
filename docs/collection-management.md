@@ -18,7 +18,7 @@ field selections and preview. A selected collection still overrides that default
 Until setup is saved or skipped, Set up your collection and Skip for now sit at the
 top of the list. An owner with no saved copies also sees setup when the app opens,
 unless they opened a location link or already started something. It never opens when
-copies exist or when that check fails. Leaving without choosing saves nothing.
+copies exist, or when that check fails or takes longer than two seconds. Leaving without choosing saves nothing.
 
 Creation follows describe → actual downloadable/copyable agent instructions →
 JSON → server validation and preview → acknowledgement → explicit empty collection

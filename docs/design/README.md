@@ -636,7 +636,8 @@ From the interface audit's first-run findings. Implemented for review; not deplo
 - A new owner is offered Set up your collection with Skip for now. Owners with saved
   copies are never interrupted, and a failed check never opens setup.
 - Until setup is saved or skipped, collection navigation leaves out built-in types
-  with no saved copies. Add an item still offers every type.
+  with no saved copies. The list only grows during a visit, and a slow or failed count
+  lists every type. Add an item still offers every type.
 
 Remaining: setup does not yet ask about Video games, and the Other label is unchanged.
 Both are separate work. The rules are in [DESIGN.md](../../DESIGN.md#navigation).
