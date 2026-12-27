@@ -96,7 +96,7 @@ for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pend
  });
  let audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).waitFor();
  assert.equal(posts,0);
- if(pending!=='none')assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),draft);
+ assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),draft);
  await page.reload();await page.getByRole('button',{name:'Check contents',exact:true}).click();audit=page.getByRole('region',{name:'Check location contents',exact:true});
  await audit.getByRole('button',{name:'Resume audit',exact:true}).click();assert.equal(posts,0);
  if(pending==='none'){
@@ -120,9 +120,9 @@ for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pend
   }else{
    await audit.getByRole('checkbox',{name:'Synthetic legacy series #7',exact:true}).waitFor();
    assert.equal(await audit.getByRole('region',{name:'Review box changes'}).count(),0);
-   assert.equal(await audit.getByRole('alert').count(),0);
+   await audit.getByRole('alert').filter({hasText:'This check was not saved. Your answers are kept. Review and save again.'}).waitFor();
    for(const checkbox of await audit.getByRole('checkbox').all())assert.equal(await checkbox.isChecked(),true);
-   const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.deepEqual(retained.found,draft.found);assert.deepEqual(retained.extras,draft.extras);assert.equal(retained.extra,draft.extra);assert.equal(retained.pending,undefined);assert.equal(retained.snapshot,preview.snapshot);
+   const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.deepEqual(retained.found,draft.found);assert.deepEqual(retained.extras,draft.extras);assert.equal(retained.extra,draft.extra);assert.equal(retained.pending,undefined);assert.equal(retained.snapshot,draft.snapshot);
   }
  }
 });
@@ -190,22 +190,132 @@ test('a snapshot-only naming change quietly keeps the checklist and proceeds to 
  await post(`inventory/${copy.id}/details`,{title:copy.title,edition_label:null,expected_details_revision:0,expected_identification_revision:0,comic_details:{issue_number:'#7'}});
  await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
  assert.equal(await audit.getByRole('region',{name:'Review box changes'}).count(),0);
- const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.notEqual(retained.snapshot,before);assert.deepEqual(retained.found,[copy.id]);
- assert.equal(retained.snapshot,(await get(path)).snapshot);
+ const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.equal(retained.snapshot,before);assert.deepEqual(retained.found,[copy.id]);
+ await audit.getByRole('button',{name:'Back to checklist',exact:true}).click();
+ assert.equal(await audit.getByRole('checkbox',{name:'Synthetic normalized issue #7',exact:true}).isChecked(),true);
 });
 
 test('review and past findings wrap unbroken names and keep Resolve buttons short at 390px',async t=>{
  const f=await fixture(t,390),{page,create}=f;
  const title='X'.repeat(240),description='Synthetic long description '.repeat(130);
  await create({title,collection_type:'other'});await create({description,collection_type:'other'});
+ const twins=[];
+ for(let i=0;i<2;i++)twins.push(await create({title,collection_type:'comic',comic_details:{issue_number:'7'}}));
  const audit=await f.open();await audit.getByRole('checkbox',{name:title,exact:true}).waitFor();
- await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (2)',exact:true}).waitFor();
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (4)',exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await audit.getByRole('button',{name:'Save audit',exact:true}).click();await audit.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
- for(const name of [title,description.trim()]){
-  const button=audit.getByRole('button',{name:`Resolve ${name.slice(0,99)}…`,exact:true});await button.waitFor();
-  assert.ok((await button.innerText()).length<=108);assert.ok((await button.locator('..').innerText()).includes(name));
+ for(const name of [title,description.trim(),...twins.map(copy=>`${title} #7 \u00b7 Copy ${copy.id.slice(0,8)}`)]){
+  const button=audit.getByRole('button',{name:`Resolve ${name}`,exact:true});await button.waitFor();
+  assert.ok((await button.innerText()).length<=108);assert.ok((await button.innerText()).endsWith(name.slice(-40)));assert.ok((await button.locator('..').innerText()).includes(name));
  }
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.RELICRAT_SCREENSHOTS,'long-past-390.png'),fullPage:true});}
+});
+
+const notSavedMessage='This check was not saved. Your answers are kept. Review and save again.';
+test('a refused save with an invisible change stays announced after the finished read',async t=>{
+ const f=await fixture(t,390),{page,create,post,get,path}=f;
+ const copy=await create({title:'Synthetic refused normalized issue',collection_type:'comic',comic_details:{issue_number:'7'}});
+ const audit=await f.open();await audit.getByRole('checkbox',{name:'Synthetic refused normalized issue #7',exact:true}).check();
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+ await post(`inventory/${copy.id}/details`,{title:copy.title,edition_label:null,expected_details_revision:0,expected_identification_revision:0,comic_details:{issue_number:'#7'}});
+ const response=page.waitForResponse(r=>r.url()===`${base}/api/v1/${path}`&&r.request().method()==='POST');
+ await audit.getByRole('button',{name:'Save audit',exact:true}).click();assert.equal((await response).status(),409);
+ await audit.getByRole('checkbox',{name:'Synthetic refused normalized issue #7',exact:true}).waitFor();
+ await audit.getByRole('alert').filter({hasText:notSavedMessage}).waitFor();
+ assert.equal(await audit.getByRole('region',{name:'Review box changes'}).count(),0);
+ assert.equal((await get(`${path}/history`)).length,0);
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.equal(await audit.getByRole('alert').filter({hasText:notSavedMessage}).isVisible(),true);
+ if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.RELICRAT_SCREENSHOTS,'refused-save-390.png'),fullPage:true});}
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+ assert.equal(await audit.getByRole('alert').filter({hasText:notSavedMessage}).count(),0);
+ await audit.getByRole('button',{name:'Save audit',exact:true}).click();await audit.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+ assert.equal((await get(`${path}/history`)).length,1);
+});
+
+for(const readMode of ['slow','failed','ready'])for(const reachedServer of [false,true])test(`two tabs preserve pending bytes with ${readMode} read and reachedServer=${reachedServer}`,async t=>{
+ const f=await fixture(t,390),{page,context,create,get,key,path}=f;
+ await create({title:'Synthetic shared series',collection_type:'comic',comic_details:{issue_number:'7'}});
+ const draft=oldDraft(await get(path));draft.extra='';draft.extras=['Extra one'];
+ await page.goto(base);await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key,raw:JSON.stringify(draft)});
+ const second=await context.newPage();second.setDefaultTimeout(10000);
+ const secondPosts=[];second.on('request',request=>{if(request.method()==='POST'&&request.url()===`${base}/api/v1/${path}`)secondPosts.push(request.postData());});
+ const errors=[];second.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
+ await second.addInitScript(key=>{
+  window.auditDraftWrites=[];
+  for(const method of ['setItem','removeItem']){const original=Storage.prototype[method];Storage.prototype[method]=function(...args){if(args[0]===key)window.auditDraftWrites.push(method);return original.apply(this,args);};}
+ },key);
+ let releaseRead,readStarted;
+ const gate=new Promise(resolve=>{releaseRead=resolve;}),started=new Promise(resolve=>{readStarted=resolve;});
+ t.after(()=>releaseRead());
+ let reads=0;
+ await second.route(`**/api/v1/${path}`,async route=>{
+  if(route.request().method()!=='GET'||reads++>0){await route.continue();return;}
+  if(readMode==='failed'){await route.fulfill({status:503,json:{detail:'Synthetic contents read failed'}});return;}
+  if(readMode==='slow'){const response=await route.fetch();readStarted();await gate;await route.fulfill({response});return;}
+  await route.continue();
+ });
+ await second.goto(`${base}/?location=${f.box.id}`);await second.getByRole('button',{name:'Check contents',exact:true}).click();
+ let other=second.getByRole('region',{name:'Check location contents',exact:true});
+ if(readMode==='slow')await started;
+ if(readMode==='failed')await other.getByRole('alert').filter({hasText:'Synthetic contents read failed'}).waitFor();
+ if(readMode==='ready'){await other.getByRole('button',{name:'Resume audit',exact:true}).click();await other.getByRole('checkbox',{name:'Synthetic shared series #7',exact:true}).waitFor();}
+ const audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).click();
+ await audit.getByLabel('Extra item',{exact:true}).fill('Extra two');await audit.getByRole('button',{name:'Add extra item',exact:true}).click();
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+ let originalRequest='',posts=0;
+ await page.route(`**/api/v1/${path}`,async route=>{
+  if(route.request().method()!=='POST'){await route.continue();return;}
+  posts++;originalRequest=route.request().postData();
+  if(reachedServer){const response=await route.fetch();assert.ok(response.ok(),await response.text());}
+  await route.abort('failed');
+ });
+ await audit.getByRole('button',{name:'Save audit',exact:true}).click();await audit.getByRole('button',{name:'Retry same audit',exact:true}).waitFor();
+ await audit.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();
+ const pendingBytes=await page.evaluate(key=>localStorage.getItem(key),key);
+ assert.equal(JSON.stringify(JSON.parse(pendingBytes).pending),originalRequest);
+ assert.deepEqual(JSON.parse(pendingBytes).extras,['Extra one','Extra two']);assert.equal(posts,1);
+ if(readMode==='slow')releaseRead();
+ if(readMode==='failed')await other.getByRole('button',{name:'Reload expected copies',exact:true}).click();
+ if(readMode==='ready')await other.getByLabel('Extra item',{exact:true}).fill('Stale tab text');
+ else{await other.getByRole('button',{name:'Resume audit',exact:true}).waitFor();assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),pendingBytes);await other.getByRole('button',{name:'Resume audit',exact:true}).click();}
+ // This action adopts the other tab's exact request; it cannot write the stale answers.
+ await other.getByRole('button',{name:'Resume audit',exact:true}).waitFor();
+ assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),pendingBytes);
+ assert.deepEqual(await second.evaluate(()=>window.auditDraftWrites),[]);assert.deepEqual(secondPosts,[]);
+ assert.equal((await get(`${path}/history`)).length,reachedServer?1:0);
+ await other.getByRole('button',{name:'Resume audit',exact:true}).click();
+ await other.getByRole('button',{name:'Retry same audit',exact:true}).waitFor();
+ assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),pendingBytes);
+ assert.deepEqual(secondPosts,[]);
+ if(process.env.RELICRAT_SCREENSHOTS&&readMode==='slow'&&reachedServer){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await second.screenshot({path:join(process.env.RELICRAT_SCREENSHOTS,'pending-recovery-390.png'),fullPage:true});}
+ await other.getByRole('button',{name:'Retry same audit',exact:true}).click();await other.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+ assert.deepEqual(secondPosts,[originalRequest]);assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),null);
+ const history=await get(`${path}/history`);assert.equal(history.length,1);
+ assert.deepEqual((await get(`${path}/${history[0].id}`)).extras,['Extra one','Extra two']);
+ // The stale originating tab cannot recreate the draft after the other tab confirmed it.
+ await audit.getByRole('button',{name:'Retry same audit',exact:true}).click();
+ assert.equal(posts,1);assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),null);
+ await page.close();await second.close();
+ const reopened=await context.newPage();await reopened.goto(`${base}/?location=${f.box.id}`);await reopened.getByRole('button',{name:'Check contents',exact:true}).click();
+ await reopened.getByRole('region',{name:'Check location contents',exact:true}).getByText(/Last checked/).waitFor();
+ assert.equal(await reopened.getByRole('button',{name:'Resume audit',exact:true}).count(),0);assert.equal((await get(`${path}/history`)).length,1);
+});
+
+test('an unreadable shared draft cannot be overwritten by an edit',async t=>{
+ const f=await fixture(t,390),{page,create,get,key,path}=f;
+ await create({title:'Synthetic guarded storage',collection_type:'other'});
+ const draft=oldDraft(await get(path));await page.goto(base);
+ await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key,raw:JSON.stringify(draft)});
+ const audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).click();
+ const before=await page.evaluate(key=>localStorage.getItem(key),key);
+ await page.evaluate(key=>{window.originalAuditGet=Storage.prototype.getItem;Storage.prototype.getItem=function(name){if(name===key)throw new DOMException('Synthetic unavailable storage','SecurityError');return window.originalAuditGet.call(this,name);};},key);
+ await audit.getByLabel('Extra item',{exact:true}).fill('Must not overwrite');
+ await audit.getByRole('alert').filter({hasText:'This browser could not read the saved draft. Reload before changing this check.'}).waitFor();
+ assert.equal(await page.evaluate(key=>window.originalAuditGet.call(localStorage,key),key),before);
+ await page.evaluate(()=>{Storage.prototype.getItem=window.originalAuditGet;});
+ await audit.getByLabel('Extra item',{exact:true}).fill('Own action after recovery');
+ assert.equal(JSON.parse(await page.evaluate(key=>localStorage.getItem(key),key)).extra,'Own action after recovery');
 });
