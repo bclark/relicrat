@@ -34,7 +34,8 @@ Malformed configuration fails startup. No migration or new dependency is require
    the barcode to the draft and searches immediately, without a separate barcode
    confirmation. Find album details can retry a lookup from the attached draft.
    A type without lookup keeps the explicit Use barcode step. Nothing is saved.
-2. Review possible releases, source link and optional cover. Select fields to fill;
+2. Review possible releases, source link and optional cover. A match without a cover
+   still shows its source link. Select fields to fill;
    nonempty current fields start unchecked. Changed drafts require another review.
 3. Choose Use these details, review/edit the filled form, then Save copy or Save
    details. Existing save-conflict and unconfirmed-write rules still apply.

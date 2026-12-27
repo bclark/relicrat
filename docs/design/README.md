@@ -713,3 +713,5 @@ Status: implemented for review, not deployed. The behavior contract is in
 
 - RAT-26: a failed lookup says what failed, that nothing was saved and that the
   draft is kept. Unclear saves keep their own message.
+- RAT-27: every reviewed match with a source shows View release on the provider,
+  with or without a cover.

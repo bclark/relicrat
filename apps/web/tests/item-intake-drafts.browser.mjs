@@ -62,3 +62,33 @@ for(const width of widths)test(`RAT-26: an unclear save keeps its own words at $
  await add(page,'record');await page.locator('#find-title').fill('Synthetic unclear save');await button(page,'Save item').click();
  await assertUnclear(page,'Synthetic unclear save');assert.doesNotMatch(await intakeOf(page).innerText(),/Nothing was saved/);
 });
+
+const match=(id,cover)=>({id,title:'Synthetic match '+id,description:'Synthetic retail match',source_url:'https://www.upcitemdb.com/upc/'+id,cover_url:cover,fields:{title:'Synthetic match '+id}});
+for(const width of widths)for(const kind of ['no cover','a cover','a cover that fails','a cover the type does not keep'])
+test(`RAT-27: a reviewed match with ${kind} links to its source once at ${width}px`,async t=>{
+ const {page}=await setup(t,width),external=[];page.on('request',r=>{if(new URL(r.url()).origin!==base)external.push(r.url());});
+ const type=kind==='a cover'||kind==='a cover that fails'?'record':'movie',cover=kind==='no cover'?null:`/api/v1/barcode-lookups/${type}/first/cover`;
+ await page.route(`**/api/v1/barcode-lookups/${type}`,r=>r.fulfill({json:{provider:'synthetic',provider_label:'Synthetic catalog',candidates:[match('first',cover),match('second',cover)]}}));
+ await page.route('**/api/v1/barcode-lookups/*/*/cover',r=>kind==='a cover'?r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64')}):r.fulfill({status:404}));
+ await add(page,type);await useBarcode(page);const links=intakeOf(page).getByRole('link');
+ await button(page,'Synthetic match first Synthetic retail match Review this match').waitFor();assert.equal(await links.count(),0);
+ await button(page,'Synthetic match first Synthetic retail match Review this match').click();
+ if(kind==='a cover that fails')await intakeOf(page).getByText('Cover preview unavailable. You can save without artwork.',{exact:true}).waitFor();
+ if(kind==='a cover')await page.waitForFunction(()=>!!document.querySelector('.intake-cover img')?.naturalWidth);
+ const source=intakeOf(page).getByRole('link',{name:'View release on Synthetic catalog',exact:true});await source.waitFor();
+ assert.equal(await links.count(),1);assert.equal(await source.getAttribute('href'),'https://www.upcitemdb.com/upc/first');
+ assert.equal(await source.getAttribute('target'),'_blank');assert.equal(await source.getAttribute('rel'),'noopener noreferrer');assert.equal(await source.getAttribute('referrerpolicy'),'no-referrer');
+ assert.ok((await source.boundingBox()).height>=44);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await source.scrollIntoViewIfNeeded();await shot(page,`source-${kind.replaceAll(' ','-')}-${width}`);
+ // Another match replaces the link, and removing the barcode removes it.
+ await button(page,type==='record'?'Find album details':'Find movie details').click();await button(page,'Synthetic match second Synthetic retail match Review this match').click();
+ assert.equal(await links.count(),1);assert.equal(await source.getAttribute('href'),'https://www.upcitemdb.com/upc/second');
+ await button(page,'Remove barcode from draft').click();assert.equal(await links.count(),0);assert.deepEqual(external,[]);
+});
+for(const width of widths)test(`RAT-27: nothing is shown without a lookup or a source at ${width}px`,async t=>{
+ const {page}=await setup(t,width);await page.route('**/api/v1/barcode-lookups/movie',r=>r.fulfill({json:{provider:'synthetic',provider_label:'Synthetic catalog',candidates:[{...match('first',null),source_url:''}]}}));
+ await add(page,'comic');await useBarcode(page);assert.equal(await intakeOf(page).getByRole('link').count(),0);
+ await button(page,'Remove barcode from draft').click();await intakeOf(page).getByRole('button',{name:/^Back to /}).click();
+ await add(page,'movie');await useBarcode(page);await button(page,'Synthetic match first Synthetic retail match Review this match').click();
+ await intakeOf(page).getByText('Review the catalog suggestions below. Only Save item adds a physical copy.',{exact:true}).waitFor();assert.equal(await intakeOf(page).getByRole('link').count(),0);
+});
