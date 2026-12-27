@@ -98,7 +98,7 @@ that file from the current theme and JSON Schema; users provide it to their own 
 tool and import its JSON response. RelicRat makes no external AI request. A reusable
 source guide lives at `packages/themes/AUTHORING-PROMPT.md`.
 
-The inline Appearance editor inherits the incumbent interface. Draft changes stay
+The Appearance editor is its own panel and inherits the incumbent interface. Draft changes stay
 in an isolated sample until explicit apply, and edits invalidate preview. Both
 manual/imported themes use strict bounded values and palette contrast checks.
 Control targets stay at least 44 px, error styling remains fixed, and no custom

@@ -37,6 +37,8 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const importing=settingsPanel==='import';
   // Where the covered screen was scrolled to, so closing a panel can put it back.
   const panelScroll=useRef(0);
+  // Appearance can open over Import or Manage collections; closing it goes back there.
+  const [appearanceOver,setAppearanceOver]=useState<{panel:Panel;top:number}|null>(null);
   const [firstRun,setFirstRun]=useState(false);
   const [setupNotice,setSetupNotice]=useState('');
   const [intakeVisible,setIntakeVisible]=useState(false);
@@ -120,13 +122,14 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [menuOpen]);
-  useEffect(() => {
-    if (settingsPanel === 'appearance') document.querySelector<HTMLElement>('#appearance-editor h2')?.focus();
-  }, [settingsPanel]);
-  useEffect(()=>{if(settingsPanel!=='collection')setFirstRun(false);else setSetupNotice('');},[settingsPanel]);
+  useEffect(()=>{
+    if(settingsPanel==='collection')setSetupNotice('');
+    else if(settingsPanel!=='appearance'||appearanceOver?.panel!=='collection')setFirstRun(false);
+  },[settingsPanel,appearanceOver]);
   useLayoutEffect(()=>{if(settingsPanel)window.scrollTo({top:0});},[settingsPanel]);
   function openPanel(panel: Panel) {
     if(!settingsPanel)panelScroll.current=window.scrollY;
+    setAppearanceOver(panel==='appearance'&&settingsPanel?{panel:settingsPanel,top:window.scrollY}:null);
     // On a phone, closing the panel should show this screen again, not the collection list.
     if(!phone)setPhoneHome(false);
     if(panel==='import'&&phone&&toolsPanel.current)toolsPanel.current.open=false;
@@ -134,8 +137,9 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   }
   function closeSettings(message='') {
     const opener=`${settingsPanel}-control`;
-    setSettingsPanel(null);
-    if(firstRun){
+    const under=settingsPanel==='appearance'?appearanceOver:null;
+    setSettingsPanel(under?.panel||null);
+    if(firstRun&&!under){
       setSetupNotice(message);
       requestAnimationFrame(()=>(document.getElementById('collection-home-title')||collectionHeading.current)?.focus({preventScroll:true}));
       return;
@@ -144,7 +148,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
     requestAnimationFrame(()=>{
       [document.getElementById(opener),menuButton.current,toolsPanel.current?.querySelector('summary')]
         .find(control=>control?.checkVisibility())?.focus({preventScroll:true});
-      window.scrollTo({top:panelScroll.current});
+      window.scrollTo({top:under?under.top:panelScroll.current});
     });
   }
   function toggleSettings(panel: Panel) {
@@ -395,7 +399,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
         </div>
       </header>
       <main className="collection-main">
-        <Appearance applied={setAppearanceStyles} open={settingsPanel === 'appearance'} />
+        <Appearance applied={setAppearanceStyles} open={settingsPanel === 'appearance'} close={()=>closeSettings()} back={appearanceOver?.panel==='import'?'Back to import':firstRun?'Back to setup':appearanceOver?'Back to Manage collections':'Back to collection'} />
         <CollectionManager firstRun={firstRun} listed={listedTypes} open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{panelChanged();setCollectionVersion(v=>v+1);}} browse={value=>{chooseCollection(value);setSettingsPanel(null);requestAnimationFrame(()=>collectionHeading.current?.focus());}} browseLocations={()=>{browseLocations();setSettingsPanel(null);}}/>
         {settingsError && <p className="error" role="alert">{settingsError} Collection preferences are unavailable. <button disabled={busy} onClick={()=>setSettingsVersion(value=>value+1)}>Reload settings</button> <button disabled={busy} onClick={()=>{if(!detailGuard.current()||!intakeGuard.current())return;setSettingsPanel(null);setTypes(old=>old||({other:{schema_version:1,id:'other',label:'Other',plural_label:'Other finds',title:{key:'title',label:'Title',max_length:500,placeholder:'',suggested:true},fields:[{key:'notes',label:'Notes',max_length:10000,placeholder:'',suggested:true}],entry_order:['title','notes'],grouping:null}} as CollectionTypes));setSettings({status:'skipped',default_type:'other',records_enabled:false,record_fields:[],revision:0});setBrowseCollection('other');setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setIntakeStart(old=>({target:'other',scope:'other',name:'Other finds',sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);}}>Use generic entry</button></p>}
         {!settings && !settingsError && <p role="status">Loading collection settings…</p>}

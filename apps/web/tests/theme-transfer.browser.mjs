@@ -5,7 +5,9 @@ import {chromium, devices} from 'playwright';
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1');
 const [phase, transferFile] = process.argv.slice(2);
 assert.ok(['export', 'import'].includes(phase) && transferFile);
-const origin = 'http://127.0.0.1:3000';
+// Any disposable loopback install; the Linux install checks use port 3000.
+const origin = process.env.RELICRAT_TEST_WEB_URL || 'http://127.0.0.1:3000';
+assert.ok(new URL(origin).origin === origin && new URL(origin).hostname === '127.0.0.1' && new URL(origin).port !== '56742', 'Use only a disposable loopback install');
 const source = phase === 'export';
 const example = await readFile(new URL('../../../packages/themes/examples/blueprint.json', import.meta.url), 'utf8');
 const factory = await readFile(new URL('../../../packages/themes/relicrat-default.json', import.meta.url), 'utf8');

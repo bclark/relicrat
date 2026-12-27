@@ -660,8 +660,9 @@ h3 {
 .themed-app .error :is(button,a):focus-visible { outline-color:var(--error); }
 .themed-app .error a,.themed-app .error .text-button { color:var(--error); }
 .themed-app .error .text-button:hover:not(:disabled) { color:var(--error); background:var(--error-bg); }
-.appearance:has(#appearance-editor),.appearance:has(.error),.appearance:has(.notice:not(:empty)) { padding:0 0 24px; margin-bottom:var(--space); border-bottom:1px solid var(--rule); }
-.appearance > div { margin-top:24px; }
+.appearance { max-width:1188px; margin:32px 0 40px; padding:28px 32px; border-radius:var(--panel-radius); background:var(--paper); overflow-wrap:anywhere; }
+.appearance h1 { font-size:1.8rem; line-height:1.2; letter-spacing:-.03em; margin:12px 0; }
+@media(max-width:759px) { .appearance { margin-top:20px; padding:16px; } }
 .appearance p { max-width:70ch; }
 .appearance-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--space); margin-top:16px; }
 .appearance-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px; }
@@ -670,7 +671,7 @@ h3 {
 .appearance-colors label { margin:0; }
 .appearance-colors input { cursor:pointer; padding:4px; margin:6px 0; }
 .appearance-colors span { font-size:.85rem; font-variant-numeric:tabular-nums; }
-.appearance-preview-column h3 { margin-top:16px; }
+.appearance-preview-column > h2 { font-size:1rem; margin:16px 0 12px; }
 .theme-preview { padding:calc(var(--space) - 8px); border:1px solid var(--rule); border-radius:var(--panel-radius); }
 .theme-preview h2 { font-family:var(--heading-font); }
 .theme-preview .setup-actions { gap:12px; margin:calc(var(--space) * .625) 0; }
