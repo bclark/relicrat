@@ -1,5 +1,5 @@
 import {useState,type FormEvent} from 'react';
-import {api,errorText,type InventoryCopy,type Location} from '../lib/inventory-client';
+import {api,copyName,errorText,type InventoryCopy,type Location} from '../lib/inventory-client';
 import LocationDirectory from './location-directory';
 
 export type Finding = {kind:'missing';id:string;title:string} | {kind:'extra';index:number;title:string};
@@ -25,6 +25,12 @@ export default function AuditResolution({finding,box,expected,busy,confirm,cance
   const [missing,setMissing]=useState<InventoryCopy|null>(null);
   const destination=path.at(-1);
   const locked=busy||loading;
+
+  function matchLabel(copy:InventoryCopy){
+    const label=(item:InventoryCopy)=>[copyName(item),item.edition_label,item.storage_location_name||'No assigned location'].filter(Boolean).join(' \u00b7 ');
+    const name=label(copy);
+    return matches?.some(other=>other.id!==copy.id&&label(other)===name)?`${name} \u00b7 Copy ${copy.id.slice(0,8)}`:name;
+  }
 
   async function move(){
     if(finding.kind!=='missing')return;
@@ -73,10 +79,10 @@ export default function AuditResolution({finding,box,expected,busy,confirm,cance
         </form>
         {matches&&(matches.length?<ul>{matches.map(copy=><li key={copy.id}>
           <button type="button" disabled={locked} aria-pressed={match?.id===copy.id} onClick={()=>setMatch(copy)}>
-            {[copy.title||'Untitled copy',copy.edition_label,copy.storage_location_name||'No assigned location',`Copy ${copy.id.slice(0,8)}`].filter(Boolean).join(' · ')}
+            {matchLabel(copy)}
           </button>
         </li>)}</ul>:<p>No eligible copies in these results. Try another search.</p>)}
-        {match&&<><p>Assign {match.title||'this copy'} to {box.name}.</p><button type="button" disabled={locked}
+        {match&&<><p>Assign {matchLabel(match)} to {box.name}.</p><button type="button" disabled={locked}
           onClick={()=>void confirm({action:'match_extra',extra_index:finding.index,copy_id:match.id,expected_storage_revision:match.storage_revision})}>Confirm match and assignment</button></>}
       </>:<form onSubmit={event=>{
         event.preventDefault();

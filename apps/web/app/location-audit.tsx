@@ -1,10 +1,10 @@
 import {useEffect,useState} from 'react';
-import {api,ApiError,errorText,jsonSave,type Location,type RunSave} from '../lib/inventory-client';
+import {api,ApiError,copyName,errorText,jsonSave,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
 import AuditResolution,{type Finding,type Resolution} from './audit-resolution';
 
-type Copy = {id:string;title:string;edition:string|null;storage_revision:number};
-type RecordedResolution = {action:Resolution['action'];title:string;location_name:string;copy_id:string};
+type Copy = {id:string;title:string;edition:string|null;storage_revision:number} & Partial<Pick<InventoryCopy,'collection_type'|'record_details'|'comic_details'>>;
+type RecordedResolution = Partial<Copy> & {action:Resolution['action'];title:string;location_name:string;copy_id:string};
 type Result = {id:string;created_at:string;copies:(Copy & {found:boolean})[];extras:string[];resolutions:Record<string,RecordedResolution>};
 type Preview = {copies:Copy[];snapshot:string;latest:Result|null};
 type AuditSummary = {id:string;created_at:string;found:number;missing:number;extra:number;unresolved:number};
@@ -32,19 +32,25 @@ function copyChanges(before:Copy[],after:Copy[]){
   const added=after.filter(copy=>!previous.has(copy.id));
   const changed=after.filter(copy=>{
     const old=previous.get(copy.id);
-    return old&&(old.storage_revision!==copy.storage_revision||old.title!==copy.title||old.edition!==copy.edition);
+    return old&&(old.storage_revision!==copy.storage_revision||old.title!==copy.title||old.edition!==copy.edition||copyTitle(old)!==copyTitle(copy));
   });
   return {removed,added,changed};
 }
 
-function copyLabel(copy:Copy){
-  return [copy.title,copy.edition,`Copy ${copy.id.slice(0,8)}`].filter(Boolean).join(' · ');
+// Historical checks and v1 browser drafts can lack the naming observations.
+function copyTitle(copy:Pick<Copy,'title'|'collection_type'|'record_details'|'comic_details'>){
+  return copyName(copy as InventoryCopy);
+}
+function copyLabel(copy:Copy,peers:Copy[]){
+  const name=[copyTitle(copy),copy.edition].filter(Boolean).join(' · ');
+  const duplicate=peers.some(other=>other.id!==copy.id&&[copyTitle(other),other.edition].filter(Boolean).join(' · ')===name);
+  return duplicate?`${name} · Copy ${copy.id.slice(0,8)}`:name;
 }
 
 function Discrepancies({missing,extras}:{missing:Copy[];extras:string[]}){
   return <>
     <h4>Missing copies ({missing.length})</h4>
-    {missing.length?<ul>{missing.map(copy=><li key={copy.id}>{copyLabel(copy)}</li>)}</ul>:<p>No missing copies.</p>}
+    {missing.length?<ul>{missing.map(copy=><li key={copy.id}>{copyLabel(copy,missing)}</li>)}</ul>:<p>No missing copies.</p>}
     <h4>Extra items ({extras.length})</h4>
     {extras.length?<ul>{extras.map((extra,index)=><li key={index}>{extra}</li>)}</ul>:<p>No extra items.</p>}
   </>;
@@ -53,8 +59,8 @@ function Discrepancies({missing,extras}:{missing:Copy[];extras:string[]}){
 function resolutionLabel(resolution:RecordedResolution){
   if(resolution.action==='found')return 'Found in this box';
   if(resolution.action==='move_missing')return `Located in ${resolution.location_name}`;
-  if(resolution.action==='match_extra')return `Matched ${resolution.title} and assigned it to ${resolution.location_name}`;
-  return `Added ${resolution.title} to ${resolution.location_name}`;
+  if(resolution.action==='match_extra')return `Matched ${copyTitle(resolution)} and assigned it to ${resolution.location_name}`;
+  return `Added ${copyTitle(resolution)} to ${resolution.location_name}`;
 }
 
 export default function LocationAudit({box,busy,runSave,changed}:{box:Location;busy:boolean;runSave:RunSave;changed:()=>void}){
@@ -233,8 +239,8 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
       <summary>{older?'Selected audit':'Last checked'} · {new Date(selected.created_at).toLocaleString()} · {selected.copies.filter(copy=>copy.found).length} found · {selected.copies.filter(copy=>!copy.found).length} missing · {selected.extras.length} extra</summary>
       <h4>Original findings</h4>
       <h5>Missing copies ({selected.copies.filter(copy=>!copy.found).length})</h5>
-      <ul>{selected.copies.filter(copy=>!copy.found).map(copy=><li key={copy.id}>{copyLabel(copy)}
-        {resolutionControl(`missing:${copy.id}`,{kind:'missing',id:copy.id,title:copy.title})}
+      <ul>{selected.copies.filter(copy=>!copy.found).map(copy=><li key={copy.id}>{copyLabel(copy,selected.copies.filter(item=>!item.found))}
+        {resolutionControl(`missing:${copy.id}`,{kind:'missing',id:copy.id,title:copyLabel(copy,selected.copies.filter(item=>!item.found))})}
       </li>)}</ul>
       <h5>Extra items ({selected.extras.length})</h5>
       <ul>{selected.extras.map((title,index)=><li key={index}><span>{title}</span>
@@ -255,9 +261,9 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
     {!resume&&changes&&!retry&&<section aria-label="Review box changes">
       <h4>Box contents changed</h4>
       <p>Review the changes before saving. Checks on unchanged copies and your extras are kept.</p>
-      {changes.removed.length>0&&<><p>No longer expected here</p><ul>{changes.removed.map(copy=><li key={copy.id}>{copyLabel(copy)}</li>)}</ul></>}
-      {changes.added.length>0&&<><p>Newly expected here</p><ul>{changes.added.map(copy=><li key={copy.id}>{copyLabel(copy)}</li>)}</ul></>}
-      {changes.changed.length>0&&<><p>Check these copies again</p><ul>{changes.changed.map(copy=><li key={copy.id}>{copyLabel(copy)}</li>)}</ul></>}
+      {changes.removed.length>0&&<><p>No longer expected here</p><ul>{changes.removed.map(copy=><li key={copy.id}>{copyLabel(copy,changes.removed)}</li>)}</ul></>}
+      {changes.added.length>0&&<><p>Newly expected here</p><ul>{changes.added.map(copy=><li key={copy.id}>{copyLabel(copy,changes.added)}</li>)}</ul></>}
+      {changes.changed.length>0&&<><p>Check these copies again</p><ul>{changes.changed.map(copy=><li key={copy.id}>{copyLabel(copy,changes.changed)}</li>)}</ul></>}
       <button type="button" disabled={busy} onClick={acceptChanges}>Review current checklist</button>
     </section>}
     {step==='check'&&preview&&draftReady&&!resume&&!outdated&&<>
@@ -265,10 +271,10 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
       <fieldset disabled={busy||checking}>
         <legend>Expected copies</legend>
         {preview.copies.length?<ul>{preview.copies.map(copy=><li key={copy.id}>
-          <label><input type="checkbox" checked={found.includes(copy.id)} onChange={event=>{
+          <label className="audit-copy-check"><input type="checkbox" checked={found.includes(copy.id)} onChange={event=>{
             const checked=event.currentTarget.checked;
             edit({found:checked?[...found,copy.id]:found.filter(id=>id!==copy.id)});
-          }}/> {copyLabel(copy)}</label>
+          }}/><span>{copyLabel(copy,preview.copies)}</span></label>
         </li>)}</ul>:<p>No copies are expected here.</p>}
       </fieldset>
       <label htmlFor="location-audit-extra">Extra item</label>

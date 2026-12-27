@@ -35,7 +35,8 @@ def digest(value):
 
 def expected_copies(db, location_id):
     rows = db.execute(
-        select(OwnedCopy.id, OwnedCopy.provisional_title, OwnedCopy.edition_label, OwnedCopy.storage_revision)
+        select(OwnedCopy.id, OwnedCopy.provisional_title, OwnedCopy.description, OwnedCopy.edition_label,
+               OwnedCopy.storage_revision, OwnedCopy.collection_type, OwnedCopy.record_details, OwnedCopy.comic_details)
         .where(OwnedCopy.storage_location_id == location_id, OwnedCopy.deleted_at.is_(None),
                OwnedCopy.ownership_status == 'owned')
         .order_by(OwnedCopy.provisional_title, OwnedCopy.id).limit(MAX_COPIES + 1)
@@ -43,8 +44,11 @@ def expected_copies(db, location_id):
     if len(rows) > MAX_COPIES:
         raise HTTPException(422, f'An audit can check up to {MAX_COPIES} copies in one location.')
     return [
-        {'id': str(row.id), 'title': row.provisional_title or 'Untitled copy',
-         'edition': row.edition_label, 'storage_revision': row.storage_revision}
+        {'id': str(row.id), 'title': row.provisional_title or row.description or 'Untitled copy',
+         'edition': row.edition_label, 'storage_revision': row.storage_revision,
+         'collection_type': row.collection_type,
+         'record_details': {key: value for key, value in row.record_details.items() if key == 'artist'},
+         'comic_details': {key: value for key, value in row.comic_details.items() if key == 'issue_number'}}
         for row in rows
     ]
 
@@ -64,6 +68,8 @@ def prepare_audit(location_id: UUID, db: Session = Depends(get_db)):
     copies = expected_copies(db, location_id)
     latest = db.scalar(select(LocationAudit).where(LocationAudit.location_id == location_id)
                        .order_by(LocationAudit.created_at.desc(), LocationAudit.id.desc()).limit(1))
+    # Naming observations belong to the snapshot: a changed issue/artist must be checked again.
+    # Old pending requests still replay by request ID before snapshot validation.
     return {'copies': copies, 'snapshot': digest(copies), 'latest': audit_result(latest)}
 
 
@@ -235,7 +241,10 @@ def resolve_audit(location_id: UUID, audit_id: UUID, payload: Resolution, db: Se
 
     stage_location_assignment(db, copy, destination)
     resolution = {
-        'action': payload.action, 'copy_id': str(copy.id), 'title': copy.provisional_title or 'Untitled copy',
+        'action': payload.action, 'copy_id': str(copy.id),
+        'title': copy.provisional_title or copy.description or 'Untitled copy',
+        'collection_type': copy.collection_type, 'record_details': copy.record_details,
+        'comic_details': copy.comic_details, 'edition': copy.edition_label,
         'location_id': str(destination), 'location_name': db.get(StorageLocation, destination).name,
         'resolved_at': datetime.now(timezone.utc).isoformat(), 'request_digest': request_digest,
     }
