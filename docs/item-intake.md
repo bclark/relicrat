@@ -41,7 +41,7 @@ While a save is in progress or unclear, the RelicRat link does not reload the ap
 
 A changed custom definition is rejected with 412 before anything is written, so it is a known rejection. The screen says the item was not saved and offers Reload field controls, keeping the draft. That request goes away once a recheck already under way brings the new fields. A recheck that fails after the item was saved is ignored. A checklist entry fills an empty title once per opening. A value whose field was removed is named, left out of the next save, and can be moved to Notes. A custom 409 means the save's identifier already belongs to a copy, so it does not prove that nothing was saved and stays unclear.
 
-When preferences cannot load, explicit generic entry uses bounded local Other fields, without overwriting saved preferences. It does not invent lookup or custom-definition capabilities. Reload settings remains available.
+When preferences cannot load, explicit generic entry uses bounded local Other finds fields, without overwriting saved preferences. It does not invent lookup or custom-definition capabilities. Reload settings remains available.
 
 ## Implementation scope
 

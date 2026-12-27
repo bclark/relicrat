@@ -229,7 +229,7 @@ separately started private preview with synthetic data.
 Set up your collection is optional. Enable Albums, choose the default entry type,
 adjust suggested Artist, Format, Edition/pressing and Notes fields, then preview
 and Save setup. Back/cancel do not save; Skip for now keeps generic entry.
-Collection settings reopens the same flow. Only Albums and Other have implemented
+Collection settings reopens the same flow. Only Albums and Other finds have implemented
 entry flows today. Photos and storage remain optional actions after saving.
 
 The native type dropdown allows a one-off Album without changing the owner's
@@ -262,7 +262,7 @@ erase saved observations; edits use the existing Save details transaction/histor
 API/schema/web rollout and verified recovery are required before using this flow.
 
 The collection list has a Show collection type selector (All types, Albums,
-Comics, Other) labelled from the bundled definitions. Search and pagination stay
+Comics, Other finds) labelled from the bundled definitions. Search and pagination stay
 within the selection; a type change starts at page one. It is page-local browsing
 state, independent of intake/default type, open-copy edits and setup preferences.
 Clearing search retains the selected type. Saving a different type retains the
@@ -302,7 +302,7 @@ artists/series have an explicit group and case distinctions remain separate;
 grouping never makes a catalog match or merges copies. The grouping metadata lives
 beside the entry definitions in the collection-type JSON configs.
 
-**Individual copies** retains the previous flat browsing mode. Other is always
+**Individual copies** retains the previous flat browsing mode. The Other finds collection is always
 shown individually. Search, collection type and the separate **Storage location**
 filter apply to both views. Storage matches copies assigned directly to that
 location; CSV box/folder labels still need a reviewed assignment before they can

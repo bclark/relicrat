@@ -24,7 +24,7 @@ exported by the installed adapter. Album's defaults fill only title, artist and
 format after review. Date/country/label/catalog number help distinguish candidates
 but do not automatically become the copy's edition. Missing values stay unknown.
 Set `lookup` to null or omit it to disable external lookup for that type. Comics
-and Other have no configured lookup. Rebuild/restart the API after bundled-config
+and Other finds have no configured lookup. Rebuild/restart the API after bundled-config
 changes; the authenticated definitions endpoint supplies current choices to web.
 Malformed configuration fails startup. No migration or new dependency is required.
 

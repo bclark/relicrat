@@ -60,7 +60,7 @@ async function releaseLate(page,state,release,expected){
   const answer=page.waitForResponse(r=>r.url().endsWith('collection-groups?limit=100'));
   release();await answer;await page.waitForTimeout(200);await waitLinks(page,expected);
 }
-const unfinished=['Browse locations','All items','Other'];
+const unfinished=['Browse locations','All items','Other finds'];
 const everything=[...unfinished,'Albums','Comics','Movies','Video games'];
 async function manage(page){
   const button=page.getByRole('button',{name:'Manage collections',exact:true});
@@ -73,6 +73,52 @@ async function capture(page,name){
 }
 async function noOverflow(page){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
 
+for(const width of [1440,390])test(`Other finds names the collection in navigation, setup and intake at ${width}px`,async t=>{
+  const {page}=await setup(t,width);
+  await synthetic(page,{settings:{...fresh,status:'skipped'}});
+  const noOldName=async()=>assert.equal(await page.getByText('Other',{exact:true}).evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).length),0);
+  await page.goto(base);await waitLinks(page,everything);
+  const navigation=page.getByRole('navigation',{name:'Collections',exact:true});
+  await navigation.getByRole('button',{name:'Other finds',exact:true}).waitFor();
+  await noOldName();await noOverflow(page);await capture(page,`other-finds-home-${width}`);
+
+  await manage(page);
+  const row=page.locator('.management-list > li').filter({has:page.getByRole('heading',{name:'Other finds',exact:true})});
+  await row.getByRole('button',{name:'View fields',exact:true}).click();
+  await page.getByRole('region',{name:'Other finds entry preferences',exact:true}).waitFor();
+  await page.getByText('The Other finds collection is always available. Its basic entry fields are fixed in this version.',{exact:true}).waitFor();
+  await noOldName();await noOverflow(page);await capture(page,`other-finds-preferences-${width}`);
+  await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+  await page.getByRole('button',{name:'New-item defaults and supported types',exact:true}).click();
+  await page.getByRole('button',{name:'Continue',exact:true}).click();
+  await page.locator('.setup-preview').getByRole('heading',{name:'Other finds',exact:true}).waitFor();
+  await page.getByText('New finds start as Other finds. You can change these choices later in Manage collections.',{exact:true}).waitFor();
+  await noOldName();await capture(page,`other-finds-preview-${width}`);
+  await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+
+  await chooseCollection(page,'other');
+  await page.getByRole('heading',{name:'Other finds',exact:true,level:1}).waitFor();
+  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.getByRole('heading',{name:'Add to Other finds',exact:true}).waitFor();
+  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await chooseCollection(page,'');
+  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  assert.equal(await page.locator('#intake-destination option[value="other"]').textContent(),'Other finds');
+  assert.equal(await page.locator('#intake-destination').inputValue(),'other');
+  await noOldName();await noOverflow(page);await capture(page,`other-finds-intake-${width}`);
+});
+
+for(const width of [1440,390])test(`generic entry retains the Other finds name when definitions fail at ${width}px`,async t=>{
+  const {page}=await setup(t,width);
+  await page.route('**/api/v1/collection-settings/types',route=>route.fulfill({status:503,json:{detail:'Synthetic definitions unavailable'}}));
+  await page.goto(base);
+  await page.getByRole('button',{name:'Use generic entry',exact:true}).click();
+  await page.getByRole('heading',{name:'Add to Other finds',exact:true}).waitFor();
+  assert.equal(await page.locator('.collection-sidebar [data-collection="other"]').textContent(),'Other finds');
+  await noOverflow(page);await capture(page,`other-finds-fallback-${width}`);
+});
+
 test('a new owner is offered setup, skips it, adds an item, and is not interrupted once a copy exists',async t=>{
   const {page,context}=await setup(t);
   const settings=async()=>(await context.request.get(base+'/api/v1/collection-settings')).json();
@@ -82,7 +128,7 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   await page.goto(base);await wizard(page).waitFor();
   await page.waitForFunction(()=>document.activeElement?.textContent==='Set up your collection');
   await page.getByRole('heading',{name:'What do you collect?',exact:true}).waitFor();
-  assert.deepEqual(await page.locator('#collection-management .collection-link').allTextContents(),['Browse locations','All items','Other']);
+  assert.deepEqual(await page.locator('#collection-management .collection-link').allTextContents(),['Browse locations','All items','Other finds']);
   assert.equal(await page.getByRole('heading',{name:/New-item defaults/}).count(),0);
   await capture(page,'desktop-first-sign-in');
 
@@ -97,7 +143,7 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   assert.equal((await settings()).status,'not_started');
   await page.getByRole('button',{name:'Add an item',exact:true}).click();
   await page.locator('#find-title').waitFor();
-  assert.deepEqual((await page.locator('#intake-destination option').allTextContents()).sort(),['Albums','Choose a collection','Comics','Movies','Other','Video games']);
+  assert.deepEqual((await page.locator('#intake-destination option').allTextContents()).sort(),['Albums','Choose a collection','Comics','Movies','Other finds','Video games']);
   assert.equal(await page.locator('#intake-destination').inputValue(),'');
   await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
 
@@ -185,13 +231,13 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   const step=n=>page.getByRole('heading',{name:`Step ${n} of 3`,exact:true}).waitFor();
   const preview=page.locator('.setup-preview');
   await page.goto(base);await wizard(page).waitFor();
-  await page.getByText('Albums, Comics, Movies and Video games have tailored fields. Use Other for anything else.',{exact:true}).waitFor();
+  await page.getByText('Albums, Comics, Movies and Video games have tailored fields. Use Other finds for anything else.',{exact:true}).waitFor();
   assert.equal(await start.count(),0);
   assert.ok((await page.locator('label').filter({has:box('Video games')}).boundingBox()).height>=44);
 
   // Clearing moves the default back to Other, and only this type's own choice moves it.
   await box('Video games').check();assert.equal(await start.inputValue(),'game');
-  assert.deepEqual(await start.locator('option').allTextContents(),['Other','Video game']);
+  assert.deepEqual(await start.locator('option').allTextContents(),['Other finds','Video game']);
   await noOverflow(page);await capture(page,`games-step1-${width}`);
   await box('Video games').uncheck();assert.equal(await start.count(),0);
   await box('Comics').check();await box('Video games').check();assert.equal(await start.inputValue(),'comic');
@@ -200,7 +246,7 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
 
   // Nothing chosen previews Other only.
   await press('Continue');await step(3);
-  assert.deepEqual(await preview.locator('h4').allTextContents(),['Other']);
+  assert.deepEqual(await preview.locator('h4').allTextContents(),['Other finds']);
   await press('Back');await step(1);
 
   // Alone: step 2 has nothing to ask, in both directions.
@@ -273,7 +319,7 @@ test('when copies cannot be read, setup stays closed and every collection stays 
 });
 
 test('a new save lists its collection at once; a slow count lists everything and never removes it',async t=>{
-  const {page}=await setup(t);const other={collection_type:'other',value:null,label:'Other',copy_count:1};
+  const {page}=await setup(t);const other={collection_type:'other',value:null,label:'Other finds',copy_count:1};
   const state=await synthetic(page,{groups:[other]});
   await page.goto(base);await waitLinks(page,unfinished);
   await page.getByRole('button',{name:'Add an item',exact:true}).click();
@@ -328,7 +374,7 @@ test('editing a copy to another type lists every collection when the count is sl
   const {page,context}=await setup(t);
   const title='Synthetic retyped '+Date.now();
   const made=await context.request.post(base+'/api/v1/inventory',{data:{title,collection_type:'other'},headers});assert.equal(made.status(),201);
-  const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other'}]});
+  const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other finds'}]});
   await page.goto(base);await waitLinks(page,unfinished);
   await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
   await page.getByRole('button',{name:'Open '+title,exact:true}).click();
@@ -345,7 +391,7 @@ test('editing a copy to another type lists every collection when the count is sl
 
 test('an import lists every collection when the count is slow',async t=>{
   const {page}=await setup(t);
-  const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other'}]});
+  const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other finds'}]});
   await page.goto(base);await waitLinks(page,unfinished);await showTools(page);
   await page.getByRole('button',{name:'Import CSV',exact:true}).click();
   await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
@@ -393,7 +439,7 @@ test('an owner past setup never waits for a count',async t=>{
 test('leaving first setup through the rail focuses what opened',async t=>{
   const {page}=await setup(t);await synthetic(page);
   const inRail=name=>page.locator('#collection-management .collection-link').filter({hasText:name});
-  for(const [link,heading] of [['Other','Other'],['All items','Your collection'],['Browse locations','Locations']]){
+  for(const [link,heading] of [['Other finds','Other finds'],['All items','Your collection'],['Browse locations','Locations']]){
     await page.goto(base);await wizard(page).waitFor();
     await inRail(link).click();
     await page.getByRole('heading',{name:heading,exact:true,level:1}).waitFor();
@@ -402,7 +448,7 @@ test('leaving first setup through the rail focuses what opened',async t=>{
   // On a phone the way out is Back to inventory, which opens the collection list.
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);await wizard(page).waitFor();
-  assert.equal(await inRail('Other').isVisible(),false);
+  assert.equal(await inRail('Other finds').isVisible(),false);
   await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
   await page.waitForFunction(()=>document.activeElement?.id==='collection-home-title');
 });

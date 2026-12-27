@@ -11,7 +11,7 @@ phones. Filters holds storage, grouping and sorting. The header's + Add opens in
 collection home it opens the existing destination picker. Collection tools and
 imports are available through Menu. Import opens as its own panel over the
 current screen, and Back to collection returns to it unchanged. A focused phone record screen returns to the
-same page, filters and scroll position. Albums, Comics, Movies, Other and named custom collections retain
+same page, filters and scroll position. Albums, Comics, Movies, Other finds and named custom collections retain
 their current identities and config-driven fields. Custom choices remain paged;
 an off-page selection remains visible. No fictional image or count from the
 concept is installed as inventory.

@@ -11,7 +11,7 @@ management task. CSV import remains under Collection tools and imports.
 
 Built-in entry preferences choose which optional observations appear for new
 items. A selected type's save preserves other types, enabled flags and the All-items
-default. Other's basic fields are read-only. New-item defaults and supported types
+default. The Other finds collection's basic fields are read-only. New-item defaults and supported types
 retains the existing complete setup workflow, including type enabling, default,
 field selections and preview. A selected collection still overrides that default.
 
