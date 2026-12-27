@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
+import {forwardApi} from '../lib/api-proxy.mjs';
 import {chooseCollection} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
@@ -55,6 +57,33 @@ test(`RAT-26: failed ${kind} lookups say what failed, that nothing was saved and
  const before=await page.locator('#find-title').inputValue();release();await page.waitForTimeout(200);
  assert.equal(await alert.count(),0);assert.equal(await page.locator('#find-title').inputValue(),before);assert.equal(lookups(),expected+1);
  assert.equal(sent.some(value=>value==='/api/v1/inventory'),false);
+});
+
+for(const width of widths)for(const kind of ['barcode','title','copy page'])
+test(`RAT-26: a ${kind} lookup the API never answers shows the proxy's own lookup words at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),path=kind==='title'?'title-lookups/game':'barcode-lookups/record',title='Synthetic silent '+crypto.randomUUID().slice(0,8);
+ // The real proxy code runs here against an API that accepts the lookup and stays silent, with a shorter limit.
+ let received=0;const silent=createServer(()=>{received++;});await new Promise(resolve=>silent.listen(0,'127.0.0.1',resolve));
+ const env={RELICRAT_API_URL:`http://127.0.0.1:${silent.address().port}`,RELICRAT_WEB_ORIGIN:base,RELICRAT_ALLOW_LOOPBACK_HTTP:'1'},before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]])),real=AbortSignal.timeout;
+ Object.assign(process.env,env);AbortSignal.timeout=()=>real.call(AbortSignal,300);
+ t.after(()=>{AbortSignal.timeout=real;for(const [key,value] of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;silent.closeAllConnections();silent.close();});
+ await page.route('**/api/v1/'+path,async route=>{
+  const sent=route.request(),response=await forwardApi(new Request(sent.url(),{method:'POST',headers:{...await sent.allHeaders(),host:new URL(base).host},body:sent.postData()}),path.split('/'));
+  await route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+ });
+ let scope=intakeOf(page);
+ if(kind==='copy page'){
+  assert.equal((await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title,collection_type:'record',barcode:{value:'012345678905',format:'UPC_A'}}})).status(),201);
+  await page.reload();await chooseCollection(page,'record');if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');
+  await page.getByRole('button',{name:new RegExp(title)}).click();await button(page,'Edit details').click();
+  const form=page.getByRole('form',{name:'Edit copy details',exact:true});await form.locator('summary').filter({hasText:'Barcode (optional)'}).click();scope=form.getByRole('region',{name:'Barcode lookup',exact:true});await button(scope,'Find album details').click();
+ }else{
+  if(kind==='title'){const types=await(await context.request.get(base+'/api/v1/collection-settings/types')).json();types.game.title_lookup={provider:'igdb',max_results:5};await page.route('**/api/v1/collection-settings/types',r=>r.fulfill({json:types}));await page.reload();}
+  await add(page,kind==='title'?'game':'record');await page.locator('#find-title').fill(title);if(kind==='title')await button(page,'Search online by title').click();else await useBarcode(page);
+ }
+ const alert=scope.getByRole('alert');await alert.waitFor();
+ assert.equal(await alert.innerText(),'The lookup service did not answer. Try again or enter details manually.'+(kind==='copy page'?'':' Nothing was saved.')+' Your draft is still here.');
+ assert.equal(received,1);assert.equal(await page.locator(kind==='copy page'?'#copy-title':'#find-title').inputValue(),title);await alert.scrollIntoViewIfNeeded();await shot(page,`lookup-silent-${kind.replace(' ','-')}-${width}`);
 });
 
 for(const width of widths)test(`RAT-26: an unclear save keeps its own words at ${width}px`,async t=>{

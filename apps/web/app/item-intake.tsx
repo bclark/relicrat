@@ -125,6 +125,7 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   }setValues(old=>({...old,[key]:value}));setChosen(old=>old.filter(v=>v!==key));previous.current[key]=value;}
  async function lookup(value:BarcodeReading|string){
   lookupRequest.current?.abort();const c=new AbortController();lookupRequest.current=c;setLookupError('');setResult(null);setLookupBusy(true);
+  // The web app ends a silent lookup after 30 seconds. This later limit is for when the web app itself does not answer.
   const byTitle=typeof value==='string';searchingTitle.current=byTitle;
   try{
    const response=await api<Result>(byTitle?'title-lookups/game':`barcode-lookups/${definition!.id}`,
