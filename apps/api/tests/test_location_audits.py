@@ -77,7 +77,17 @@ def test_naming_snapshot_and_save_preserve_storage(setup):
         copy.provisional_title = None
         copy.description = 'Synthetic description-only copy'
         db.commit()
-    assert api.get(path).json()['copies'][0]['title'] == 'Synthetic description-only copy'
+    description = api.get(path).json()['copies'][0]
+    assert description['title'] == 'Synthetic description-only copy'
+    assert description['title_is_description'] is True
+    current = api.get(path).json()
+    missing = {**submission(current['snapshot'], cid), 'found_ids': []}
+    assert api.post(path, json=missing).status_code == 200
+    resolved = api.post(f"{path}/{missing['request_id']}/resolutions", json={'action': 'found', 'copy_id': str(cid)})
+    assert resolved.status_code == 200, resolved.text
+    observation = resolved.json()['resolutions'][f'missing:{cid}']
+    for key in ('title', 'edition', 'collection_type', 'record_details', 'comic_details', 'title_is_description'):
+        assert observation[key] == description[key]
 
 
 def test_old_stored_result_and_old_pending_requests(setup):
@@ -106,5 +116,8 @@ def test_old_stored_result_and_old_pending_requests(setup):
     assert resolved.json()['copies'] == result['copies']
     observation = resolved.json()['resolutions'][f'missing:{cid}']
     assert observation['collection_type'] == 'comic'
-    assert observation['comic_details']['issue_number'] == '300'
+    assert observation['comic_details'] == {'issue_number': '300'}
+    for key in ('title', 'edition', 'collection_type', 'record_details', 'comic_details'):
+        assert observation[key] == row[key]
+    assert 'title_is_description' not in observation
     assert observation['record_details'] == {}

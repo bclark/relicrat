@@ -33,6 +33,17 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def copy_naming(copy):
+    return {
+        'title': copy.provisional_title or copy.description or 'Untitled copy',
+        'edition': copy.edition_label, 'collection_type': copy.collection_type,
+        'record_details': {key: value for key, value in copy.record_details.items() if key == 'artist'},
+        'comic_details': {key: value for key, value in copy.comic_details.items() if key == 'issue_number'},
+        # Distinguish the legacy placeholder becoming a description from an actual title edit.
+        **({'title_is_description': True} if not copy.provisional_title and copy.description else {}),
+    }
+
+
 def expected_copies(db, location_id):
     rows = db.execute(
         select(OwnedCopy.id, OwnedCopy.provisional_title, OwnedCopy.description, OwnedCopy.edition_label,
@@ -43,14 +54,7 @@ def expected_copies(db, location_id):
     ).all()
     if len(rows) > MAX_COPIES:
         raise HTTPException(422, f'An audit can check up to {MAX_COPIES} copies in one location.')
-    return [
-        {'id': str(row.id), 'title': row.provisional_title or row.description or 'Untitled copy',
-         'edition': row.edition_label, 'storage_revision': row.storage_revision,
-         'collection_type': row.collection_type,
-         'record_details': {key: value for key, value in row.record_details.items() if key == 'artist'},
-         'comic_details': {key: value for key, value in row.comic_details.items() if key == 'issue_number'}}
-        for row in rows
-    ]
+    return [{'id': str(row.id), 'storage_revision': row.storage_revision, **copy_naming(row)} for row in rows]
 
 
 def audit_result(audit):
@@ -242,9 +246,7 @@ def resolve_audit(location_id: UUID, audit_id: UUID, payload: Resolution, db: Se
     stage_location_assignment(db, copy, destination)
     resolution = {
         'action': payload.action, 'copy_id': str(copy.id),
-        'title': copy.provisional_title or copy.description or 'Untitled copy',
-        'collection_type': copy.collection_type, 'record_details': copy.record_details,
-        'comic_details': copy.comic_details, 'edition': copy.edition_label,
+        **copy_naming(copy),
         'location_id': str(destination), 'location_name': db.get(StorageLocation, destination).name,
         'resolved_at': datetime.now(timezone.utc).isoformat(), 'request_digest': request_digest,
     }

@@ -1119,3 +1119,5 @@ h3 {
 .audit-copy-check { display:flex; align-items:center; gap:12px; min-height:44px; margin-top:0; cursor:pointer; }
 .audit-copy-check input[type=checkbox] { accent-color:var(--accent); width:20px; min-height:20px; height:20px; flex:0 0 20px; margin:0; padding:0; }
 .audit-copy-check span { min-width:0; overflow-wrap:anywhere; }
+
+.location-audit li,.location-audit button,.location-audit h4 { overflow-wrap:anywhere; }

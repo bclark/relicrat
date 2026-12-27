@@ -73,15 +73,19 @@ for(const width of [1440,390])test(`contents names, clickable wrapping labels an
 
 // Reproduce the exact old digest (Python sort_keys=True) and the retained v1 shape.
 function oldDraft(preview){
- const copies=preview.copies.map(({id,title,edition,storage_revision})=>({id,title,edition,storage_revision}));
+ const copies=preview.copies.map(({id,title,edition,storage_revision,title_is_description})=>({id,title:title_is_description?'Untitled copy':title,edition,storage_revision}));
  const canonical=JSON.stringify(copies.map(c=>({edition:c.edition,id:c.id,storage_revision:c.storage_revision,title:c.title})));
- return {copies,snapshot:createHash('sha256').update(canonical).digest('hex'),found:[copies[0].id],extras:['Synthetic retained extra'],extra:'Synthetic unfinished extra'};
+ return {copies,snapshot:createHash('sha256').update(canonical).digest('hex'),found:copies.map(copy=>copy.id),extras:['Synthetic retained extra'],extra:'Synthetic unfinished extra'};
 }
 for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pending} pending submission survives without automatic save`,async t=>{
  const f=await fixture(t,390),{page,create,get,path,key}=f;
  await create({title:'Synthetic legacy series',collection_type:'comic',comic_details:{issue_number:'7'}});
+ await create({title:'Synthetic legacy album',collection_type:'record',record_details:{artist:'Synthetic legacy artist'}});
+ await create({description:'Synthetic description without a title',collection_type:'other'});
+ await create({title:'Synthetic unchanged plain copy',collection_type:'other'});
  const preview=await get(path),draft=oldDraft(preview);
  let posts=0;
+ if(pending==='saved')draft.found=[];
  if(pending!=='none')draft.pending={request_id:randomUUID(),snapshot:draft.snapshot,found_ids:draft.found,extras:draft.extras};
  const saved={id:draft.pending?.request_id,created_at:'2026-12-01T12:00:00Z',copies:draft.copies.map(c=>({...c,found:false})),extras:draft.extras,resolutions:{}};
  await page.addInitScript(({key,draft})=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(draft));},{key,draft});
@@ -91,12 +95,15 @@ for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pend
   await route.continue();
  });
  let audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).waitFor();
- assert.equal(posts,0);assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),draft);
+ assert.equal(posts,0);
+ if(pending!=='none')assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),draft);
  await page.reload();await page.getByRole('button',{name:'Check contents',exact:true}).click();audit=page.getByRole('region',{name:'Check location contents',exact:true});
  await audit.getByRole('button',{name:'Resume audit',exact:true}).click();assert.equal(posts,0);
  if(pending==='none'){
-  await audit.getByRole('button',{name:'Review current checklist',exact:true}).click();
-  assert.equal(await audit.getByRole('checkbox',{name:'Synthetic legacy series #7',exact:true}).isChecked(),false);
+  await audit.getByRole('checkbox',{name:'Synthetic legacy series #7',exact:true}).waitFor();
+  assert.equal(await audit.getByRole('region',{name:'Review box changes'}).count(),0);
+  assert.equal(await audit.getByRole('checkbox').count(),4);
+  for(const checkbox of await audit.getByRole('checkbox').all())assert.equal(await checkbox.isChecked(),true);
   assert.equal(await audit.getByLabel('Extra item',{exact:true}).inputValue(),draft.extra);
   assert.ok((await audit.innerText()).includes(draft.extras[0]));
  }else{
@@ -111,8 +118,11 @@ for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pend
   if(pending==='saved'){
    await audit.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),null);
   }else{
-   await audit.getByRole('region',{name:'Review box changes'}).waitFor();
-   const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.deepEqual(retained.found,draft.found);assert.deepEqual(retained.extras,draft.extras);assert.equal(retained.extra,draft.extra);assert.equal(retained.pending,undefined);
+   await audit.getByRole('checkbox',{name:'Synthetic legacy series #7',exact:true}).waitFor();
+   assert.equal(await audit.getByRole('region',{name:'Review box changes'}).count(),0);
+   assert.equal(await audit.getByRole('alert').count(),0);
+   for(const checkbox of await audit.getByRole('checkbox').all())assert.equal(await checkbox.isChecked(),true);
+   const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.deepEqual(retained.found,draft.found);assert.deepEqual(retained.extras,draft.extras);assert.equal(retained.extra,draft.extra);assert.equal(retained.pending,undefined);assert.equal(retained.snapshot,preview.snapshot);
   }
  }
 });
@@ -143,4 +153,59 @@ test('past findings and Resolve use full names with codes only for visible dupli
  await resolution.getByRole('button',{name:labels[0],exact:true}).click();await resolution.getByText(`Assign ${labels[0]} to ${f.box.name}.`,{exact:true}).waitFor();
  await resolution.getByRole('button',{name:'Confirm match and assignment',exact:true}).click();await audit.getByText(`Resolved · Matched Synthetic ensemble — ${albumTitle} and assigned it to ${f.box.name}`,{exact:true}).waitFor();
  const stored=await get(`${path}/${first.id}`);assert.equal(stored.copies.find(c=>c.id===comic.id).found,false);assert.equal((await get(`inventory/${comic.id}`)).storage_revision,1);
+});
+
+for(const pending of [false,true])test(`a mixed legacy draft clears only a real title change with pending=${pending}`,async t=>{
+ const f=await fixture(t,390),{page,create,post,get,key,path}=f;
+ await create({title:'Legacy mixed series',collection_type:'comic',comic_details:{issue_number:'9'}});
+ await create({title:'Legacy mixed album',collection_type:'record',record_details:{artist:'Legacy mixed artist'}});
+ const untitled=await create({description:'Legacy mixed description',collection_type:'other'});
+ await create({title:'Legacy mixed plain',collection_type:'other'});
+ const draft=oldDraft(await get(path));
+ if(pending)draft.pending={request_id:randomUUID(),snapshot:draft.snapshot,found_ids:draft.found,extras:draft.extras};
+ let posts=0;
+ page.on('request',request=>{if(request.method()==='POST'&&request.url()===`${base}/api/v1/${path}`){posts++;assert.deepEqual(request.postDataJSON(),draft.pending);}});
+ await post(`inventory/${untitled.id}/details`,{title:'New explicit title',edition_label:null,expected_details_revision:0,expected_identification_revision:0});
+ await page.addInitScript(({key,draft})=>localStorage.setItem(key,JSON.stringify(draft)),{key,draft});
+ const audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).click();
+ assert.equal(posts,0);
+ if(pending){
+  const response=page.waitForResponse(r=>r.url()===`${base}/api/v1/${path}`&&r.request().method()==='POST');
+  await audit.getByRole('button',{name:'Retry same audit',exact:true}).click();assert.equal((await response).status(),409);assert.equal(posts,1);
+ }
+ const changes=audit.getByRole('region',{name:'Review box changes'});await changes.waitFor();
+ assert.equal(await changes.getByRole('listitem').count(),1);assert.ok((await changes.innerText()).includes('New explicit title'));
+ await changes.getByRole('button',{name:'Review current checklist',exact:true}).click();
+ assert.equal(await audit.getByRole('checkbox',{name:'New explicit title',exact:true}).isChecked(),false);
+ for(const name of ['Legacy mixed series #9','Legacy mixed artist — Legacy mixed album','Legacy mixed plain'])assert.equal(await audit.getByRole('checkbox',{name,exact:true}).isChecked(),true);
+ const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+ assert.deepEqual(retained.found,draft.found.filter(id=>id!==untitled.id));assert.deepEqual(retained.extras,draft.extras);assert.equal(retained.extra,draft.extra);
+});
+
+test('a snapshot-only naming change quietly keeps the checklist and proceeds to review',async t=>{
+ const f=await fixture(t,390),{page,create,post,get,key,path}=f;
+ const copy=await create({title:'Synthetic normalized issue',collection_type:'comic',comic_details:{issue_number:'7'}});
+ const audit=await f.open();await audit.getByRole('checkbox',{name:'Synthetic normalized issue #7',exact:true}).check();
+ const before=(await get(path)).snapshot;
+ await post(`inventory/${copy.id}/details`,{title:copy.title,edition_label:null,expected_details_revision:0,expected_identification_revision:0,comic_details:{issue_number:'#7'}});
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+ assert.equal(await audit.getByRole('region',{name:'Review box changes'}).count(),0);
+ const retained=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);assert.notEqual(retained.snapshot,before);assert.deepEqual(retained.found,[copy.id]);
+ assert.equal(retained.snapshot,(await get(path)).snapshot);
+});
+
+test('review and past findings wrap unbroken names and keep Resolve buttons short at 390px',async t=>{
+ const f=await fixture(t,390),{page,create}=f;
+ const title='X'.repeat(240),description='Synthetic long description '.repeat(130);
+ await create({title,collection_type:'other'});await create({description,collection_type:'other'});
+ const audit=await f.open();await audit.getByRole('checkbox',{name:title,exact:true}).waitFor();
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (2)',exact:true}).waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await audit.getByRole('button',{name:'Save audit',exact:true}).click();await audit.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+ for(const name of [title,description.trim()]){
+  const button=audit.getByRole('button',{name:`Resolve ${name.slice(0,99)}…`,exact:true});await button.waitFor();
+  assert.ok((await button.innerText()).length<=108);assert.ok((await button.locator('..').innerText()).includes(name));
+ }
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.RELICRAT_SCREENSHOTS,'long-past-390.png'),fullPage:true});}
 });
