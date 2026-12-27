@@ -184,6 +184,70 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  drop=true;await startOver();await signOut();await page.waitForURL('**/login');
  assert.deepEqual(dialogs,[question]);assert.equal(sends,3);
 });
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const outcome of ['confirmed','dropped','rejected'])
+test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'saving'):null;
+ const target=collection?'custom:'+collection.id:'record';
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const title='Saving synthetic '+crypto.randomUUID().slice(0,8);
+ let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;
+  if(outcome==='rejected'){await held;return route.fulfill({status:422,json:{detail:'Synthetic rejection'}});}
+  const response=await route.fetch();assert.ok(response.ok());await held;
+  return outcome==='dropped'?route.abort('failed'):route.fulfill({response});
+ });
+ let logouts=0;await page.route('**/api/v1/auth/logout',route=>{logouts++;return route.fulfill({status:503,json:{}});});
+ // An opened copy stays mounted and has its own guard, which must not answer for this save.
+ const other=await context.request.post(base+'/api/v1/inventory',{data:{title:title+' other',collection_type:'movie'},headers:{Origin:base}});assert.equal(other.status(),201);
+ await page.reload();
+ await chooseCollection(page,'movie');
+ if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');
+ await page.getByRole('button',{name:new RegExp(title+' other')}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();
+ await page.evaluate(()=>{window.samePage=true;});
+ const same=()=>page.evaluate(()=>window.samePage===true),dialogs=[];
+ page.on('dialog',async dialog=>{dialogs.push(dialog.type()+(dialog.type()==='confirm'?': '+dialog.message():''));await dialog.dismiss();});
+ async function tryReload(){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(),true);}
+ await add(page,target);await page.locator('#find-title').fill(title);
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ const saving=page.getByRole('button',{name:'Saving…',exact:true});await saving.waitFor();
+ const brand=page.getByRole('link',{name:'RelicRat',exact:true});
+
+ await brand.click();
+ await page.waitForFunction(()=>document.activeElement?.id==='add-find');
+ assert.equal(await saving.isDisabled(),true);
+ await page.waitForFunction(()=>{const box=document.querySelector('.item-intake button[type="submit"].primary').getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;});
+ assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await same(),true);assert.deepEqual(dialogs,[]);
+ await tryReload();
+ if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();
+ await page.getByRole('button',{name:'Sign out',exact:true}).click();
+ assert.deepEqual(dialogs.splice(0),['confirm: Your item is still being saved. If you sign out now, you will not see whether it was saved. Sign out anyway?']);
+ assert.equal(logouts,0);assert.equal(await saving.isVisible(),true);assert.equal(sends,1);
+
+ // Ask for a page exit at the moment the result appears, before any later task can run.
+ await page.evaluate(()=>{const intake=document.querySelector('.item-intake');new MutationObserver((_,observer)=>{
+  if(!/ added\.|Synthetic rejection|Saving needs confirmation/.test(intake.textContent))return;
+  observer.disconnect();window.warnedAtResult=!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
+ }).observe(intake,{childList:true,subtree:true,characterData:true});});
+ release();
+ if(outcome==='dropped'){
+  await assertUnclear(page,title);
+  assert.equal(await page.evaluate(()=>window.warnedAtResult),true);
+  await tryReload();
+  await brand.click();await page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
+  await assertUnclear(page,title);assert.equal(await same(),true);
+ }else{
+  if(outcome==='confirmed')await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
+  else{await page.locator('.item-intake').getByRole('alert').filter({hasText:'Synthetic rejection'}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);}
+  assert.equal(await page.evaluate(()=>window.warnedAtResult),false);
+  await page.reload();
+ }
+ assert.deepEqual(dialogs,[]);assert.equal(sends,1);
+ const rows=await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json();
+ assert.equal(rows.filter(row=>row.title===title).length,outcome==='rejected'?0:1);
+});
 test('a custom 409 does not prove that nothing was saved, so it stays unclear',async t=>{
  const {page,context}=await setup(t);const collection=await customCollection(context,'conflict');let sends=0;
  await page.route(`**/api/v1/custom-collections/${collection.id}/copies`,route=>{sends++;return route.fulfill({status:409,json:{detail:'Synthetic identifier conflict'}});});

@@ -9,8 +9,8 @@ import type {SavedCollection} from './custom-collections';
 import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type RunSave} from '../lib/inventory-client';
 
 export type IntakeStart={target:string;scope:string;name:string;entryId?:string;sequence:number};
-// signOut is the Sign out button once the collector has agreed to leave an unclear save.
-export type UnclearSave={active:boolean;signOut:HTMLButtonElement|null};
+// A save whose result the collector does not have yet. signOut is the Sign out button once they agreed to leave it.
+export type UnclearSave={state:''|'saving'|'unclear';signOut:HTMLButtonElement|null};
 type Candidate={id:string;title:string;description:string;source_url:string;cover_url:string|null;fields:Record<string,string>};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
 type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
@@ -33,7 +33,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   setCheckingOwned(false);
   setOwnedError(false);
  }
- const [definitionVersion,setDefinitionVersion]=useState(0),[loading,setLoading]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[error,setError]=useState(''),[lookupError,setLookupError]=useState(''),[uncertain,setUncertain]=useState(false),[completed,setCompleted]=useState<InventoryCopy|null>(null);
+ const [definitionVersion,setDefinitionVersion]=useState(0),[loading,setLoading]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[error,setError]=useState(''),[lookupError,setLookupError]=useState(''),[uncertain,setUncertain]=useState(false),[saving,setSaving]=useState(false),[completed,setCompleted]=useState<InventoryCopy|null>(null);
  const heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLDivElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
  const customId=target.startsWith('custom:')?target.slice(7):'';
  const definition=customId?null:types?.[target as CollectionTypeId];
@@ -42,13 +42,14 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  const locked=busy||uncertain||loading;
  function canReplace(){return !uncertain&&!busy&&(!dirty||window.confirm('Discard this unfinished item and start in another collection?'));}
  guard.current=()=>!busy;
- useLayoutEffect(()=>{unclearSave.current={active:uncertain,signOut:null};return()=>{unclearSave.current={active:false,signOut:null};};},[uncertain]);
+ const saveState=uncertain?'unclear':saving?'saving':'',held=!!saveState;
+ useLayoutEffect(()=>{unclearSave.current={state:saveState,signOut:saveState?unclearSave.current.signOut:null};},[saveState]);
  useEffect(()=>{
-  if(!uncertain)return;
+  if(!held)return;
   // Sign out has already asked. Its button is enabled again if signing out fails, which restores this warning.
-  function warn(e:BeforeUnloadEvent){if(!unclearSave.current.signOut?.disabled){e.preventDefault();e.returnValue='';}}
+  function warn(e:BeforeUnloadEvent){if(unclearSave.current.state&&!unclearSave.current.signOut?.disabled){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
- },[uncertain]);
+ },[held]);
  function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualOpen(false);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);}
  useEffect(()=>{
   if(!types||!settings||!visible||!start.sequence||lastStart.current===start.sequence)return;
@@ -121,13 +122,13 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  async function submit(){
   if(submitting.current||busy||loading||checkingOwned||ownedMatches.length>0||uncertain||!values.title?.trim()||(!customId&&!definition)||(customId&&!custom))return;
   const payload=customId?{request_id:crypto.randomUUID(),title:values.title.trim(),description:values.notes?.trim()||null,custom_details:Object.fromEntries(Object.entries(enteredCustom).filter(([id])=>!removedFields.includes(id))),expected_type_revision:custom!.type_revision}:{title:values.title.trim(),description:values.notes?.trim()||null,collection_type:definition!.id,...(definition!.id==='game'?{game_contents:gameContents}:{}),barcode:reading,edition_label:values.edition?.trim()||null,record_details:definition!.id==='record'?{artist:values.artist?.trim()||null,format:values.format?.trim()||null}:{},comic_details:definition!.id==='comic'?{issue_number:values.issue_number?.trim()||null,publisher:values.publisher?.trim()||null}:{},movie_details:definition!.id==='movie'?{media_format:values.media_format?.trim()||null,studio:values.studio?.trim()||null}:{},catalog_cover:includeCover&&coverReady&&candidate?{provider:definition!.lookup!.provider,candidate_id:candidate.id}:null};
-  submitting.current=true;lookupRequest.current?.abort();setLookupBusy(false);
+  submitting.current=true;setSaving(true);lookupRequest.current?.abort();setLookupBusy(false);
   try{await runSave(async()=>{setError('');const copy=await api<InventoryCopy>(customId?`custom-collections/${customId}/copies`:'inventory',jsonSave(payload));clear();setCompleted(copy);saved(copy);requestAnimationFrame(()=>heading.current?.focus());});}catch(e){
    // A custom 409 means this save's identifier is already on a copy, so it does not prove that nothing was saved.
    if(e instanceof ApiError&&(e.uncertain||(customId&&e.status===409))){setUncertain(true);requestAnimationFrame(()=>unclear.current?.focus());}
    // 412 is answered before anything is written.
    else setError(customId&&e instanceof ApiError&&e.status===412?'Item not saved. The fields in this collection changed. Reload them, then review your draft.':errorText(e));
-  }finally{submitting.current=false;}
+  }finally{submitting.current=false;setSaving(false);}
  }
  function input(key:string){
   if(key==='title')return <Fragment key={key}><label htmlFor="find-title">{customId?custom?.proposal.type_definition.title.label:definition?.title.label||'Title'}</label>{definition?.id==='game'?<ObservationInput id="find-title" required field={definition.title} suggestionsPath="collection-settings/game-suggestions/title" value={values.title||''} change={value=>edit('title',value)}/>:<input id="find-title" required maxLength={custom?.proposal.type_definition.title.max_length||definition?.title.max_length||500} value={values.title||''} onChange={e=>edit('title',e.target.value)}/>}{definition?.title_lookup&&<><button type="button" disabled={locked||lookupBusy||checkingOwned||ownedMatches.length>0||(values.title||'').trim().length<2} onClick={()=>void lookup(values.title.trim())}>Search online by title</button><p className="hint">Sends the title you entered to the game catalog.</p></>}{result?.byTitle&&matches(result)}{suggestion(key)}</Fragment>;

@@ -49,7 +49,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const [collectionName,setCollectionName]=useState('');
   const [detailOpen,setDetailOpen]=useState(false);
   const [view,setView]=useState<'list'|'bricks'>('list');
-  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>({active:false,signOut:null});
+  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>({state:'',signOut:null});
   const [intakeStart,setIntakeStart]=useState<IntakeStart>({target:'',scope:'',name:'All items',sequence:0});
   const [locationBrowse,setLocationBrowse]=useState<{path:Location[];unassigned?:boolean}|null>(null);
   const [locationEditor,setLocationEditor]=useState<'create'|'edit'|null>(null);
@@ -252,11 +252,20 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   return (
     <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
-        // Leaving would drop an unclear Add an item save and its lock, so the brand link returns to it.
-        if(unclearSave.current.active&&target?.matches('a.brand')){event.preventDefault();event.stopPropagation();setSettingsPanel(null);startIntake();return;}
-        if((target?.matches('a.brand')||target?.textContent==='Sign out')&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();return;}
-        if(unclearSave.current.active&&target?.textContent==='Sign out'){
-          if(window.confirm('Your last Add an item save is not confirmed. Signing out discards its draft. Sign out without checking the collection?'))unclearSave.current.signOut=target as HTMLButtonElement;
+        const saveState=unclearSave.current.state,signingOut=target?.textContent==='Sign out';
+        // Leaving would drop an unfinished or unclear Add an item save and its lock, so the brand link returns to it.
+        if(saveState&&target?.matches('a.brand')){
+          event.preventDefault();event.stopPropagation();setSettingsPanel(null);
+          if(saveState==='unclear')startIntake();
+          else requestAnimationFrame(()=>{document.getElementById('add-find')?.focus({preventScroll:true});document.querySelector('.item-intake button[type="submit"].primary')?.scrollIntoView({block:'nearest'});});
+          return;
+        }
+        // The other guards refuse during any save; their unsaved edits still have the browser's leave warning.
+        if(!(saveState==='saving'&&signingOut)&&(target?.matches('a.brand')||signingOut)&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();return;}
+        if(saveState&&signingOut){
+          if(window.confirm(saveState==='saving'
+            ?'Your item is still being saved. If you sign out now, you will not see whether it was saved. Sign out anyway?'
+            :'Your last Add an item save is not confirmed. Signing out discards its draft. Sign out without checking the collection?'))unclearSave.current.signOut=target as HTMLButtonElement;
           else{event.preventDefault();event.stopPropagation();}
         }}}>
       <a className="skip-link" href={intakeVisible?"#add-find":detailOpen?"#record-title":phone&&showingPhoneHome?"#collection-home-title":"#collection-title"}>Skip to main content</a>
