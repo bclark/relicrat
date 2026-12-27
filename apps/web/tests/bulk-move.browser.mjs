@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {after,before,test} from 'node:test';
 import {chromium} from 'playwright';
-import {chooseCollection} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable synthetic stack');
@@ -60,7 +60,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   async function select(destination,start=true){
    if(start){await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();}
    for(const copy of copies)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
-   await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
+   await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),destination.id);
    if(!capturedSelection){await capture('selection');capturedSelection=true;}
    await page.getByRole('button',{name:'Review move',exact:true}).click();
    await page.locator('h4:focus').filter({hasText:`Review move to ${destination.name}`}).waitFor();
@@ -167,7 +167,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const beginSelection=async()=>{await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
   const pick=async(chosen,destination)=>{
    for(const copy of chosen)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
-   await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
+   await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),destination.id);
    await page.getByRole('button',{name:'Review move',exact:true}).click();
   };
   const reviewing=path=>page.getByRole('heading',{name:`Review move to ${path}`,exact:true}).waitFor();
@@ -291,6 +291,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
    await post(`inventory/${copy.id}/location`,{storage_location_id:box.id,expected_storage_revision:0});placed.push(copy);
   }
   const loose=await post('inventory',{title:`${prefix} loose`,collection_type:'other'});
+  const extraLoose=await post('inventory',{title:`${prefix} extra loose`,collection_type:'other'});
   const twinBox=await post('storage-locations',{name:box.name,parent_id:target.id});
   const twin=await post('inventory',{title:`${prefix} twin`,collection_type:'other'});
   await post(`inventory/${twin.id}/location`,{storage_location_id:twinBox.id,expected_storage_revision:0});
@@ -299,7 +300,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
   await page.getByRole('button',{name:'Search',exact:true}).click();
   await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
-  for(const copy of [...placed,loose,twin])await page.locator(`#copy-row-${copy.id}`).waitFor();
+  for(const copy of [...placed,loose,extraLoose,twin])await page.locator(`#copy-row-${copy.id}`).waitFor();
 
   // A saved place reads as a label for every item type, with its whole name.
   for(const copy of placed){
@@ -311,7 +312,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   assert.equal(await page.locator(`#copy-row-${loose.id} .copy-location`).evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');
 
   for(const copy of placed)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
-  const choose=async()=>{await page.getByLabel('Move selected copies to',{exact:true}).selectOption(target.id);await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('h4:focus').filter({hasText:`Review move to ${target.name}`}).waitFor();};
+  const choose=async()=>{await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),target.id);await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('h4:focus').filter({hasText:`Review move to ${target.name}`}).waitFor();};
   await choose();
   const dialog=page.getByRole('dialog',{name:`Review move to ${target.name}`});
   const route=await dialog.locator('.move-route dd').allInnerTexts();
@@ -323,8 +324,33 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.getByRole('button',{name:'Change selection',exact:true}).click();
   await page.locator('li').filter({has:page.locator(`#copy-row-${twin.id}`)}).getByRole('checkbox').uncheck();
   await page.locator('li').filter({has:page.locator(`#copy-row-${loose.id}`)}).getByRole('checkbox').check();await choose();
-  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'1 place and unassigned');
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),`${box.name}, and 1 unassigned copy`);
+  for(const width of [390,1440]){
+   await page.setViewportSize({...viewport,width});
+   await page.waitForFunction(compact=>document.querySelector('.move-review')?.matches(':modal')===compact,width<760);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mixed source names do not widen the page');
+   const source=dialog.locator('.move-route dd').first();
+   assert.ok(await source.evaluate(node=>node.scrollWidth<=node.clientWidth&&node.getBoundingClientRect().height>parseFloat(getComputedStyle(node).lineHeight)),'Long source names wrap');
+   if(process.env.RELICRAT_SCREENSHOTS){
+    await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});
+    await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/bulk-${layout}-mixed-${width}.png`});
+   }
+  }
+  await page.setViewportSize(viewport);
   await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${extraLoose.id}`)}).getByRole('checkbox').check();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),`${box.name}, and 2 unassigned copies`);
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${twin.id}`)}).getByRole('checkbox').check();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'2 places, and 2 unassigned copies');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  await page.locator('li').filter({has:page.locator(`#copy-row-${extraLoose.id}`)}).getByRole('checkbox').uncheck();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'2 places, and 1 unassigned copy');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  for(const copy of [...placed,twin])await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').uncheck();await choose();
+  assert.equal(await dialog.locator('.move-route dd').first().innerText(),'Unassigned');
+  await page.getByRole('button',{name:'Change selection',exact:true}).click();
+  for(const copy of placed)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
   await page.locator('li').filter({has:page.locator(`#copy-row-${loose.id}`)}).getByRole('checkbox').uncheck();await choose();
   const confirmation=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
   await confirmation.check();
@@ -388,7 +414,7 @@ test('screens stay in collector language and show a code only for copies that re
  await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
  for(const copy of same)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id.slice(0,8)}`,exact:true}).check();
  await page.getByRole('checkbox',{name:`Select ${single.title}`,exact:true}).check();
- await page.getByLabel('Move selected copies to',{exact:true}).selectOption(target.id);
+ await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),target.id);
  await page.getByRole('button',{name:'Review move',exact:true}).click();
  const review=page.locator('.bulk-move-review');await review.waitFor();
  for(const copy of same)await review.getByText(`Copy ${copy.id.slice(0,8)}`,{exact:false}).waitFor();
@@ -399,4 +425,110 @@ test('screens stay in collector language and show a code only for copies that re
  assert.equal(await page.getByRole('button',{name:/^Reload/}).count(),0);
  await page.getByText('Record information',{exact:true}).click();
  await page.getByText('Not identified',{exact:true}).waitFor();await page.getByText(single.id,{exact:true}).waitFor();
+});
+
+// A panel can cover an open review. The page must stay usable, and the review must come back as it was.
+for(const width of [1440,390])for(const state of ['open review','move being saved','unclear move'])
+test(`Import covers and returns an ${state} across 760px, starting at ${width}px`.replace('an move','a move'),async t=>{
+ const size=value=>({width:value,height:value<760?844:1050});
+ const context=await browser.newContext({viewport:size(width)});t.after(()=>context.close());
+ const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+ const get=async path=>{const r=await context.request.get(base+'/api/v1/'+path);assert.ok(r.ok(),await r.text());return r.json();};
+ await post('auth/login',{password:'synthetic-only-owner-password'});
+ const prefix=`Synthetic covered ${state} ${width}`;
+ const box=await post('storage-locations',{name:prefix+' box'}),copies=[];
+ for(const n of [0,1])copies.push(await post('inventory',{title:`${prefix} copy ${n}`,collection_type:'other'}));
+ const page=await context.newPage(),errors=[],dialogs=[];page.setDefaultTimeout(10000);
+ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{dialogs.push(d.message());return d.dismiss();});t.after(()=>assert.deepEqual(errors,[]));
+ let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+ await page.route('**/move-copies',async route=>{
+  sends++;if(state==='move being saved')await held;
+  const saved=await route.fetch();assert.ok(saved.ok(),await saved.text());
+  return state==='unclear move'?route.abort('failed'):route.fulfill({response:saved});
+ });
+ const press=name=>page.getByRole('button',{name,exact:true}).click();
+ const wide=()=>page.setViewportSize(size(1440)),narrow=()=>page.setViewportSize(size(390));
+ const dialog=page.locator('.move-review'),tick=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
+ const unclear='Save could not be confirmed. Reload and inspect the record before trying again.';
+ async function kept(){
+  await page.getByRole('heading',{name:`Review move to ${box.name}`,exact:true}).waitFor();
+  if(state==='unclear move')await dialog.getByRole('alert').filter({hasText:unclear}).waitFor();
+  assert.equal(await dialog.count(),1);
+  assert.equal(await dialog.locator('.bulk-move-review li').count(),2);
+  assert.equal(await tick.isChecked(),state!=='unclear move');
+  assert.equal(await tick.isDisabled(),state!=='open review');
+  const move=page.getByRole('button',{name:'Move 2 copies',exact:true});
+  assert.equal(await move.isEnabled(),state==='open review');
+  if(state==='move being saved')await dialog.getByText('Saving move… Keep this page open.',{exact:true}).waitFor();
+  // The dialog changes mode just after the width does.
+  await page.waitForFunction(phone=>document.querySelector('.move-review').matches(':modal')===phone,page.viewportSize().width<760);
+ }
+ await page.goto(base);await chooseCollection(page,'other');
+ await page.getByRole('searchbox').fill(prefix);await press('Search');
+ for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();
+ await page.getByRole('status').filter({hasText:/^2 copies/}).waitFor();
+ await press('Select copies to move');await press('Select all copies on this page');
+ await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),box.id);await press('Review move');
+ await tick.check();if(state!=='open review')await press('Move 2 copies');
+ await kept();
+ // The sheet is modal on a phone, so a panel can only be opened over a review from a wider page.
+ await wide();await kept();
+ await page.locator('.collection-tools > summary').click();
+ // Opened and closed before the browser has reported the dialog closing.
+ await page.evaluate(async()=>{
+  document.getElementById('import-control').click();
+  // Let the panel render, but stay ahead of the dialog's queued close event.
+  await new Promise(resolve=>queueMicrotask(resolve));
+  document.querySelector('.csv-import > button').click();
+  await new Promise(resolve=>setTimeout(resolve,200));
+ });
+ await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+ await press('Import CSV');
+ for(const cross of [narrow,wide,narrow]){
+  await cross();
+  assert.equal(await dialog.evaluate(node=>node.open),false);
+  // A real click, on a control that stays available during a save, shows the page is not frozen.
+  const history=page.getByText('Import history',{exact:true}),open=await history.evaluate(node=>node.parentElement.open);
+  await history.click();assert.equal(await history.evaluate(node=>node.parentElement.open),!open);
+  await page.waitForFunction(()=>[...document.querySelectorAll('h1')].filter(node=>node.checkVisibility()).map(node=>node.textContent).join()==='Import a collection');
+ }
+ if(state==='open review'){
+  // A finished import must not read the list again underneath the review.
+  await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
+  await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'covered.csv',mimeType:'text/csv',buffer:Buffer.from(`Title,Artist,Format,release_id\n${prefix} album,Synthetic band,CD,${width}`)});
+  await press('Preview import');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await press('Import 1 copy');
+  await page.getByRole('heading',{name:'Import complete',exact:true}).waitFor();
+ }
+ if(width===1440)await wide();
+ await press('Back to collection');await kept();
+ if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+ else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
+ if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/covered-${state.replaceAll(' ','-')}-${width}.png`});}
+ await (width===1440?narrow:wide)();await kept();
+ if(state==='unclear move'){
+  await press('Reload copies to review');await page.getByRole('heading',{name:'0 copies selected',exact:true}).waitFor();
+ }else{
+  if(state==='open review')await press('Move 2 copies');else release();
+  await page.getByRole('status').filter({hasText:`Moved 2 copies to ${box.name}.`}).waitFor();
+ }
+ assert.equal(sends,1);assert.deepEqual(dialogs,[]);
+ for(const copy of copies)assert.equal((await get(`inventory/${copy.id}/locations`)).length,1);
+});
+
+test('returning from a panel leaves focus on its opener when no review is open',async t=>{
+ const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
+ const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
+ await post('auth/login',{password:'synthetic-only-owner-password'});
+ const copy=await post('inventory',{title:'Synthetic selected copy '+Date.now(),collection_type:'other'});
+ const page=await context.newPage();await page.goto(base);await chooseCollection(page,'other');
+ await page.getByRole('searchbox').fill(copy.title);await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByRole('status').filter({hasText:/^1 copy/}).waitFor();
+ await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+ await page.getByRole('checkbox',{name:new RegExp(copy.title)}).check();
+ await page.locator('.collection-tools > summary').click();
+ await page.getByRole('button',{name:'Import CSV',exact:true}).click();
+ await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await page.waitForFunction(()=>document.activeElement?.id==='import-control');await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'import-control');
+ await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();
 });

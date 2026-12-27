@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, devices} from 'playwright';
-import {chooseCollection, openDisclosure, showIntake, showTools} from './journey-test-helpers.mjs';
+import {chooseCollection, chooseLocation, openDisclosure, showIntake, showTools, skipSetup} from './journey-test-helpers.mjs';
 
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1', 'Use only the disposable install runner');
 const origin = process.env.RELICRAT_TEST_WEB_URL ?? 'http://127.0.0.1:3000';
@@ -28,6 +28,8 @@ for (const [layout, profile] of [
     await page.getByLabel('Owner password').fill(password);
     await page.getByRole('button', {name: 'Sign in', exact: true}).click();
     await page.waitForURL(origin + '/');
+    await skipSetup(page.request, origin);
+    await page.reload();
 
     const title = `Synthetic Linux copy for ${layout}${suffix}`;
     const box = `Synthetic Linux box for ${layout}${suffix}`;
@@ -52,7 +54,7 @@ for (const [layout, profile] of [
       assert.equal(location.status(), 201);
       ({id: boxId} = await location.json());
       await page.getByRole('status').filter({hasText: `${box} created.`}).waitFor();
-      await page.getByLabel('Location', {exact: true}).selectOption(boxId);
+      await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
       await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
     }
@@ -76,16 +78,15 @@ for (const [layout, profile] of [
     if (process.env.RELICRAT_TEST_AFTER_RESTART !== '1') {
       if (layout === 'phone') {
         await page.getByRole('button', {name: 'Back to collections', exact: true}).click();
-        const shortcut = page.getByRole('button', {name: 'Start a CSV import', exact: true});
-        await shortcut.click();
-        await page.locator('h2:focus').filter({hasText: 'Import a collection'}).waitFor();
-        await page.locator('.collection-tools > summary').click();
-        await shortcut.click();
-      } else {
         await showTools(page);
         await page.getByRole('button', {name: 'Import CSV', exact: true}).click();
+        await page.locator('h1:focus').filter({hasText: 'Import a collection'}).waitFor();
+        await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+        await page.getByRole('heading', {name: 'Your collections', exact: true}).waitFor();
       }
-      await page.locator('h2:focus').filter({hasText: 'Import a collection'}).waitFor();
+      await showTools(page);
+      await page.getByRole('button', {name: 'Import CSV', exact: true}).click();
+      await page.locator('h1:focus').filter({hasText: 'Import a collection'}).waitFor();
       await page.getByLabel('Export format', {exact: true}).selectOption('game_recipe');
       await page.getByLabel('CSV file', {exact: true}).setInputFiles({
         name: 'synthetic-games.csv', mimeType: 'text/csv',
@@ -98,7 +99,7 @@ for (const [layout, profile] of [
       await page.getByRole('status').filter({hasText: 'Imported 1 physical copy into Video games.'}).waitFor();
       await page.getByRole('button', {name: 'View imported copies', exact: true}).click();
       await page.getByRole('button', {name: `Open ${importedTitle}`, exact: true}).click();
-      await page.getByLabel('Location', {exact: true}).selectOption(boxId);
+      await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
       await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
     }
@@ -127,6 +128,8 @@ test('video game release and physical contents survive reload', {skip: process.e
   await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.waitForURL(origin + '/');
+  await skipSetup(page.request, origin);
+  await page.reload();
   const title = 'Synthetic Orbital Racer';
   const release = 'Example 64 · Japan · Launch';
   await chooseCollection(page, 'game');
@@ -170,6 +173,7 @@ test('video game release and physical contents survive reload', {skip: process.e
       fields: {title: suggestion}, cover_url: null,
     }]}});
   });
+  await openDisclosure(page, 'Scan or type a barcode (optional)');
   await page.getByRole('button', {name: 'Type a barcode instead', exact: true}).click();
   await page.getByLabel('Barcode', {exact: true}).fill(barcode);
   await page.getByRole('button', {name: 'Use barcode', exact: true}).click();
@@ -221,6 +225,8 @@ test('game barcode offers existing copy or a separate copy on phone', {
   await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.waitForURL(origin + '/');
+  await skipSetup(page.request, origin);
+  await page.reload();
 
   const barcode = '012345678912';
   const title = 'Synthetic Stored Game';
@@ -246,6 +252,7 @@ test('game barcode offers existing copy or a separate copy on phone', {
 
   await chooseCollection(page, 'game');
   await showIntake(page);
+  await openDisclosure(page, 'Scan or type a barcode (optional)');
   await page.getByRole('button', {name: 'Type a barcode instead', exact: true}).click();
   await page.getByLabel('Barcode', {exact: true}).fill(barcode);
   await page.getByRole('button', {name: 'Use barcode', exact: true}).click();

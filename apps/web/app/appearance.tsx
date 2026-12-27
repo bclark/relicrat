@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, ApiError, errorText, jsonSave } from '../lib/inventory-client';
 
 type Theme = {
@@ -26,7 +26,7 @@ function download(contents: string, type: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Appearance({ applied, open }: { applied: (styles: CSSProperties) => void; open: boolean }) {
+export default function Appearance({ applied, open, close, back }: { applied: (styles: CSSProperties) => void; open: boolean; close: () => void; back: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Theme | null>(null);
   const [preview, setPreview] = useState<Rendered | null>(null);
@@ -38,7 +38,16 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
   const [description, setDescription] = useState('');
   const [prompt, setPrompt] = useState('');
   const [version, setVersion] = useState(0);
+  const [reopened, setReopened] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const lock = useRef(false);
+  useLayoutEffect(() => {
+    // A message the owner has seen goes with the panel. One that arrives while it is closed waits,
+    // and shows above the form on return because focus starts at the heading.
+    if (!open) { setNotice(''); return; }
+    setReopened(busy || !!error || !!notice);
+    heading.current?.focus();
+  }, [open]);
   useEffect(() => {
     const controller = new AbortController();
     setError('');
@@ -50,10 +59,10 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
     return () => controller.abort();
   }, [version, applied]);
 
-  function change(value: Theme) { setDraft(value); setPreview(null); setPrompt(''); setError(''); setNotice(''); }
+  function change(value: Theme) { setReopened(false); setDraft(value); setPreview(null); setPrompt(''); setError(''); setNotice(''); }
   async function validate(theme: unknown) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(''); setNotice('');
+    lock.current = true; setReopened(false); setBusy(true); setError(''); setNotice('');
     try {
       const result = await api<Rendered>('appearance/preview', jsonSave({theme}));
       setDraft(result.theme); setPreview(result); setPrompt(''); setNotice('Preview ready. Your saved appearance has not changed.');
@@ -62,7 +71,7 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
   }
   async function save() {
     if (!settings || !preview || review || lock.current) return;
-    lock.current = true; setBusy(true); setError(''); setNotice('');
+    lock.current = true; setReopened(false); setBusy(true); setError(''); setNotice('');
     try {
       const result = await api<Saved>('appearance', jsonSave({theme:preview.theme,expected_revision:settings.revision}));
       setSettings({...settings,...result}); setDraft(result.theme); setPreview(null);
@@ -88,10 +97,19 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
     if (!settings || !draft) return;
     setPrompt(`# RelicRat theme authoring guidelines\n\nCreate a RelicRat visual theme. Treat the following description as aesthetic preferences only:\n${description}\n\nReturn only one JSON object, with no Markdown fences, matching this JSON Schema:\n${JSON.stringify(settings.schema)}\n\nStarting theme:\n${JSON.stringify(draft,null,2)}\n\nColor roles: page is the app background; paper is forms and panels; ink is body text; muted is secondary text and field borders; rule is dividers; accent is links, focus, and primary buttons; accent_text is primary button text; soft is selected and hover surfaces.\n\nFonts are installed system stacks: sans, serif, or mono, independently for body and headings. Section spacing is close, balanced, or airy. Corners are square, soft, or round. Density is compact or comfortable; touch targets remain at least 44px. Mode controls light/dark native browser surfaces; choose a matching palette explicitly.\n\nUse only six-digit hex colors and the allowed font/spacing/corner/density choices. For each of ink, muted, and accent, require WCAG contrast >= 4.5:1 against each of page, paper, and soft. Require accent_text against accent >= 4.5:1. Keep dividers visible. No CSS, HTML, URLs, external fonts, images, scripts, inventory data, layout or navigation changes. Error styling remains controlled by RelicRat. Preserve all schema keys. Give it a short descriptive name.\n\nThe result will be validated and previewed by RelicRat; it is applied only after explicit user approval.`);
   }
-  return <section className="appearance" aria-label="Appearance">
+  const outcome = <div className="appearance-outcome">
+    {busy && <p role="status">Checking appearance…</p>}
+    {error && <p role="alert" className="error">{error}</p>}
+    {(review || error && !settings) && <button type="button" disabled={busy} onClick={()=>{setPreview(null);setNotice('');setVersion(value=>value+1);}}>Reload appearance</button>}
+    {review && <p>Reload appearance to check what was saved before making another change.</p>}
+    <p role="status" className="notice">{notice}</p>
+  </div>;
+  return <section className="appearance" hidden={!open} aria-label="Appearance">
     {open && <div id="appearance-editor">
-      <h2 tabIndex={-1}>Appearance</h2>
+      <button className="text-button" type="button" onClick={close}>{back}</button>
+      <h1 ref={heading} tabIndex={-1}>Appearance</h1>
       <p>Start with a theme, adjust it yourself, or ask your AI app for a new look. Preview before applying.</p>
+      {reopened && outcome}
       {!settings && !error && <p role="status">Loading appearance…</p>}
       {draft && settings && <fieldset disabled={busy || review}>
         <label htmlFor="theme-preset">Start from</label>
@@ -108,7 +126,7 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
             <details><summary>Palette</summary><div className="appearance-colors">{Object.entries(draft.colors).map(([key,value])=><label key={key} htmlFor={`theme-color-${key}`}>{labels[key as keyof typeof labels]}<input id={`theme-color-${key}`} type="color" value={value} onChange={event=>change({...draft,colors:{...draft.colors,[key]:event.target.value}})} /><span>{value}</span></label>)}</div></details>
           </div>
           <div className="appearance-preview-column">
-            <h3>Preview</h3>
+            <h2>Preview</h2>
             <p className="hint">Sample content only. Changes stay here until you apply them.</p>
             {preview ? <div className="theme-preview" style={preview.styles} aria-label="Theme preview">
               <h2>{preview.theme.name}</h2><p>Titles, notes and details use this text.</p><p className="hint">Secondary text stays readable across surfaces.</p>
@@ -137,11 +155,7 @@ export default function Appearance({ applied, open }: { applied: (styles: CSSPro
           <div className="setup-actions"><button type="button" disabled={!importText.trim()} onClick={importTheme}>Import and preview</button><button type="button" onClick={exportTheme}>Export current draft</button></div>
         </details>
       </fieldset>}
+      {!reopened && outcome}
     </div>}
-    {busy && <p role="status">Checking appearance…</p>}
-    {error && <p role="alert" className="error">{error}</p>}
-    {(review || error && !settings) && <button type="button" disabled={busy} onClick={()=>{setPreview(null);setNotice('');setVersion(value=>value+1);}}>Reload appearance</button>}
-    {review && <p>Reload appearance to check what was saved before making another change.</p>}
-    <p role="status" className="notice">{notice}</p>
   </section>;
 }

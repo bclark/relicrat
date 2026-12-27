@@ -108,6 +108,15 @@ and `description` (up to 10000). Strings are trimmed. Unknown fields, invalid
 UUIDs and invalid lengths return 422; a missing parent returns 404.
 `GET /api/v1/storage-locations` lists by creation time then UUID, ascending,
 with `limit=50` (1–100) and nonnegative `offset=0`.
+`GET /api/v1/storage-locations/copy-counts?location_id=<uuid>&location_id=<uuid>`
+reads direct-copy counts for up to 100 requested locations with one grouped query.
+It returns `{"locations":{"<uuid>":12},"unassigned":null}`. Set
+`include_unassigned=true` to also count copies without a location (including when
+no location IDs are supplied). Zero means a successful read found no copies;
+failed or pending reads are not zero. Counts exclude soft-deleted copies and
+include the same ownership states as the inventory list. Descendants are not
+included. This separate authenticated read leaves location list responses,
+filters, ordering and paging unchanged. No migration is required.
 `GET /api/v1/storage-locations/{id}` returns one location or 404. Responses
 include UUID, parent UUID, name, kind, description and creation/update timestamps.
 There are no location rename, reparent or deletion endpoints.
@@ -345,6 +354,13 @@ transaction boundaries are unchanged. `GET collection-settings/publisher-suggest
 is owner-only, read-only and returns at most 20 deduplicated literal prefix matches;
 `q` is at most 250 characters without NUL. Definitions now include `comic`.
 Migration 0007 requires the release plan in ADR 0006 and refuses destructive downgrade.
+
+Settings also expose `games_enabled`, and allow default `game` only when enabled.
+Video games has no optional-field preferences. An older client that omits
+`games_enabled` keeps the saved choice. Migration `0022_games_setup` adds the
+column. Its downgrade changes a `game` default to `other`, raises `revision` when
+it takes a Video games choice away, and changes no copy; see
+[the rollback steps](../../docs/linux-compose-install.md#roll-back-the-video-games-setup-choice).
 
 `GET /api/v1/inventory` accepts optional `collection_type=record|comic|other`.
 Omitting it returns all types. The validated exact type condition is combined

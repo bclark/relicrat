@@ -288,11 +288,12 @@ class CollectionSettings(Timestamps, Base):
         CheckConstraint('id = 1', name='collection_settings_singleton'),
         CheckConstraint('revision >= 0', name='collection_settings_revision'),
         CheckConstraint("status::text IN ('not_started'::text, 'skipped'::text, 'configured'::text)", name='collection_settings_status'),
-        CheckConstraint("default_type::text IN ('other'::text, 'record'::text, 'comic'::text, 'movie'::text) AND (default_type <> 'record' OR records_enabled) AND (default_type <> 'comic' OR comics_enabled) AND (default_type <> 'movie' OR movies_enabled)", name='collection_settings_default'),
+        CheckConstraint("default_type::text IN ('other'::text, 'record'::text, 'comic'::text, 'movie'::text, 'game'::text) AND (default_type <> 'record' OR records_enabled) AND (default_type <> 'comic' OR comics_enabled) AND (default_type <> 'movie' OR movies_enabled) AND (default_type <> 'game' OR games_enabled)", name='collection_settings_default'),
         CheckConstraint("jsonb_typeof(record_fields) = 'array' AND jsonb_array_length(record_fields) <= 4 AND record_fields <@ '[\"artist\",\"format\",\"edition\",\"notes\"]'::jsonb", name='collection_settings_fields'),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default='not_started')
+    games_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='false')
     movies_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='false')
     movie_fields: Mapped[list] = mapped_column(JSONB, nullable=False, server_default='["media_format","studio","edition","notes"]')
     comics_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='false')

@@ -20,13 +20,14 @@ class SettingsValues(BaseModel):
     model_config = ConfigDict(extra='forbid')
     status: Literal['not_started', 'skipped', 'configured']
     records_enabled: bool = Field(strict=True)
-    default_type: Literal['other', 'record', 'comic', 'movie']
+    default_type: Literal['other', 'record', 'comic', 'movie', 'game']
     record_fields: list[RecordField] = Field(max_length=4)
     comics_enabled: bool = Field(default=False, strict=True)
     comic_fields: list[ComicField] = Field(default_factory=lambda: ['issue_number','publisher','edition','notes'], max_length=4)
 
     movies_enabled: bool = Field(default=False, strict=True)
     movie_fields: list[MovieField] = Field(default_factory=lambda: ['media_format','studio','edition','notes'], max_length=4)
+    games_enabled: bool = Field(default=False, strict=True)
 
     @field_validator('record_fields', 'comic_fields', 'movie_fields')
     @classmethod
@@ -43,6 +44,8 @@ class SettingsValues(BaseModel):
             raise ValueError('Enable Comics before making it the default')
         if self.default_type == 'movie' and 'movies_enabled' in self.model_fields_set and not self.movies_enabled:
             raise ValueError('Enable Movies before making it the default')
+        if self.default_type == 'game' and 'games_enabled' in self.model_fields_set and not self.games_enabled:
+            raise ValueError('Enable Video games before making it the default')
         return self
 
 
@@ -134,6 +137,8 @@ def save_settings(payload: SaveSettings, db: Session = Depends(get_db)):
             raise HTTPException(422, 'Enable Comics before making it the default')
         if effective_default == 'movie' and not values.get('movies_enabled', settings.movies_enabled):
             raise HTTPException(422, 'Enable Movies before making it the default')
+        if effective_default == 'game' and not values.get('games_enabled', settings.games_enabled):
+            raise HTTPException(422, 'Enable Video games before making it the default')
         if any(getattr(settings, key) != value for key, value in values.items()):
             for key, value in values.items():
                 setattr(settings, key, value)
