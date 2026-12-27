@@ -6,9 +6,11 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
+from test_copy_details import context
 
 pytestmark = pytest.mark.skipif(not os.getenv('TEST_DATABASE_URL'), reason='TEST_DATABASE_URL not configured')
 OLD, NEW = '0021_game_import_recipes', '0022_games_setup'
+SETTINGS = '/api/v1/collection-settings'
 TYPES = ('other', 'record', 'comic', 'movie', 'game')
 
 
@@ -76,6 +78,17 @@ def test_upgrade_preserves_every_existing_setting_and_copy(populated):
         execute('UPDATE collection_settings SET games_enabled=false WHERE id=1')
 
 
+def rolled_back(before, after):
+    """The settings row expected at 0021, given the rows on either side of the downgrade."""
+    expected = {key: value for key, value in before.items() if key != 'games_enabled'}
+    if before['games_enabled']:
+        assert after['updated_at'] > before['updated_at']
+        expected |= {'revision': before['revision'] + 1, 'updated_at': after['updated_at']}
+        if before['default_type'] == 'game':
+            expected['default_type'] = 'other'
+    return expected
+
+
 @pytest.mark.parametrize('enabled,default,expected', [
     (True, 'game', 'other'), (True, 'movie', 'movie'), (False, 'movie', 'movie'), (False, 'other', 'other')])
 def test_downgrade_loses_only_the_video_games_choice(populated, enabled, default, expected):
@@ -86,11 +99,31 @@ def test_downgrade_loses_only_the_video_games_choice(populated, enabled, default
     execute(with_choice, enabled=enabled, default=default)
     before = settings()
     command.downgrade(config, OLD)  # Video game copies exist and must not block it.
-    before.pop('games_enabled')
-    assert settings() == before | {'default_type': expected}
+    after = settings()
+    assert after == rolled_back(before, after)
+    assert after['default_type'] == expected and after['revision'] == (8 if enabled else 7)
     assert copies() == old_copies
     with pytest.raises(IntegrityError):  # The 0021 rule is back.
         execute("UPDATE collection_settings SET default_type='game' WHERE id=1")
     command.upgrade(config, NEW)
-    assert settings() == before | {'default_type': expected, 'games_enabled': False}
+    assert settings() == after | {'games_enabled': False}
     assert copies() == old_copies
+
+
+@pytest.mark.parametrize('default', ['game', 'movie'])
+def test_tab_opened_before_a_rollback_cannot_restore_the_choice(populated, context, default):
+    config, execute, settings, _ = populated
+    api, engine, _ = context
+    command.upgrade(config, NEW)
+    execute('UPDATE collection_settings SET games_enabled=true, default_type=:default WHERE id=1', default=default)
+    tab = api.get(SETTINGS).json()
+    engine.dispose()
+    command.downgrade(config, OLD)
+    command.upgrade(config, NEW)
+    before = settings()
+    body = {key: value for key, value in tab.items() if key != 'revision'}
+    assert api.post(SETTINGS, json={**body, 'expected_revision': tab['revision']}).status_code == 409
+    assert settings() == before and before['games_enabled'] is False
+    # After a reload the owner can choose it again.
+    current = api.get(SETTINGS).json()
+    assert api.post(SETTINGS, json={**body, 'expected_revision': current['revision']}).status_code == 200

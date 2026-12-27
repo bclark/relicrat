@@ -232,9 +232,9 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   // The saved default starts new items after a reload, and can be cleared later.
   await page.reload();await waitLinks(page,everything);
   await page.getByRole('button',{name:'Add an item',exact:true}).click();
-  await page.locator('#find-title').waitFor();
-  assert.equal(await page.locator('#intake-destination').inputValue(),'game');
-  await page.getByLabel('Game title',{exact:true}).waitFor();await capture(page,`games-new-item-${width}`);
+  // The saved default is applied just after the form opens.
+  await page.getByLabel('Game title',{exact:true}).waitFor();
+  assert.equal(await page.locator('#intake-destination').inputValue(),'game');await capture(page,`games-new-item-${width}`);
   await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
   await manage(page);await press('New-item defaults and supported types');
   assert.equal(await box('Video games').isChecked(),true);assert.equal(await start.inputValue(),'game');

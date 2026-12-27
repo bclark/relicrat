@@ -114,10 +114,13 @@ a Video games default, and its image does not contain the 0022 downgrade.
 4. Check out the older commit, export its full SHA as `RELICRAT_RELEASE`, and
    start its retained API and web images together with
    `compose up -d --no-build --wait`.
+5. Close or reload every open RelicRat tab. Do this again after a later upgrade.
 
 Only the Video games setup choice is lost. If Video games was the default for
 new items, the default becomes Other. Video game copies, all other copies and
-all other settings stay as they were. Upgrading again leaves Video games
+all other settings stay as they were. If Video games was selected, the downgrade
+also raises the settings revision, so a tab opened before the rollback cannot
+save the old choice back. Upgrading again leaves Video games
 unselected until the owner chooses it in setup.
 
 

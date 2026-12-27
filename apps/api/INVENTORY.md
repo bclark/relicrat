@@ -349,7 +349,8 @@ Migration 0007 requires the release plan in ADR 0006 and refuses destructive dow
 Settings also expose `games_enabled`, and allow default `game` only when enabled.
 Video games has no optional-field preferences. An older client that omits
 `games_enabled` keeps the saved choice. Migration `0022_games_setup` adds the
-column. Its downgrade changes a `game` default to `other` and changes no copy; see
+column. Its downgrade changes a `game` default to `other`, raises `revision` when
+it takes a Video games choice away, and changes no copy; see
 [the rollback steps](../../docs/linux-compose-install.md#roll-back-the-video-games-setup-choice).
 
 `GET /api/v1/inventory` accepts optional `collection_type=record|comic|other`.

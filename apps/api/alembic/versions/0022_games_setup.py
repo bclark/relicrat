@@ -1,8 +1,10 @@
 """Let collectors choose Video games in setup.
 
-Existing preferences, their revision and all copies stay unchanged. Downgrade
-drops only the Video games setup choice: a Video games default becomes Other.
-Video game copies were valid before this migration, so they never block it.
+The upgrade changes no existing preference, revision or copy. Downgrade drops
+only the Video games setup choice: a Video games default becomes Other. Taking a
+choice away raises the settings revision, so a tab opened before the downgrade
+cannot save it back after a later upgrade. Video game copies were valid before
+this migration, so they never block it.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -23,9 +25,12 @@ def upgrade():
 
 
 def downgrade():
-    # Hold out other writers so no Video games default appears after the update.
+    # Hold out other writers so no Video games choice appears after the update.
     op.execute('LOCK TABLE collection_settings IN ACCESS EXCLUSIVE MODE')
-    op.execute("UPDATE collection_settings SET default_type = 'other' WHERE default_type = 'game'")
+    op.execute("""UPDATE collection_settings
+        SET default_type = CASE WHEN default_type = 'game' THEN 'other' ELSE default_type END,
+            revision = revision + 1, updated_at = now()
+        WHERE games_enabled OR default_type = 'game'""")
     op.drop_constraint('collection_settings_default', 'collection_settings', type_='check')
     op.create_check_constraint('collection_settings_default', 'collection_settings', OLD_DEFAULT)
     op.drop_column('collection_settings', 'games_enabled')
