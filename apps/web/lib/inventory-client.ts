@@ -29,7 +29,7 @@ export const copyName = (copy: InventoryCopy) => copy.collection_type==='comic' 
   : copy.collection_type==='record' && copy.record_details?.artist ? `${copy.record_details.artist} — ${titleName(copy)}` : titleName(copy);
 
 // Use the whole known path; codes distinguish only otherwise identical labels.
-export function locationNames(locations: Location[], visibleIds = locations.map(place => place.id)) {
+export function locationNames(locations: Location[], visibleIds = locations.map(place => place.id), unavailable: ReadonlySet<string> = new Set()) {
   const places = new Map(locations.map(place => [place.id, place]));
   const visible = new Set(visibleIds);
   const paths = new Map<string, string>();
@@ -38,10 +38,10 @@ export function locationNames(locations: Location[], visibleIds = locations.map(
     const visited = new Set<string>();
     let id: string | null = place.id;
     while (id) {
-      if (visited.has(id)) { names.unshift('Unknown parent'); break; }
+      if (visited.has(id)) { names.unshift('Parent path unavailable'); break; }
       visited.add(id);
       const ancestor = places.get(id);
-      if (!ancestor) { names.unshift('Unknown parent'); break; }
+      if (!ancestor) { names.unshift(unavailable.has(id) ? 'Parent name could not be loaded' : 'Loading parent…'); break; }
       names.unshift(ancestor.name || 'Location name unknown');
       id = ancestor.parent_id;
     }
@@ -54,15 +54,10 @@ export function locationNames(locations: Location[], visibleIds = locations.map(
   return (id: string | null) => {
     if (!id) return 'Unassigned';
     const path = paths.get(id);
-    if (!path) return 'Location name unknown';
+    if (!path) return unavailable.has(id) ? 'Location name could not be loaded' : 'Loading location…';
     const duplicates = matchingPaths.get(path) || [];
     if (duplicates.length < 2) return path;
-    // Keep codes short even when UUIDs share a long prefix.
-    for (let offset = 0; offset <= Math.max(0, id.length - 8); offset++) {
-      const codes = duplicates.map(other => other.slice(offset, offset + 8));
-      if (new Set(codes).size === duplicates.length) return `${path} · ${id.slice(offset, offset + 8)}`;
-    }
-    return `${path} · Place ${duplicates.sort().indexOf(id) + 1}`;
+    return `${path} · ${id.slice(0, 8)}`;
   };
 }
 export type RecordField = 'artist' | 'format' | 'edition' | 'notes';

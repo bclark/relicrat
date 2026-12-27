@@ -36,7 +36,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [relatedLocations, setRelatedLocations] = useState<Location[]>([]);
-  const unavailableLocations = useRef(new Set<string>());
+  const [unavailableLocations, setUnavailableLocations] = useState<ReadonlySet<string>>(() => new Set());
   const [locationOffset, setLocationOffset] = useState(0);
   const [moreLocations, setMoreLocations] = useState(false);
   const [moves, setMoves] = useState<Movement[]>([]);
@@ -92,14 +92,14 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         }
       }
       if (controller.signal.aborted) return;
-      setEditing(false); setDetailsDirty(false); setDetailsReview(false); setInspected(null);
+      setEditing(false); setDetailsDirty(false); setDetailsReview(false); setInspected(null); setInspectedLocation(null);
       setCatalogDirty(false); setChecklistDirty(false); setCatalogRequested(false);
       detailsState.current = { dirty: false, uncertain: false };
       setName(''); setParent(''); setFile(null);
       if (photoInput.current) photoInput.current.value = '';
       setNotice(''); setStorageNotice(''); setStorageResult(null); setPhotoNotice(''); setRequestedLocation(null);
-      setRelatedLocations([]); unavailableLocations.current.clear();
-      if (currentLocationUnknown && record.storage_location_id) unavailableLocations.current.add(record.storage_location_id);
+      setRelatedLocations([]);
+      setUnavailableLocations(new Set(currentLocationUnknown && record.storage_location_id ? [record.storage_location_id] : []));
       setCopy(record); setPhotos(images); setLocations(places); setLoadedVersion(version);
       // Current-location lookup is not part of the first paginated page.
       setLocationOffset(pageSize);
@@ -125,13 +125,15 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       : errorText(problem));
   }
   const knownLocations = mergeLocations(relatedLocations, locations);
+  const locationReadFailed = unavailableLocations.size > 0;
   const locationName = locationNames(knownLocations, [
     ...locations.map(place => place.id),
     ...moves.flatMap(move => [move.before_location_id, move.after_location_id]),
     copy?.storage_location_id, requestedLocation, inspectedLocation, storageResult?.id,
-  ].filter((id): id is string => !!id));
+  ].filter((id): id is string => !!id), loading ? new Set<string>() : unavailableLocations);
   // Ancestors and history can be outside the paginated choices. Read them without
   // adding them to that page or changing its offset.
+  // Updating failed labels alone must not restart the other pending reads.
   useEffect(() => {
     const controller = new AbortController();
     const known = new Set(knownLocations.map(place => place.id));
@@ -139,11 +141,11 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       ...knownLocations.map(place => place.parent_id),
       ...moves.flatMap(move => [move.before_location_id, move.after_location_id]),
       inspectedLocation,
-    ].filter((id): id is string => !!id && !known.has(id) && !unavailableLocations.current.has(id)))];
+    ].filter((id): id is string => !!id && !known.has(id) && !unavailableLocations.has(id)))];
     if (!missing.length) return;
     void Promise.all(missing.map(async id => {
       try { return await api<Location>(`storage-locations/${id}`, {signal:controller.signal}); }
-      catch { if (!controller.signal.aborted) unavailableLocations.current.add(id); return null; }
+      catch { if (!controller.signal.aborted) setUnavailableLocations(before => new Set([...before, id])); return null; }
     })).then(places => {
       if (!controller.signal.aborted) setRelatedLocations(before => mergeLocations(before, places.filter((place): place is Location => place !== null)));
     });
@@ -204,6 +206,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     try {
       if (kind === 'locations') {
         const result = await api<Location[]>(`storage-locations?limit=100&offset=${locationOffset}`);
+        setUnavailableLocations(before => { const remaining = new Set(before); for (const place of result) remaining.delete(place.id); return remaining; });
         setLocations(before => mergeLocations(before, result)); setLocationOffset(before => before + result.length); setMoreLocations(result.length === 100);
       } else {
         const result = await api<Movement[]>(`inventory/${copyId}/locations?limit=11&offset=${moves.length}`);
@@ -220,9 +223,9 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         api<InventoryCopy>(`inventory/${copyId}`), api<Photo[]>(`inventory/${copyId}/photos`),
       ]);
       const location = record.storage_location_id
-        ? await api<Location>(`storage-locations/${record.storage_location_id}`).catch(() => null)
+        ? await api<Location>(`storage-locations/${record.storage_location_id}`).catch(() => { setUnavailableLocations(before => new Set([...before, record.storage_location_id!])); return null; })
         : null;
-      if (location) setRelatedLocations(before => mergeLocations(before, [location]));
+      if (location) { setUnavailableLocations(before => new Set([...before].filter(id => id !== location.id))); setRelatedLocations(before => mergeLocations(before, [location])); }
       setInspectedLocation(record.storage_location_id);
       setInspectionPhotos(images); setInspected(record);
     } catch (problem) { setError(errorText(problem)); }
@@ -231,8 +234,9 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   function reloadCopy(){if((detailsState.current.dirty||detailsState.current.uncertain||otherDirty||file||name||parent)&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
   return <section className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview?<span role="status">Save needs review</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error} onClick={reloadCopy}>Reload copy</button></div>
+    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview?<span role="status">Save needs review</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
     {error && <p className="error" role="alert">{error}</p>}
+    {locationReadFailed && <p className="error" role="alert">Some location names could not be loaded. Reload this copy to try again.</p>}
     {review && <section className="save-inspection" aria-label="Save recovery"><p>Inspect the saved record before replacing your draft.</p>{requestedLocation!==null&&<p>Requested location: <strong>{locationName(requestedLocation)}</strong></p>}{file&&<p>Selected photo: <strong>{file.name}</strong>. Compare it with the saved photos before uploading again.</p>}<button type="button" disabled={busy||readBusy} onClick={inspectSavedCopy}>Inspect saved details</button>{inspected&&<><h3>Saved record — separate from your draft</h3><dl className="copy-summary"><dt>Storage</dt><dd>{locationName(inspectedLocation)}</dd><dt>Title</dt><dd>{copyName(inspected)}</dd><dt>Collection</dt><dd>{inspected.custom_collection_name||types?.[inspected.collection_type]?.label||inspected.collection_type}</dd><dt>Barcode</dt><dd>{inspected.barcode?.value?`${inspected.barcode.value} · ${inspected.barcode.format}${inspected.barcode.supplement?` · ${inspected.barcode.supplement}`:''}`:'Not entered'}</dd><dt>Edition</dt><dd>{inspected.edition_label||'Not entered'}</dd>{Object.entries({...inspected.record_details,...inspected.comic_details,...inspected.movie_details,...inspected.custom_details}).map(([key,value])=><Fragment key={key}><dt>{types&&Object.values(types).flatMap(t=>t.fields).find(f=>f.key===key)?.label||key.replaceAll('_',' ')}</dt><dd>{value===null?'Not recorded':Array.isArray(value)?value.join(', ')||'None selected':typeof value==='boolean'?(value?'Yes':'No'):value||'Not entered'}</dd></Fragment>)}</dl><h4>Saved photos of your copy</h4>
     <CopyPhotos images={inspectionPhotos} copy={inspected} />
     <p>Saved catalog covers: {inspectionPhotos.filter(photo=>photo.role==='catalog_cover').length}</p>{inspectionPhotos.filter(photo=>photo.role==='catalog_cover').map(photo=><figure key={photo.id} className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt="Saved catalog artwork"/><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>)}<p className="hint">Your draft is still preserved. Use Reload copy above only after inspection; it replaces the local draft with the saved record.</p></>}</section>}

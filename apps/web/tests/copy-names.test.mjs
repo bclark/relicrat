@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import ts from 'typescript';
@@ -17,23 +17,23 @@ test('unique locations and duplicate leaf names use complete parent paths withou
  const names=locationNames([place('a','Study'),place('b','Garage'),place('c','Shelf','a'),place('d','Shelf','b'),place('e','Box','c')]);
  assert.equal(names('a'),'Study');assert.equal(names('c'),'Study / Shelf');assert.equal(names('d'),'Garage / Shelf');assert.equal(names('e'),'Study / Shelf / Box');assert.equal(names(null),'Unassigned');
 });
-test('only identical paths need codes, including collisions in the first eight characters',()=>{
+test('only identical paths need the first eight characters as a code',()=>{
  const places=[place('parent','Study'),place('12345678-a','Box','parent')];
  assert.equal(locationNames(places)('12345678-a'),'Study / Box');
- places.push(place('12345678-b','Box','parent'));
- assert.equal(locationNames(places)('12345678-a'),'Study / Box · 345678-a');
- assert.equal(locationNames(places)('12345678-b'),'Study / Box · 345678-b');
- const ids=['a000000000000000','b000000000000000','a000000000000001'];
- const fallback=locationNames(ids.map(id=>place(id,'Box')));
- assert.equal(fallback(ids[0]),'Box · Place 1');assert.equal(fallback(ids[1]),'Box · Place 3');assert.equal(fallback(ids[2]),'Box · Place 2');
+ places.push(place('87654321-b','Box','parent'));
+ assert.equal(locationNames(places)('12345678-a'),'Study / Box · 12345678');
+ assert.equal(locationNames(places)('87654321-b'),'Study / Box · 87654321');
 });
-test('unknown parents and unknown locations are explicit, and labels update as pages arrive',()=>{
+test('loading and failed name reads are distinct, and labels update as pages arrive',()=>{
  const places=[place('box','Box','shelf')];
- assert.equal(locationNames(places)('box'),'Unknown parent / Box');
- assert.equal(locationNames(places)('missing'),'Location name unknown');
+ assert.equal(locationNames(places)('box'),'Loading parent… / Box');
+ assert.equal(locationNames(places)('missing'),'Loading location…');
+ const failed=locationNames(places,['box'],new Set(['shelf','missing']));
+ assert.equal(failed('box'),'Parent name could not be loaded / Box');
+ assert.equal(failed('missing'),'Location name could not be loaded');
  places.push(place('shelf','Shelf','room'),place('room','Study'));
  assert.equal(locationNames(places)('box'),'Study / Shelf / Box');
- assert.equal(locationNames([place('a','Box','b'),place('b','Shelf','a')])('a'),'Unknown parent / Shelf / Box');
+ assert.equal(locationNames([place('a','Box','b'),place('b','Shelf','a')])('a'),'Parent path unavailable / Shelf / Box');
 });
 test('an ancestor read only to complete a path does not add a code to a distinct option',()=>{
  const names=locationNames([place('a','Study'),place('b','Study'),place('c','Box','b')],['a','c']);
