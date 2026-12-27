@@ -1,5 +1,5 @@
 'use client';
-import {Fragment,useEffect,useRef,useState,type MutableRefObject} from 'react';
+import {Fragment,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject} from 'react';
 import CollectionFilter from './collection-filter';
 import { GameContentsFields } from './game-contents';
 import ObservationInput from './observation-input';
@@ -9,11 +9,13 @@ import type {SavedCollection} from './custom-collections';
 import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type RunSave} from '../lib/inventory-client';
 
 export type IntakeStart={target:string;scope:string;name:string;entryId?:string;sequence:number};
+// signOut is the Sign out button once the collector has agreed to leave an unclear save.
+export type UnclearSave={active:boolean;signOut:HTMLButtonElement|null};
 type Candidate={id:string;title:string;description:string;source_url:string;cover_url:string|null;fields:Record<string,string>};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
-type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
+type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
 
-export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,close,check,saved,openCopy}:Props){
+export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,unclearSave,close,check,saved,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
  const [target,setTarget]=useState('other'),[scope,setScope]=useState(''),[scopeName,setScopeName]=useState('All items');
  const [values,setValues]=useState<Record<string,string>>({}),[customValues,setCustomValues]=useState<CustomValues>({}),[custom,setCustom]=useState<SavedCollection|null>(null);
@@ -32,7 +34,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   setOwnedError(false);
  }
  const [definitionVersion,setDefinitionVersion]=useState(0),[loading,setLoading]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[error,setError]=useState(''),[lookupError,setLookupError]=useState(''),[uncertain,setUncertain]=useState(false),[completed,setCompleted]=useState<InventoryCopy|null>(null);
- const heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLParagraphElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
+ const heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLDivElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
  const customId=target.startsWith('custom:')?target.slice(7):'';
  const definition=customId?null:types?.[target as CollectionTypeId];
  const name=customId?custom?.name||'Selected collection':definition?.plural_label||'Selected collection';
@@ -40,6 +42,13 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  const locked=busy||uncertain||loading;
  function canReplace(){return !uncertain&&!busy&&(!dirty||window.confirm('Discard this unfinished item and start in another collection?'));}
  guard.current=()=>!busy;
+ useLayoutEffect(()=>{unclearSave.current={active:uncertain,signOut:null};return()=>{unclearSave.current={active:false,signOut:null};};},[uncertain]);
+ useEffect(()=>{
+  if(!uncertain)return;
+  // Sign out has already asked. Its button is enabled again if signing out fails, which restores this warning.
+  function warn(e:BeforeUnloadEvent){if(!unclearSave.current.signOut?.disabled){e.preventDefault();e.returnValue='';}}
+  window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
+ },[uncertain]);
  function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualOpen(false);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);}
  useEffect(()=>{
   if(!types||!settings||!visible||!start.sequence||lastStart.current===start.sequence)return;
@@ -179,7 +188,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  <form aria-label="Add an item" onSubmit={e=>{e.preventDefault();void submit();}}><fieldset disabled={locked||(!definition&&!custom)}>
  {customId?<>{input('title')}{customFields.map(field=><CustomField key={field.id} field={field} value={customValues[field.id]} change={value=>setCustomValues(old=>replaceCustomValue(old,field.id,value))}/>)}{removedFields.map(id=><p role="status" key={id}>{fieldLabels.current[id]||'A removed field'} is no longer in this collection, so “{customValueText(enteredCustom[id])}” will not be saved. Add it to Notes to keep it.</p>)}<label htmlFor="custom-intake-notes">Notes (optional)</label><textarea id="custom-intake-notes" maxLength={10000} rows={3} value={values.notes||''} onChange={e=>edit('notes',e.target.value)}/></>:<>{definition?.entry_order.filter(key=>key!=='notes'&&key!=='edition').map(input)}<details><summary>More details (optional)</summary>{definition?.id==='game'&&<GameContentsFields value={gameContents} change={setGameContents}/>}{definition?.entry_order.filter(key=>key==='notes'||key==='edition').map(input)}</details></>}
  <div className="intake-actions"><button className="primary" type="submit" disabled={!values.title?.trim()||checkingOwned||ownedMatches.length>0}>{busy?'Saving…':'Save item'}</button></div><p className="hint">Photos and storage can be added after saving.</p></fieldset></form>
- {uncertain&&<p ref={unclear} tabIndex={-1} role="alert" className="error">Saving needs confirmation. Inspect the collection before creating another copy. <button type="button" disabled={busy} onClick={()=>check(target)}>Check collection</button> <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Only clear this draft after inspecting the collection for the original save. Clear the inspected draft?')){setUncertain(false);clear();requestAnimationFrame(()=>heading.current?.focus());}}}>Clear inspected draft</button></p>}
+ {uncertain&&<div ref={unclear} tabIndex={-1} role="alert" className="error">Saving needs confirmation. Inspect the collection before creating another copy.<div className="intake-actions"><button type="button" disabled={busy} onClick={()=>check(target)}>Check collection</button><button type="button" disabled={busy} onClick={()=>{if(window.confirm('Only clear this draft after inspecting the collection for the original save. Clear the inspected draft?')){setUncertain(false);clear();requestAnimationFrame(()=>heading.current?.focus());}}}>Clear inspected draft</button></div></div>}
  </>}{error&&<p role="alert" className="error">{error}{customId&&!uncertain&&<button type="button" disabled={busy||loading} onClick={()=>setDefinitionVersion(v=>v+1)}>Reload field controls</button>}</p>}
  </section>;
 }

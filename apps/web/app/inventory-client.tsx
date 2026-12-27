@@ -1,6 +1,6 @@
 'use client';
 
-import ItemIntake,{type IntakeStart} from './item-intake';
+import ItemIntake,{type IntakeStart,type UnclearSave} from './item-intake';
 import SignOut from './sign-out';
 import CollectionManager from './collection-manager';
 import CollectionFilter from './collection-filter';
@@ -49,7 +49,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const [collectionName,setCollectionName]=useState('');
   const [detailOpen,setDetailOpen]=useState(false);
   const [view,setView]=useState<'list'|'bricks'>('list');
-  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true);
+  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>({active:false,signOut:null});
   const [intakeStart,setIntakeStart]=useState<IntakeStart>({target:'',scope:'',name:'All items',sequence:0});
   const [locationBrowse,setLocationBrowse]=useState<{path:Location[];unassigned?:boolean}|null>(null);
   const [locationEditor,setLocationEditor]=useState<'create'|'edit'|null>(null);
@@ -251,7 +251,14 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const filterCount=Number(!locationBrowse&&!!storageFilter)+Number(grouped)+Number(!grouped&&!!activeSort);
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   return (
-    <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest('a.brand,button');if((target?.matches('a.brand')||target?.textContent==='Sign out')&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();}}}>
+    <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
+        // Leaving would drop an unclear Add an item save and its lock, so the brand link returns to it.
+        if(unclearSave.current.active&&target?.matches('a.brand')){event.preventDefault();event.stopPropagation();setSettingsPanel(null);startIntake();return;}
+        if((target?.matches('a.brand')||target?.textContent==='Sign out')&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();return;}
+        if(unclearSave.current.active&&target?.textContent==='Sign out'){
+          if(window.confirm('Your last Add an item save is not confirmed. Signing out discards its draft. Sign out without checking the collection?'))unclearSave.current.signOut=target as HTMLButtonElement;
+          else{event.preventDefault();event.stopPropagation();}
+        }}}>
       <a className="skip-link" href={intakeVisible?"#add-find":detailOpen?"#record-title":phone&&showingPhoneHome?"#collection-home-title":"#collection-title"}>Skip to main content</a>
       <header className="masthead">
         <a className="brand" href="/">RelicRat</a><span className="brand-tagline">Your collection, one copy at a time.</span>
@@ -293,7 +300,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               setImportsOpen(true);
             }}>Start a CSV import</button>}
           </aside>
-          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={()=>changed()}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} unclearSave={unclearSave} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={()=>changed()}/>
           <section className="collection" hidden={intakeVisible} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&viewControls}</div>

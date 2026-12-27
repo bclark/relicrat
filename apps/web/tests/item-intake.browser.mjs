@@ -27,7 +27,7 @@ async function assertUnclear(page,title){
  const intake=page.locator('.item-intake'),message=intake.getByRole('alert');
  await message.waitFor();
  assert.equal(await message.count(),1);
- assert.equal(await message.innerText(),unclearMessage+' Check collection Clear inspected draft');
+ assert.equal((await message.innerText()).replace(/\s+/g,' '),unclearMessage+' Check collection Clear inspected draft');
  assert.equal(await intake.getByRole('button',{name:'Retry same save',exact:true}).count(),0);
  assert.equal(await page.locator('#find-title').inputValue(),title);
  const save=intake.getByRole('button',{name:'Save item',exact:true});
@@ -98,6 +98,91 @@ test(`unclear ${kind} save with a ${failure} is checked, never resent at ${width
  assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);
  assert.equal(sends,1);
  assert.equal(await rows(),saved);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])
+test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'leaving'):null;
+ const target=collection?'custom:'+collection.id:'record';
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const title='Leaving synthetic '+crypto.randomUUID().slice(0,8);
+ const count=async()=>(await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json()).length;
+ let sends=0,drop=true;
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;if(!drop)return route.continue();
+  assert.ok((await route.fetch()).ok());return route.abort('failed');
+ });
+ await page.reload();
+ const dialogs=[];let accept=false;
+ page.on('dialog',async dialog=>{dialogs.push(dialog.type()+(dialog.type()==='confirm'?': '+dialog.message():''));await(accept?dialog.accept():dialog.dismiss());});
+ // A marker that only a real page load removes.
+ const mark=()=>page.evaluate(()=>{window.samePage=true;}),same=()=>page.evaluate(()=>window.samePage===true);
+ const brand=page.getByRole('link',{name:'RelicRat',exact:true});
+ const messageFocused=()=>page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
+ async function startOver(){await mark();await add(page,target);await page.locator('#find-title').fill(title);await page.getByRole('button',{name:'Save item',exact:true}).click();await assertUnclear(page,title);}
+ async function signOut(){if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();}
+ await startOver();
+
+ const buttons=await Promise.all(['Check collection','Clear inspected draft'].map(name=>page.getByRole('button',{name,exact:true}).boundingBox()));
+ const gap=Math.max(buttons[1].x-buttons[0].x-buttons[0].width,buttons[1].y-buttons[0].y-buttons[0].height);
+ assert.ok(gap>=8,`recovery buttons are ${gap}px apart`);
+ assert.ok(buttons.every(box=>box.height>=44));
+ const shots=process.env.RELICRAT_TEST_ARTIFACTS;
+ if(shots){await mkdir(shots,{recursive:true});await page.screenshot({path:`${shots}/leaving-${kind}-${width}.png`,fullPage:true});}
+
+ // Brand link: from intake, after Check collection, from another collection, an open copy and settings.
+ const from={
+  intake:async()=>{},
+  check:async()=>{await page.getByRole('button',{name:'Check collection',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
+  browse:async()=>{await chooseCollection(page,'movie');},
+  copy:async()=>{await chooseCollection(page,target);if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');await page.getByRole('button',{name:new RegExp(title)}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();},
+  settings:async()=>{if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
+ };
+ for(const go of Object.values(from)){
+  await go();await brand.click();
+  await messageFocused();await assertUnclear(page,title);
+  assert.equal(await same(),true);
+ }
+ assert.deepEqual(dialogs,[]);
+ assert.equal(sends,1);
+
+ // Reload warns; staying keeps the draft.
+ await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
+ await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);
+ assert.equal(await same(),true);await assertUnclear(page,title);
+
+ // Sign out asks once, naming the save. Cancel stays signed in.
+ const question='confirm: Your last Add an item save is not confirmed. Signing out discards its draft. Sign out without checking the collection?';
+ let logouts=0;await page.route('**/api/v1/auth/logout',route=>{logouts++;return logouts===1?route.fulfill({status:503,json:{}}):route.continue();});
+ await signOut();
+ assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await assertUnclear(page,title);
+ // A failed sign-out leaves the save protected.
+ accept=true;
+ if(width<760)await page.keyboard.press('Escape');
+ await signOut();await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ assert.deepEqual(dialogs.splice(0),[question]);
+ accept=false;
+ await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
+ await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(),true);
+
+ // After Clear inspected draft, neither an ordinary draft nor a normal save warns.
+ accept=true;await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();
+ await page.locator('.item-intake').getByRole('alert').waitFor({state:'detached'});
+ assert.equal(dialogs.splice(0).length,1);
+ await page.locator('#find-title').fill('Ordinary draft');
+ await brand.click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
+ drop=false;await mark();await add(page,target);
+ await page.locator('#find-title').fill(title+' saved');await page.getByRole('button',{name:'Save item',exact:true}).click();
+ await page.getByRole('heading',{name:title+' saved added.',exact:true}).waitFor();
+ await page.reload();
+ assert.deepEqual(dialogs,[]);assert.equal(sends,2);assert.equal(await count(),2);
+
+ // Accepting Sign out leaves after that one question.
+ drop=true;await startOver();await signOut();await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,[question]);assert.equal(sends,3);
 });
 test('a custom 409 does not prove that nothing was saved, so it stays unclear',async t=>{
  const {page,context}=await setup(t);const collection=await customCollection(context,'conflict');let sends=0;
