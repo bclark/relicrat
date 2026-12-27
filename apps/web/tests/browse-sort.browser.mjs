@@ -37,11 +37,14 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
 
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
-  const errors=[];
+  const errors=[],groupReads=[];
+  page.on('request',request=>{const url=new URL(request.url());if(url.pathname.endsWith('/collection-groups')||url.searchParams.has('group'))groupReads.push(url);});
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
   await page.getByRole('navigation',{name:'Collections'}).getByRole('button',{name:'Albums',exact:true}).tap();
-  await page.getByRole('searchbox',{name:'Find a copy'}).fill(prefix);
+  assert.equal(await page.getByRole('searchbox').getAttribute('placeholder'),'Title, artist, studio or barcode');
+  for(const label of await page.locator('label[for="query"]').all())assert.equal(await label.isVisible(),true);
+  await page.getByRole('searchbox',{name:'Find a copy by title, artist, studio or barcode',exact:true}).fill(prefix);
   await page.getByRole('button',{name:'Search',exact:true}).tap();
   await page.getByRole('button',{name:'Filters',exact:true}).tap();
   await page.getByLabel('Sort copies').selectOption('title');
@@ -69,7 +72,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   }
 
   await blue.tap();
-  await page.getByRole('heading',{name:longTitle,exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Mira Vale \u2014 '+longTitle,exact:true}).waitFor();
   await page.getByRole('button',{name:'Back to collection',exact:true}).tap();
   await page.getByText('Page 2',{exact:true}).waitFor();
   await page.waitForFunction(id=>document.activeElement?.id===id,'copy-row-'+variants[0].id);
@@ -89,13 +92,40 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   await page.getByRole('button',{name:'Clear storage filter',exact:true}).tap();
 
   await page.setViewportSize({width:1440,height:1050});
+  const add=page.getByRole('button',{name:'Add an item',exact:true});
+  await add.focus();
+  for(const expected of ['query','search-submit','collection-storage-filter','collection-browse-view','copy-sort']){
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id||document.activeElement?.textContent),expected==='search-submit'?'Search':expected);
+  }
+  const searchBox=await page.locator('#query').boundingBox(),storageBox=await page.locator('#collection-storage-filter').boundingBox(),modeBox=await page.locator('#collection-browse-view').boundingBox();
+  assert.ok(searchBox.y<modeBox.y&&storageBox.y<modeBox.y);
+  assert.ok(searchBox.x<storageBox.x);
   await page.getByLabel('Browse view').selectOption('groups');
+  assert.equal(await page.getByLabel('Sort copies').count(),0);
+  await page.locator('.collection-group-toggle').filter({hasText:'Mira Vale'}).click();
+  await page.locator('.collection-group-members .copy-row').first().waitFor();
+  assert.ok(groupReads.length>=2);
+  assert.ok(groupReads.every(url=>!url.searchParams.has('sort')),'Hidden sort never enters group or member queries');
+  if(process.env.RELICRAT_SCREENSHOTS)await page.screenshot({path:process.env.RELICRAT_SCREENSHOTS+'/grouped-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Filters',exact:true}).tap();
+  assert.equal(await page.getByLabel('Browse view').inputValue(),'groups');
+  assert.equal(await page.getByLabel('Sort copies').count(),0);
+  await page.setViewportSize({width:1440,height:1050});
+  await page.getByLabel('Browse view').selectOption('copies');
+  assert.equal(await page.getByLabel('Sort copies').inputValue(),'title');
   await page.getByLabel('Sort copies').selectOption('artist');
-  assert.equal(await page.getByLabel('Browse view').inputValue(),'copies');
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.getByLabel('Sort copies').inputValue(),'artist');
+  await page.setViewportSize({width:1440,height:1050});
   await rows.first().filter({hasText:'Mira Vale'}).waitFor();
   await page.getByRole('button',{name:'List',exact:true}).click();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(process.env.RELICRAT_SCREENSHOTS)
     await page.screenshot({path:process.env.RELICRAT_SCREENSHOTS+'/sorted-list-desktop.png'});
+  await page.getByRole('navigation',{name:'Collections'}).getByRole('button',{name:'All items',exact:true}).click();
+  await page.getByLabel('Browse view').selectOption('groups');
+  assert.equal(await page.getByRole('group',{name:'Collection view',exact:true}).count(),0);
   assert.deepEqual(errors,[]);
 });

@@ -1928,3 +1928,35 @@ test('copy record: long unbroken parent paths wrap in every location display',as
  await checkWidths([current,history,requested,inspected]);assert.equal(state.writes.filter(write=>write.path.endsWith('/location')).length,2);
  if(process.env.RELICRAT_SCREENSHOTS){const dir=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(dir,{recursive:true});for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await page.screenshot({path:dir+`/rat13-r2-long-path-${width}.png`,fullPage:true});}}
 });
+
+
+for(const width of [1440,390])test(`browse location lines distinguish every item type and unknown names at ${width}px`,async t=>{
+ const place='SyntheticArchive'.repeat(16),custom={id:id(900),name:'Synthetic custom collection'};
+ const copies=['record','comic','movie','game','other','custom'].flatMap((type,index)=>{
+  const extra=type==='custom'?{custom_collection_id:custom.id,custom_collection_name:custom.name}:{collection_type:type};
+  return [copy(100+index*3,`Synthetic ${type} placed`,{...extra,storage_location_id:id(600),storage_location_name:place}),
+   copy(101+index*3,`Synthetic ${type} unassigned`,extra),
+   copy(102+index*3,`Synthetic ${type} unknown`,{...extra,storage_location_id:id(601)})];
+ });
+ const {page}=await fixture(t,{copies,customCollections:[custom]});
+ await page.setViewportSize({width,height:1050});
+ if(width===390)await chooseCollection(page,'');
+ const rows=page.locator('.collection .copy-row');await rows.first().waitFor();
+ assert.equal(await rows.count(),18);
+ for(const item of copies){
+  const location=page.locator('#copy-row-'+item.id+' .copy-location');
+  assert.equal(await location.isVisible(),true);
+  assert.equal(await location.textContent(),item.storage_location_name||(item.storage_location_id?'Location assigned':'Unassigned'));
+  if(width===390){
+   const name=await page.locator('#copy-row-'+item.id+' strong').boundingBox(),line=await location.boundingBox();
+   assert.ok(line.y>name.y);
+   assert.equal(await location.evaluate(el=>getComputedStyle(el).whiteSpace),'normal');
+   if(item.storage_location_name)assert.ok(line.height>30,'Long location wraps');
+  }
+ }
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS,`rat19-all-types-${width}.png`),fullPage:true});}
+ await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+ assert.equal(await page.locator('.copy-select-control').count(),18);
+ assert.equal(await rows.locator('.copy-location').filter({hasText:'Unassigned'}).count(),6);
+});

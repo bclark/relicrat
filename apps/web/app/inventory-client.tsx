@@ -319,7 +319,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
     event.preventDefault(); setQuery(draftQuery.trim()); setPage(0); changed();
   }
   const showingPhoneHome=phoneHome&&!intakeVisible&&!detailOpen;
-  const filterCount=Number(!locationBrowse&&!!storageFilter)+Number(grouped)+Number(!grouped&&!!activeSort);
+  const filterCount=Number(!locationBrowse&&!!storageFilter)+Number(!grouped&&!!activeSort);
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   return (
     <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
@@ -387,7 +387,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
           <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} unclearSave={unclearSave} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy}/>
           <section className="collection" hidden={intakeVisible} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
-            <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&viewControls}</div>
+            <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&(!grouped||!!typeFilter)&&viewControls}</div>
             {locationBrowse&&<>
               {!locationIndex&&<button className="text-button" type="button" disabled={busy} onClick={()=>browseLocations(locationBrowse.path.slice(0,-1))}>
                 {locationBrowse.path.length>1?`Back to ${locationBrowse.path.at(-2)?.name}`:'All locations'}
@@ -423,26 +423,26 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
             <div className={`inventory-results ${view}`}>
             <div className="browse-toolbar">
             <form className="search" onSubmit={search} aria-label="Search inventory">
-              <label htmlFor="query">Find a copy</label>
-              <div className="search-controls"><input id="query" ref={searchInput} type="search" maxLength={200} value={draftQuery} onChange={e => setDraftQuery(e.target.value)} placeholder={phone?"Find items":"Title, artist, studio or barcode"} disabled={busy} /><button type="submit" disabled={busy}>Search</button></div>
+              <div className="search-label"><label htmlFor="query">Find a copy</label>{phone&&<label htmlFor="query" className="phone-search-hint"> by title, artist, studio or barcode</label>}</div>
+              <div className="search-controls"><input id="query" ref={searchInput} type="search" maxLength={200} value={draftQuery} onChange={e => setDraftQuery(e.target.value)} placeholder="Title, artist, studio or barcode" disabled={busy} /><button type="submit" disabled={busy}>Search</button></div>
             </form>
-            {phone&&viewControls}
+            {phone&&(!grouped||!!typeFilter)&&viewControls}
             <button type="button" className="phone-filters quiet" ref={phoneFilters} aria-expanded={filtersOpen} aria-controls="browse-options" onClick={()=>setFiltersOpen(open=>!open)}>Filters{filterCount?` (${filterCount})`:''}</button>
             <div id="browse-options" className="browse-options" data-expanded={filtersOpen}>
               {!locationBrowse&&<div className="storage-filter"><StorageFilter value={storageFilter} change={(id,label)=>{setStorage({id,label});setPage(0);}} busy={busy} refresh={refresh} /></div>}
               <div className="browse-mode"><label htmlFor="collection-browse-view">Browse view</label><select id="collection-browse-view" value={grouped?'groups':'copies'} disabled={busy} onChange={event=>{setSelecting(false);setBrowseView(event.target.value as 'groups'|'copies');setPage(0);}}><option value="groups" disabled={!!locationBrowse||!!importBatchId||!!customCollectionId||!!typeFilter&&!types?.[typeFilter]?.grouping}>Grouped collection</option><option value="copies">Individual copies</option></select></div>
-              <div className="browse-sort">
+              {!grouped&&<div className="browse-sort">
                 <label htmlFor="copy-sort">Sort copies</label>
-                <select id="copy-sort" value={grouped?'':activeSort} disabled={busy} onChange={event=>{
+                <select id="copy-sort" value={activeSort} disabled={busy} onChange={event=>{
                   const order=event.target.value as Sort;
-                  if(grouped||order!==activeSort){setLoading(true);setSort(order);setBrowseView('copies');setPage(0);}
+                  if(order!==activeSort){setLoading(true);setSort(order);setBrowseView('copies');setPage(0);}
                 }}>
-                  <option value="">{grouped?'Sort individual copies':'Default order'}</option>
+                  <option value="">Default order</option>
                   <option value="recent">Recently added</option>
                   <option value="title">{titleSort}</option>
                   {typeFilter==='record'&&<option value="artist">Artist A–Z</option>}
                 </select>
-              </div>
+              </div>}
             </div>
             </div>
             {(query||(!locationBrowse&&storageFilter)||(!grouped&&activeSort))&&<div className="browse-active" aria-label="Active browse options">
