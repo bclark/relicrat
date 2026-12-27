@@ -140,7 +140,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     const missing = [...new Set([
       ...knownLocations.map(place => place.parent_id),
       ...moves.flatMap(move => [move.before_location_id, move.after_location_id]),
-      inspectedLocation,
+      copy?.storage_location_id, inspectedLocation,
     ].filter((id): id is string => !!id && !known.has(id) && !unavailableLocations.has(id)))];
     if (!missing.length) return;
     void Promise.all(missing.map(async id => {
@@ -150,7 +150,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       if (!controller.signal.aborted) setRelatedLocations(before => mergeLocations(before, places.filter((place): place is Location => place !== null)));
     });
     return () => controller.abort();
-  }, [locations, relatedLocations, moves, inspectedLocation]);
+  }, [locations, relatedLocations, moves, inspectedLocation, copy?.storage_location_id]);
   async function upload(event: FormEvent) {
     event.preventDefault();
     if (!file || locked) return;

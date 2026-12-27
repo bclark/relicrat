@@ -15,6 +15,9 @@ type Candidate={id:string;title:string;description:string;source_url:string;cove
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
 type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
 
+const fieldsChanged='Item not saved. The fields in this collection changed. ';
+const reloadChangedFields=fieldsChanged+'Reload them, then review your draft.',reviewChangedFields=fieldsChanged+'Review your draft, then save it.';
+
 export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,unclearSave,close,check,saved,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
  const [target,setTarget]=useState(''),[scope,setScope]=useState(''),[scopeName,setScopeName]=useState('All items');
@@ -38,6 +41,8 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  }
  const [definitionVersion,setDefinitionVersion]=useState(0),[loading,setLoading]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[error,setError]=useState(''),[lookupError,setLookupError]=useState(''),[uncertain,setUncertain]=useState(false),[saving,setSaving]=useState(false),[completed,setCompleted]=useState<InventoryCopy|null>(null);
  const heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLDivElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
+ // A checklist entry fills the title once per opening. A field recheck also needs to know what was saved or loaded since it started.
+ const entryUsed=useRef(0),savedItems=useRef(0),loadedRevision=useRef(0),refusedRevision=useRef(0);
  const customId=target.startsWith('custom:')?target.slice(7):'';
  const definition=customId?null:types?.[target as CollectionTypeId];
  const name=customId?custom?.name||'Selected collection':definition?.plural_label||'Selected collection';
@@ -72,8 +77,8 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   // Recheck on reopening, but keep a loaded draft usable while the read is pending or fails.
   const loaded=custom?.id===customId;
   if(!loaded)setCustom(null);
-  const c=new AbortController();setLoading(!loaded);setError('');
-  api<SavedCollection>(`custom-collections/${customId}`,{signal:c.signal}).then(value=>{if(c.signal.aborted||unclearSave.current==='unclear')return;for(const field of value.proposal.type_definition.optional_fields)fieldLabels.current[field.id]=field.label;setCustom(value);if(start.entryId&&start.target===target){const entry=value.proposal.collection.checklist.find(e=>e.id===start.entryId);if(entry&&entry.title.length<=value.proposal.type_definition.title.max_length)setValues(old=>({...old,title:old.title||entry.title}));else setError('The checklist entry is unavailable or its title is too long. Enter a title and review the checklist after saving.');}}).catch(e=>{if(!c.signal.aborted&&unclearSave.current!=='unclear')setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
+  const c=new AbortController(),savedBefore=savedItems.current;setLoading(!loaded);setError('');
+  api<SavedCollection>(`custom-collections/${customId}`,{signal:c.signal}).then(value=>{if(c.signal.aborted||unclearSave.current==='unclear')return;for(const field of value.proposal.type_definition.optional_fields)fieldLabels.current[field.id]=field.label;setCustom(value);loadedRevision.current=value.type_revision;if(value.type_revision>refusedRevision.current)setError(old=>old===reloadChangedFields?'':old);if(start.entryId&&start.target===target&&entryUsed.current!==start.sequence){entryUsed.current=start.sequence;const entry=value.proposal.collection.checklist.find(e=>e.id===start.entryId);if(entry&&entry.title.length<=value.proposal.type_definition.title.max_length)setValues(old=>({...old,title:old.title||entry.title}));else setError('The checklist entry is unavailable or its title is too long. Enter a title and review the checklist after saving.');}}).catch(e=>{if(!c.signal.aborted&&unclearSave.current!=='unclear'&&savedItems.current===savedBefore)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
  },[customId,start.sequence,definitionVersion,uncertain]);
  useEffect(()=>{if(!visible){lookupRequest.current?.abort();setLookupBusy(false);}return()=>lookupRequest.current?.abort();},[visible]);
  useEffect(()=>()=>ownedRequest.current?.abort(),[]);
@@ -138,12 +143,16 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   if(customId&&!loading&&!custom){setError('The collection fields could not be loaded. Reload them before saving this item.');requestAnimationFrame(()=>reloadFields.current?.focus());return;}
   if(submitting.current||busy||loading||checkingOwned||ownedMatches.length>0||uncertain||!values.title?.trim()||(!customId&&!definition)||(customId&&!custom))return;
   const payload=customId?{request_id:crypto.randomUUID(),title:values.title.trim(),description:values.notes?.trim()||null,custom_details:Object.fromEntries(Object.entries(enteredCustom).filter(([id])=>!removedFields.includes(id))),expected_type_revision:custom!.type_revision}:{title:values.title.trim(),description:values.notes?.trim()||null,collection_type:definition!.id,...(definition!.id==='game'?{game_contents:gameContents}:{}),barcode:reading,edition_label:values.edition?.trim()||null,record_details:definition!.id==='record'?{artist:values.artist?.trim()||null,format:values.format?.trim()||null}:{},comic_details:definition!.id==='comic'?{issue_number:values.issue_number?.trim()||null,publisher:values.publisher?.trim()||null}:{},movie_details:definition!.id==='movie'?{media_format:values.media_format?.trim()||null,studio:values.studio?.trim()||null}:{},catalog_cover:includeCover&&coverReady&&candidate?{provider:definition!.lookup!.provider,candidate_id:candidate.id}:null};
-  submitting.current=true;setSaving(true);lookupRequest.current?.abort();setLookupBusy(false);
-  try{await runSave(async()=>{setError('');const copy=await api<InventoryCopy>(customId?`custom-collections/${customId}/copies`:'inventory',jsonSave(payload));clear();setCompleted(copy);saved(copy);requestAnimationFrame(()=>heading.current?.focus());});}catch(e){
+  submitting.current=true;entryUsed.current=start.sequence;setSaving(true);lookupRequest.current?.abort();setLookupBusy(false);
+  try{await runSave(async()=>{setError('');const copy=await api<InventoryCopy>(customId?`custom-collections/${customId}/copies`:'inventory',jsonSave(payload));savedItems.current++;clear();setCompleted(copy);saved(copy);requestAnimationFrame(()=>heading.current?.focus());});}catch(e){
    // A custom 409 means this save's identifier is already on a copy, so it does not prove that nothing was saved.
    if(e instanceof ApiError&&(e.uncertain||(customId&&e.status===409))){setUncertain(true);requestAnimationFrame(()=>unclear.current?.focus());}
    // 412 is answered before anything is written.
-   else setError(customId&&e instanceof ApiError&&e.status===412?'Item not saved. The fields in this collection changed. Reload them, then review your draft.':errorText(e));
+   else if(customId&&e instanceof ApiError&&e.status===412){
+    // A recheck can bring the new fields before the refusal arrives, so there may be nothing left to reload.
+    refusedRevision.current=custom!.type_revision;
+    setError(loadedRevision.current>refusedRevision.current?reviewChangedFields:reloadChangedFields);
+   }else setError(errorText(e));
   }finally{submitting.current=false;setSaving(false);}
  }
  function input(key:string){
@@ -212,6 +221,6 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  {customId?<>{customFields.map(field=><CustomField key={field.id} field={field} value={customValues[field.id]} change={value=>setCustomValues(old=>replaceCustomValue(old,field.id,value))}/>)}{removedFields.map(id=><p role="status" key={id}>{fieldLabels.current[id]||'A removed field'} is no longer in this collection, so “{customValueText(enteredCustom[id])}” will not be saved. Add it to Notes to keep it.</p>)}<label htmlFor="custom-intake-notes">Notes (optional)</label><textarea id="custom-intake-notes" maxLength={10000} rows={3} value={values.notes||''} onChange={e=>edit('notes',e.target.value)}/></>:<>{definition?.entry_order.filter(key=>key!=='title'&&key!=='notes'&&key!=='edition').map(input)}{definition&&<details><summary>More details (optional)</summary>{definition.id==='game'&&<GameContentsFields value={gameContents} change={setGameContents}/>}{definition.entry_order.filter(key=>key==='notes'||key==='edition').map(input)}</details>}</>}
  <div className="intake-actions"><button className="primary" type="submit" disabled={!values.title?.trim()||checkingOwned||ownedMatches.length>0}>{busy?'Saving…':'Save item'}</button></div><p className="hint">Photos and storage can be added after saving.</p></fieldset></form>
  {uncertain&&<div ref={unclear} tabIndex={-1} role="alert" className="error">Saving needs confirmation. Inspect the collection before creating another copy.<div className="intake-actions"><button type="button" disabled={busy} onClick={()=>check(target)}>Check collection</button><button type="button" disabled={busy} onClick={()=>{if(window.confirm('Only clear this draft after inspecting the collection for the original save. Clear the inspected draft?')){setUncertain(false);clear();requestAnimationFrame(()=>heading.current?.focus());}}}>Clear inspected draft</button></div></div>}
- </>}{error&&<p role="alert" className="error">{error}{customId&&!uncertain&&<button type="button" ref={reloadFields} disabled={busy||loading} onClick={()=>setDefinitionVersion(v=>v+1)}>Reload field controls</button>}</p>}
+ </>}{error&&<p role="alert" className="error">{error}{customId&&!uncertain&&error!==reviewChangedFields&&<button type="button" ref={reloadFields} disabled={busy||loading} onClick={()=>setDefinitionVersion(v=>v+1)}>Reload field controls</button>}</p>}
  </section>;
 }

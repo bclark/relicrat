@@ -57,3 +57,25 @@ test('collected/pending entries have no add action; stale or oversized checklist
   await page.unroute(`**/api/v1/custom-collections/${collection.id}`);await progress.getByRole('button',{name:'Add this figure: Raphael',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#find-title')?.value==='Raphael');await page.locator('#find-title').fill('Manual after failed suggestion');await intake.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Manual after failed suggestion added.',exact:true}).waitFor();assert.equal((await f.copies()).length,1);assert.deepEqual(f.errors,[]);
  }finally{await f.browser.close();}
 });
+
+test('a checklist title is used once per opening, even after an unclear or overtaking save',async()=>{
+ const f=await setup();const {page,collection,progress}=f;try{
+  const intake=page.locator('.item-intake'),title=page.locator('#find-title'),path=`**/api/v1/custom-collections/${collection.id}`;
+  const answered=()=>page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname===`/api/v1/custom-collections/${collection.id}`);
+  const settled=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  // Clear inspected draft rereads the fields, which must not bring the title back.
+  await page.route(path+'/copies',r=>r.fulfill({status:503,json:{detail:'Synthetic unclear save'}}));
+  await progress.getByRole('button',{name:'Add this figure: Leonardo',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#find-title')?.value==='Leonardo');
+  await intake.getByRole('button',{name:'Save item',exact:true}).click();await intake.getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();
+  page.once('dialog',dialog=>dialog.accept());let read=answered();await intake.getByRole('button',{name:'Clear inspected draft',exact:true}).click();await read;await settled();
+  assert.equal(await title.inputValue(),'');await page.unroute(path+'/copies');
+  // A save that finishes before the recheck uses the entry up as well.
+  await back(page);let release;const gate=new Promise(r=>{release=r;});await page.route(path,async r=>{const response=await r.fetch();await gate;await r.fulfill({response});});
+  await progress.getByRole('button',{name:'Add this figure: Donatello',exact:true}).click();await title.fill('Typed first');
+  await intake.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Typed first added.',exact:true}).waitFor();
+  read=answered();release();await read;await settled();
+  await intake.getByRole('button',{name:'Add another item',exact:true}).click();assert.equal(await title.inputValue(),'');assert.equal((await f.copies()).length,1);
+  // A new opening offers the entry again.
+  await back(page);await progress.getByRole('button',{name:'Add this figure: Donatello',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#find-title')?.value==='Donatello');assert.deepEqual(f.errors,[]);
+ }finally{await f.browser.close();}
+});

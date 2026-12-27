@@ -3,6 +3,7 @@ import {after,before,test} from 'node:test';
 import {mkdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
+import {chooseCollection,skipSetup} from './journey-test-helpers.mjs';
 import {BinaryBitmap,DecodeHintType,HybridBinarizer,QRCodeReader,RGBLuminanceSource} from '@zxing/library';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
@@ -655,4 +656,21 @@ test('audit resolutions validate the observed copies and replay new copy creatio
   assert.equal(copies.length,2);
   assert.equal(copies.find(copy=>copy.id===missing.id).storage_revision,1);
   assert.equal(copies.find(copy=>copy.id===newId).collection_type,'comic');
+});
+
+test('a copy moved elsewhere to a place beyond the first 100 shows its name after saving details',async t=>{
+  const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
+  const post=async(path,data)=>{const response=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(response.ok(),await response.text());return response.json();};
+  await post('auth/login',{password:'synthetic-only-owner-password'});
+  await skipSetup(context.request,base);
+  let last;for(let i=0;i<101;i++)last=await post('storage-locations',{name:`Far shelf ${i}`});
+  const copy=await post('inventory',{title:'Synthetic far copy',collection_type:'other'});
+  const page=await context.newPage();await page.goto(base);await chooseCollection(page,'other');
+  await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic far copy');await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.locator(`#copy-row-${copy.id}`).click();await page.getByText('Current location: Unassigned',{exact:true}).waitFor();
+  await post(`inventory/${copy.id}/location`,{storage_location_id:last.id,expected_storage_revision:0});
+  await page.getByRole('button',{name:'Edit details',exact:true}).click();await page.locator('#copy-title').fill('Synthetic far copy edited');
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await page.getByText(`Current location: ${last.name}`,{exact:true}).waitFor();
+  assert.equal(await page.getByText('Loading location…',{exact:false}).count(),0);
 });
