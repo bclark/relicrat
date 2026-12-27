@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, devices} from 'playwright';
-import {chooseCollection, openDisclosure, showIntake, showTools, skipSetup} from './journey-test-helpers.mjs';
+import {chooseCollection, chooseLocation, openDisclosure, showIntake, showTools, skipSetup} from './journey-test-helpers.mjs';
 
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1', 'Use only the disposable install runner');
 const origin = process.env.RELICRAT_TEST_WEB_URL ?? 'http://127.0.0.1:3000';
@@ -54,7 +54,7 @@ for (const [layout, profile] of [
       assert.equal(location.status(), 201);
       ({id: boxId} = await location.json());
       await page.getByRole('status').filter({hasText: `${box} created.`}).waitFor();
-      await page.getByLabel('Location', {exact: true}).selectOption(boxId);
+      await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
       await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
     }
@@ -99,7 +99,7 @@ for (const [layout, profile] of [
       await page.getByRole('status').filter({hasText: 'Imported 1 physical copy into Video games.'}).waitFor();
       await page.getByRole('button', {name: 'View imported copies', exact: true}).click();
       await page.getByRole('button', {name: `Open ${importedTitle}`, exact: true}).click();
-      await page.getByLabel('Location', {exact: true}).selectOption(boxId);
+      await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
       await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
     }

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
+import { chooseLocation } from './journey-test-helpers.mjs';
 
 const base = process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base && new URL(base).hostname === '127.0.0.1' && new URL(base).port !== '56742',
@@ -89,7 +90,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   await page.getByText('Title A–Z',{exact:true}).filter({visible:true}).first().waitFor();
 
   await filters.tap();
-  await page.getByLabel('Storage location',{exact:true}).selectOption(shelf.id);
+  await chooseLocation(page.getByLabel('Storage location',{exact:true}),shelf.id,'filter locations');
   await page.getByRole('button',{name:'Filters (2)',exact:true}).tap();
   await page.getByRole('status').filter({hasText:'1 copy'}).waitFor();
   await page.getByText(shelf.name,{exact:true}).filter({visible:true}).first().waitFor();

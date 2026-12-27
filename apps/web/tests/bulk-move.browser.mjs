@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {after,before,test} from 'node:test';
 import {chromium} from 'playwright';
-import {chooseCollection} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable synthetic stack');
@@ -60,7 +60,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   async function select(destination,start=true){
    if(start){await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();}
    for(const copy of copies)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
-   await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
+   await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),destination.id);
    if(!capturedSelection){await capture('selection');capturedSelection=true;}
    await page.getByRole('button',{name:'Review move',exact:true}).click();
    await page.locator('h4:focus').filter({hasText:`Review move to ${destination.name}`}).waitFor();
@@ -167,7 +167,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const beginSelection=async()=>{await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
   const pick=async(chosen,destination)=>{
    for(const copy of chosen)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
-   await page.getByLabel('Move selected copies to',{exact:true}).selectOption(destination.id);
+   await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),destination.id);
    await page.getByRole('button',{name:'Review move',exact:true}).click();
   };
   const reviewing=path=>page.getByRole('heading',{name:`Review move to ${path}`,exact:true}).waitFor();
@@ -312,7 +312,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   assert.equal(await page.locator(`#copy-row-${loose.id} .copy-location`).evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');
 
   for(const copy of placed)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
-  const choose=async()=>{await page.getByLabel('Move selected copies to',{exact:true}).selectOption(target.id);await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('h4:focus').filter({hasText:`Review move to ${target.name}`}).waitFor();};
+  const choose=async()=>{await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),target.id);await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('h4:focus').filter({hasText:`Review move to ${target.name}`}).waitFor();};
   await choose();
   const dialog=page.getByRole('dialog',{name:`Review move to ${target.name}`});
   const route=await dialog.locator('.move-route dd').allInnerTexts();
@@ -414,7 +414,7 @@ test('screens stay in collector language and show a code only for copies that re
  await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
  for(const copy of same)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id.slice(0,8)}`,exact:true}).check();
  await page.getByRole('checkbox',{name:`Select ${single.title}`,exact:true}).check();
- await page.getByLabel('Move selected copies to',{exact:true}).selectOption(target.id);
+ await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),target.id);
  await page.getByRole('button',{name:'Review move',exact:true}).click();
  const review=page.locator('.bulk-move-review');await review.waitFor();
  for(const copy of same)await review.getByText(`Copy ${copy.id.slice(0,8)}`,{exact:false}).waitFor();
@@ -468,7 +468,7 @@ test(`Import covers and returns an ${state} across 760px, starting at ${width}px
  for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();
  await page.getByRole('status').filter({hasText:/^2 copies/}).waitFor();
  await press('Select copies to move');await press('Select all copies on this page');
- await page.getByLabel('Move selected copies to',{exact:true}).selectOption(box.id);await press('Review move');
+ await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),box.id);await press('Review move');
  await tick.check();if(state!=='open review')await press('Move 2 copies');
  await kept();
  // The sheet is modal on a phone, so a panel can only be opened over a review from a wider page.

@@ -6,6 +6,12 @@ page. Choose a destination, review each copy and its previous location, tick the
 review confirmation and save. This is an explicit physical move, not a catalog
 change or an import mapping.
 
+A location page also offers **Move existing copies here**. It opens All items for
+selection with that location already chosen as the destination, even when it is
+beyond the first 100 choices. Copies already there are not listed while it stays
+the destination. Review and confirmation are the same. Moving or cancelling returns
+to the location.
+
 Selection is limited to the visible page (currently 20 copies). Search, filter,
 page and data refresh changes clear it. Grouped browsing switches to individual
 copies for selection, starting at page one; selection from individual copies stays
@@ -64,7 +70,8 @@ stale/inactive/missing copies, overlapping batches, renamed or reparented
 destinations and ancestors, and path changes concurrent with a move. The existing agent test
 also denies the new write route.
 
-`apps/web/tests/bulk-move.browser.mjs` uses synthetic data at desktop 1440px and
+`apps/web/tests/after-save.browser.mjs` covers Move existing copies here at 1440px
+and 390px. `apps/web/tests/bulk-move.browser.mjs` uses synthetic data at desktop 1440px and
 mobile 320px. It checks review before save, reopening the inspector, persistence
 after reload, per-copy history, rejection after one external move, a fresh review
 with one unchanged copy, and a committed request whose response is lost. It also

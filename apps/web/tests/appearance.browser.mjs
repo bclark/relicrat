@@ -1,4 +1,4 @@
-import {chooseCollection,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -164,7 +164,7 @@ for(const width of [1440,390]){
   assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Discard the unsaved changes/);await button(page,'Back to collection').click();await opener();
   await button(page,'Back to item').click();await button(page,'Back to collection').click();
 
-  await button(page,'Add an item').click();await page.locator('#find-title').fill('Unfinished synthetic item');
+  await button(page,'Add a copy to '+box.name).click();await page.locator('#intake-destination').selectOption('other');await page.locator('#find-title').fill('Unfinished synthetic item');
   await visit();assert.ok(await page.locator('#find-title').isVisible());assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
   let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
   await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{if(route.request().method()!=='POST')return route.continue();sends++;await held;return route.fulfill({status:502,json:{detail:'Synthetic lost save'}});});
@@ -186,7 +186,7 @@ for(const width of [1440,390]){
   await page.getByRole('status').filter({hasText:/^1 copy/}).waitFor();
   // The phone review sheet is modal, so a panel can only open over it from a wider page.
   await resize(1440);await button(page,'Select copies to move').click();await button(page,'Select all copies on this page').click();
-  await page.getByLabel('Move selected copies to',{exact:true}).selectOption(box.id);await button(page,'Review move').click();
+  await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),box.id);await button(page,'Review move').click();
   const tick=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});await tick.check();
   await openAppearance();await resize(width);await openDisclosure(page,'Import or export a theme');
   assert.deepEqual(await tabStops(page),['appearance','header']);await button(page,'Back to collection').click();
