@@ -1,4 +1,4 @@
-import {chooseCollection,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -337,7 +337,7 @@ for (const [layout, viewport] of [
   await inventory.getByRole('button',{name:'Map imported storage boxes',exact:true}).click();
   const mapping=inventory.getByRole('region',{name:'Map imported storage boxes'});
   await mapping.getByRole('radio',{name:/Synthetic Box · 999 eligible, 1 preserved/}).check();
-  await mapping.getByLabel('Physical location',{exact:true}).selectOption(newShelf.id);
+  await chooseLocation(mapping.getByLabel('Physical location',{exact:true}),newShelf.id);
   await mapping.getByRole('button',{name:'Preview storage mapping',exact:true}).click();
   const assign=mapping.getByRole('button',{name:'Assign 999 copies',exact:true});
   await assign.waitFor();

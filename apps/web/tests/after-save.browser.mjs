@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {chooseCollection} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -74,7 +74,7 @@ for(const width of [1440,390]){
   await button(page,'Upload photo').click();await page.getByText('Uploading photo…',{exact:true}).waitFor();release();
   await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,0,0]);
-  await page.locator('#copy-location').selectOption(box.id);await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
+  await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,1,0]);
 
   // All three ways into the copy come back to the collection.
@@ -114,7 +114,7 @@ for(const width of [1440,390]){
   });
   await button(page,kind==='photo'?'Add a photo of this copy':'Place in a box or shelf').click();
   if(kind==='photo'){await ready(page,'#photo');await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
-  else{await ready(page,'#copy-location');await page.locator('#copy-location').selectOption(box.id);}
+  else{await ready(page,'#copy-location');await chooseLocation(page.locator('#copy-location'),box.id,'locations');}
   const record=page.locator('.copy-record');
   if(answer==='refused')await record.getByRole('alert').filter({hasText:'Synthetic refusal'}).waitFor();
   else{await record.getByRole('region',{name:'Save recovery',exact:true}).waitFor();assert.equal(await page.locator(kind==='photo'?'#photo':'#copy-location').isDisabled(),true);}
@@ -182,7 +182,7 @@ for(const width of [1440,390]){
   await button(page,refused?'Place in a box or shelf':'Check this copy').click();await ready(page,'#copy-location');
   const now={'placed elsewhere':other.name,dropped:place.name}[problem]||'Unassigned';
   await page.getByText('Current location: '+now,{exact:true}).waitFor();assert.equal(sent.move,1);
-  if(refused){await page.locator('#copy-location').selectOption(other.id);await page.getByText(`Added to ${other.name}.`,{exact:true}).waitFor();assert.equal(sent.move,2);}
+  if(refused){await chooseLocation(page.locator('#copy-location'),other.id,'locations');await page.getByText(`Added to ${other.name}.`,{exact:true}).waitFor();assert.equal(sent.move,2);}
  });
 
  test(`the location is remembered only for its own Add an item at ${width}px`,async t=>{

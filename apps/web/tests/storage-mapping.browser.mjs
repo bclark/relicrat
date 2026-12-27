@@ -1,4 +1,4 @@
-import {openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
+import {chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -26,7 +26,7 @@ async function setup(t,number){
  const section=page.getByRole('region',{name:'Map imported storage boxes',exact:true});
  await section.getByRole('button',{name:'Next labels',exact:true}).click();
  await section.getByRole('radio',{name:/Trial Box/}).check();
- await section.getByLabel('Physical location',{exact:true}).selectOption(destination.id);
+ await chooseLocation(section.getByLabel('Physical location',{exact:true}),destination.id);
  return {page,section,context,json,batch,rows,destination};
 }
 
