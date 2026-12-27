@@ -63,6 +63,7 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 | Date | Area | Decision or evidence | Source and next step |
 | --- | --- | --- | --- |
+| 2026-12-27 | Import panel | Implemented for review: Import takes the browser's place like Add an item, and only one panel shows at a time. The covered screen keeps its state, including an open move review. Phone home's Start a CSV import shortcut (November 10) is removed; Menu and Collection tools are the one way in. The All items group list always uses the list layout. | RAT-21 / F17, F22; [surface contract](../../.impeccable/surfaces/csv-import.md). No migration or deployment; validation remains in the task report. |
 | 2026-12-27 | Browse controls and phone rows | Implemented for review: search and storage precede Browse view; individual sorting is hidden and retained during grouping. Phone labels name search fields and every list row shows its place or Unassigned, with unknown placed names kept distinct. | RAT-19 / F03, F04, F20, F21; [surface contract](../../.impeccable/surfaces/grouped-collection.md). No migration or deployment; validation remains in the task report. |
 | 2026-12-27 | Locations counts and wording | Implemented for review: directory names wrap fully beside direct-copy counts; Unassigned copies uses the same count wording. Counts load independently, with explicit unknown and failed states. Copies that need a look counts missing and extra copies still to review across saved contents checks; a copy can be counted more than once. Count retries retain useful focus; failed reads hide the hint, and phone counts sit consistently below names. | RAT-20 / F13 and review correction; existing theme and separate-save contracts retained. No migration or deployment; validation is recorded in the task report. |
 | 2026-12-26 | Move review and box labels | Approved from the unpublished Short Box Register exploration and rebuilt on current main: the review is a bottom sheet on phones and sits beside the selection on wide screens, and saved locations read as box labels for every item type. The exploration's fixed green header and bundled condensed font were not adopted, because the owner's theme and system fonts take precedence. Destination and revision checks are unchanged. | Owner chose “Move review and box labels only.” Implemented for review, not deployed. |
@@ -565,6 +566,8 @@ for configuration; live setup and rollout are separate.
 ### First CSV import from phone collection home · November 10, 2026
 
 Implemented for review after the owner requested a clean Linux setup walkthrough.
+Superseded by RAT-21 (2026-12-27): this shortcut is removed and Import is its own panel.
+
 Start a CSV import opens the existing import form from the phone collection home
 and focuses its heading. The desktop tools entry still opens the same form.
 Review and confirmation use singular wording for one physical copy.

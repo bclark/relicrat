@@ -9,7 +9,8 @@ All items and custom collections. Selecting a collection opens its saved copies
 directly. Search is above the results. List and Covers sit beside Filters on
 phones. Filters holds storage, grouping and sorting. The header's + Add opens intake for the selected collection; from the
 collection home it opens the existing destination picker. Collection tools and
-imports are available through Menu. A focused phone record screen returns to the
+imports are available through Menu. Import opens as its own panel over the
+current screen, and Back to collection returns to it unchanged. A focused phone record screen returns to the
 same page, filters and scroll position. Albums, Comics, Movies, Other and named custom collections retain
 their current identities and config-driven fields. Custom choices remain paged;
 an off-page selection remains visible. No fictional image or count from the

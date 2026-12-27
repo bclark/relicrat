@@ -25,8 +25,9 @@ unsaved drafts. Source values are text, not markup or catalog identity.
 RAT-19 / F03, F04, F20, F21 (2026-12-27), implemented for review: desktop
 controls follow Add an item, search, storage, then Browse view in DOM, keyboard
 and visual order. Sort appears only for individual copies. List/Covers remains
-available for grouped member rows and is hidden at the collection-type group
-index. Sort
+available for grouped member rows. It is hidden at the collection-type group
+index, which always uses the list layout; a Covers choice returns with the next
+screen that offers it. Sort
 is retained across grouped browsing but never enters group queries. Phone filter
 counts include active storage and visible sorting only. Phone search retains its
 full placeholder and a visible label naming the searchable fields. Every phone
