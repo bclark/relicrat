@@ -293,7 +293,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               setImportsOpen(true);
             }}>Start a CSV import</button>}
           </aside>
-          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={()=>{changed();closeIntake();}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={()=>changed()}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={()=>changed()}/>
           <section className="collection" hidden={intakeVisible} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&viewControls}</div>

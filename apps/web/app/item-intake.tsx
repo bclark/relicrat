@@ -4,14 +4,14 @@ import CollectionFilter from './collection-filter';
 import { GameContentsFields } from './game-contents';
 import ObservationInput from './observation-input';
 import BarcodeScanner from './barcode-scanner';
-import CustomField,{normalizeCustomValues,replaceCustomValue,type CustomValues} from './custom-field';
+import CustomField,{normalizeCustomValues,replaceCustomValue,customValueText,type CustomValues} from './custom-field';
 import type {SavedCollection} from './custom-collections';
 import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type RunSave} from '../lib/inventory-client';
 
 export type IntakeStart={target:string;scope:string;name:string;entryId?:string;sequence:number};
 type Candidate={id:string;title:string;description:string;source_url:string;cover_url:string|null;fields:Record<string,string>};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
-type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;close:()=>void;check:()=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
+type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
 
 export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,close,check,saved,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
@@ -32,7 +32,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   setOwnedError(false);
  }
  const [definitionVersion,setDefinitionVersion]=useState(0),[loading,setLoading]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[error,setError]=useState(''),[lookupError,setLookupError]=useState(''),[uncertain,setUncertain]=useState(false),[completed,setCompleted]=useState<InventoryCopy|null>(null);
- const pending=useRef<{target:string;payload:unknown}|null>(null),heading=useRef<HTMLHeadingElement>(null),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
+ const heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLParagraphElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
  const customId=target.startsWith('custom:')?target.slice(7):'';
  const definition=customId?null:types?.[target as CollectionTypeId];
  const name=customId?custom?.name||'Selected collection':definition?.plural_label||'Selected collection';
@@ -40,19 +40,22 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  const locked=busy||uncertain||loading;
  function canReplace(){return !uncertain&&!busy&&(!dirty||window.confirm('Discard this unfinished item and start in another collection?'));}
  guard.current=()=>!busy;
- function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualOpen(false);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');pending.current=null;setCompleted(null);}
+ function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualOpen(false);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);}
  useEffect(()=>{
   if(!types||!settings||!visible||!start.sequence||lastStart.current===start.sequence)return;
   const first=lastStart.current===0;lastStart.current=start.sequence;const next=start.target||(first?settings!.default_type:target);
+  // An unclear save keeps its own draft and collection, wherever intake was reopened from.
+  if(next!==target&&uncertain){setScope('');setScopeName(start.name);requestAnimationFrame(()=>unclear.current?.focus());return;}
   if(next!==target&&!canReplace()){close();return;}
   if(next!==target){clear();setTarget(next);}
   setScope(start.scope);setScopeName(start.name);setCompleted(null);
-  requestAnimationFrame(()=>heading.current?.focus());
+  requestAnimationFrame(()=>(unclear.current||heading.current)?.focus());
  },[start.sequence,visible,settings,types]);
  useEffect(()=>{
+  if(uncertain)return;
   setCustom(null);setLoading(false);if(!customId)return;
   const c=new AbortController();setLoading(true);setError('');
-  api<SavedCollection>(`custom-collections/${customId}`,{signal:c.signal}).then(value=>{if(c.signal.aborted)return;setCustom(value);if(start.entryId&&start.target===target){const entry=value.proposal.collection.checklist.find(e=>e.id===start.entryId);if(entry&&entry.title.length<=value.proposal.type_definition.title.max_length)setValues(old=>({...old,title:old.title||entry.title}));else setError('The checklist entry is unavailable or its title is too long. Enter a title and review the checklist after saving.');}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
+  api<SavedCollection>(`custom-collections/${customId}`,{signal:c.signal}).then(value=>{if(c.signal.aborted)return;for(const field of value.proposal.type_definition.optional_fields)fieldLabels.current[field.id]=field.label;setCustom(value);if(start.entryId&&start.target===target){const entry=value.proposal.collection.checklist.find(e=>e.id===start.entryId);if(entry&&entry.title.length<=value.proposal.type_definition.title.max_length)setValues(old=>({...old,title:old.title||entry.title}));else setError('The checklist entry is unavailable or its title is too long. Enter a title and review the checklist after saving.');}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
  },[customId,start.sequence,definitionVersion]);
  useEffect(()=>{if(visible&&!start.scope&&!start.target&&!scope&&!dirty&&!destinationChosen.current&&settings)setTarget(settings.default_type);},[settings?.default_type]);
  useEffect(()=>{if(!visible){lookupRequest.current?.abort();setLookupBusy(false);}return()=>lookupRequest.current?.abort();},[visible]);
@@ -103,11 +106,19 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  }
  function choose(value:Candidate){previous.current={...values};const keys=definition!.entry_order.filter(k=>value.fields[k]&&(result?.byTitle||!values[k]?.trim()));setValues(old=>({...old,...Object.fromEntries(keys.map(k=>[k,value.fields[k]]))}));setChosen(keys);setCandidate(value);setResult(null);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);}
  function toggleField(key:string,on:boolean){setValues(old=>({...old,[key]:on?candidate!.fields[key]:previous.current[key]||''}));setChosen(old=>on?[...old.filter(v=>v!==key),key]:old.filter(v=>v!==key));}
- async function submit(retry=false){
-  if(submitting.current||busy||loading||checkingOwned||ownedMatches.length>0||(!retry&&uncertain)||!values.title?.trim()||(!customId&&!definition)||(customId&&!custom))return;
-  const payload=customId?{request_id:crypto.randomUUID(),title:values.title.trim(),description:values.notes?.trim()||null,custom_details:normalizeCustomValues(customValues),expected_type_revision:custom!.type_revision}:{title:values.title.trim(),description:values.notes?.trim()||null,collection_type:definition!.id,...(definition!.id==='game'?{game_contents:gameContents}:{}),barcode:reading,edition_label:values.edition?.trim()||null,record_details:definition!.id==='record'?{artist:values.artist?.trim()||null,format:values.format?.trim()||null}:{},comic_details:definition!.id==='comic'?{issue_number:values.issue_number?.trim()||null,publisher:values.publisher?.trim()||null}:{},movie_details:definition!.id==='movie'?{media_format:values.media_format?.trim()||null,studio:values.studio?.trim()||null}:{},catalog_cover:includeCover&&coverReady&&candidate?{provider:definition!.lookup!.provider,candidate_id:candidate.id}:null};
-  const request=retry?pending.current:{target,payload};if(!request)return;submitting.current=true;lookupRequest.current?.abort();setLookupBusy(false);
-  try{await runSave(async()=>{pending.current=request;setError('');const copy=await api<InventoryCopy>(request.target.startsWith('custom:')?`custom-collections/${request.target.slice(7)}/copies`:'inventory',jsonSave(request.payload));pending.current=null;setUncertain(false);clear();setCompleted(copy);saved(copy);requestAnimationFrame(()=>heading.current?.focus());});}catch(e){setError(errorText(e));const unknown=e instanceof ApiError&&(e.uncertain||(customId&&e.status===409));setUncertain(!!unknown);if(!unknown)pending.current=null;}finally{submitting.current=false;}
+ const customFields=custom?.proposal.type_definition.optional_fields||[];
+ const enteredCustom=normalizeCustomValues(customValues);
+ const removedFields=custom?Object.keys(enteredCustom).filter(id=>!customFields.some(field=>field.id===id)):[];
+ async function submit(){
+  if(submitting.current||busy||loading||checkingOwned||ownedMatches.length>0||uncertain||!values.title?.trim()||(!customId&&!definition)||(customId&&!custom))return;
+  const payload=customId?{request_id:crypto.randomUUID(),title:values.title.trim(),description:values.notes?.trim()||null,custom_details:Object.fromEntries(Object.entries(enteredCustom).filter(([id])=>!removedFields.includes(id))),expected_type_revision:custom!.type_revision}:{title:values.title.trim(),description:values.notes?.trim()||null,collection_type:definition!.id,...(definition!.id==='game'?{game_contents:gameContents}:{}),barcode:reading,edition_label:values.edition?.trim()||null,record_details:definition!.id==='record'?{artist:values.artist?.trim()||null,format:values.format?.trim()||null}:{},comic_details:definition!.id==='comic'?{issue_number:values.issue_number?.trim()||null,publisher:values.publisher?.trim()||null}:{},movie_details:definition!.id==='movie'?{media_format:values.media_format?.trim()||null,studio:values.studio?.trim()||null}:{},catalog_cover:includeCover&&coverReady&&candidate?{provider:definition!.lookup!.provider,candidate_id:candidate.id}:null};
+  submitting.current=true;lookupRequest.current?.abort();setLookupBusy(false);
+  try{await runSave(async()=>{setError('');const copy=await api<InventoryCopy>(customId?`custom-collections/${customId}/copies`:'inventory',jsonSave(payload));clear();setCompleted(copy);saved(copy);requestAnimationFrame(()=>heading.current?.focus());});}catch(e){
+   // A custom 409 means this save's identifier is already on a copy, so it does not prove that nothing was saved.
+   if(e instanceof ApiError&&(e.uncertain||(customId&&e.status===409))){setUncertain(true);requestAnimationFrame(()=>unclear.current?.focus());}
+   // 412 is answered before anything is written.
+   else setError(customId&&e instanceof ApiError&&e.status===412?'Item not saved. The fields in this collection changed. Reload them, then review your draft.':errorText(e));
+  }finally{submitting.current=false;}
  }
  function input(key:string){
   if(key==='title')return <Fragment key={key}><label htmlFor="find-title">{customId?custom?.proposal.type_definition.title.label:definition?.title.label||'Title'}</label>{definition?.id==='game'?<ObservationInput id="find-title" required field={definition.title} suggestionsPath="collection-settings/game-suggestions/title" value={values.title||''} change={value=>edit('title',value)}/>:<input id="find-title" required maxLength={custom?.proposal.type_definition.title.max_length||definition?.title.max_length||500} value={values.title||''} onChange={e=>edit('title',e.target.value)}/>}{definition?.title_lookup&&<><button type="button" disabled={locked||lookupBusy||checkingOwned||ownedMatches.length>0||(values.title||'').trim().length<2} onClick={()=>void lookup(values.title.trim())}>Search online by title</button><p className="hint">Sends the title you entered to the game catalog.</p></>}{result?.byTitle&&matches(result)}{suggestion(key)}</Fragment>;
@@ -166,9 +177,9 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  {candidate&&<p className="hint">Review the catalog suggestions below. Only Save item adds a physical copy.</p>}
  {candidate?.cover_url&&definition?.lookup?.cover_art&&<div className="intake-cover"><img src={candidate.cover_url} alt={`Catalog cover for ${candidate.title}`} width={112} height={112} onLoad={()=>setCoverReady(true)} onError={()=>{setCoverReady(false);setIncludeCover(false);setCoverFailed(true);}}/><label className="lookup-field"><input type="checkbox" disabled={locked||!coverReady} checked={includeCover} onChange={e=>setIncludeCover(e.target.checked)}/><span>Include catalog cover{coverFailed&&<small>Cover preview unavailable. You can save without artwork.</small>}<small>Optional artwork, not a photo of your physical copy. <a href={candidate.source_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">View source</a></small></span></label></div>}
  <form aria-label="Add an item" onSubmit={e=>{e.preventDefault();void submit();}}><fieldset disabled={locked||(!definition&&!custom)}>
- {customId?<>{input('title')}{custom?.proposal.type_definition.optional_fields.map(field=><CustomField key={field.id} field={field} value={customValues[field.id]} change={value=>setCustomValues(old=>replaceCustomValue(old,field.id,value))}/>)}<label htmlFor="custom-intake-notes">Notes (optional)</label><textarea id="custom-intake-notes" maxLength={10000} rows={3} value={values.notes||''} onChange={e=>edit('notes',e.target.value)}/></>:<>{definition?.entry_order.filter(key=>key!=='notes'&&key!=='edition').map(input)}<details><summary>More details (optional)</summary>{definition?.id==='game'&&<GameContentsFields value={gameContents} change={setGameContents}/>}{definition?.entry_order.filter(key=>key==='notes'||key==='edition').map(input)}</details></>}
+ {customId?<>{input('title')}{customFields.map(field=><CustomField key={field.id} field={field} value={customValues[field.id]} change={value=>setCustomValues(old=>replaceCustomValue(old,field.id,value))}/>)}{removedFields.map(id=><p role="status" key={id}>{fieldLabels.current[id]||'A removed field'} is no longer in this collection, so “{customValueText(enteredCustom[id])}” will not be saved. Add it to Notes to keep it.</p>)}<label htmlFor="custom-intake-notes">Notes (optional)</label><textarea id="custom-intake-notes" maxLength={10000} rows={3} value={values.notes||''} onChange={e=>edit('notes',e.target.value)}/></>:<>{definition?.entry_order.filter(key=>key!=='notes'&&key!=='edition').map(input)}<details><summary>More details (optional)</summary>{definition?.id==='game'&&<GameContentsFields value={gameContents} change={setGameContents}/>}{definition?.entry_order.filter(key=>key==='notes'||key==='edition').map(input)}</details></>}
  <div className="intake-actions"><button className="primary" type="submit" disabled={!values.title?.trim()||checkingOwned||ownedMatches.length>0}>{busy?'Saving…':'Save item'}</button></div><p className="hint">Photos and storage can be added after saving.</p></fieldset></form>
- {uncertain&&<p role="status">Saving needs confirmation. Inspect the collection before creating another copy. {customId?<button type="button" disabled={busy||loading} onClick={()=>void submit(true)}>Retry same save</button>:<button type="button" disabled={busy} onClick={check}>Check collection</button>} {!customId&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Only clear this draft after inspecting the collection for the original save. Clear the inspected draft?')){setUncertain(false);clear();}}}>Clear inspected draft</button>}</p>}
+ {uncertain&&<p ref={unclear} tabIndex={-1} role="alert" className="error">Saving needs confirmation. Inspect the collection before creating another copy. <button type="button" disabled={busy} onClick={()=>check(target)}>Check collection</button> <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Only clear this draft after inspecting the collection for the original save. Clear the inspected draft?')){setUncertain(false);clear();requestAnimationFrame(()=>heading.current?.focus());}}}>Clear inspected draft</button></p>}
  </>}{error&&<p role="alert" className="error">{error}{customId&&!uncertain&&<button type="button" disabled={busy||loading} onClick={()=>setDefinitionVersion(v=>v+1)}>Reload field controls</button>}</p>}
  </section>;
 }

@@ -627,3 +627,15 @@ identifier under Record information, "Keep this page open" during a save, hints 
 state a consequence, and the header tagline. Save boundaries, revision checks,
 paging and the rule against automatic retries are unchanged. The rules are in
 [Interface wording](../../DESIGN.md#interface-wording).
+
+### One next step after an unclear Add an item save · December 26, 2026
+
+Status: implemented for review, not deployed. Source: owner-commissioned UX audit,
+finding F09 (RAT-15).
+
+Built-in and custom collections now show the same message and Check collection
+action; Retry same save is gone. The draft stays locked wherever Add an item is
+reopened from, until the owner confirms Clear inspected draft. This supersedes the
+same-save retry in the November 4 intake concept. The behavior contract is in
+[item intake](../item-intake.md#save-outcomes). Drafts still do not survive a page
+reload.

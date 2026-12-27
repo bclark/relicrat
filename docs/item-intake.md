@@ -18,11 +18,11 @@ Choosing a candidate fills blank draft fields only. Per-field suggestion choices
 
 ## Save outcomes
 
-Save item creates one physical object using the existing endpoint. A synchronous form guard and the shared save lock prevent a double submit from replacing a pending custom request identifier. Confirmed success shows the item title and collection, with Add another item and View item. Photos, storage and checklist qualification remain separate reviewed operations.
+Save item creates one physical object using the existing endpoint. A synchronous form guard and the shared save lock prevent a double submit. Confirmed success shows the item title and collection, with Add another item and View item. Photos, storage and checklist qualification remain separate reviewed operations.
 
-Ordinary uncertain creation keeps fields locked until the owner inspects inventory. Check collection returns to browsing without clearing the draft; Clear inspected draft is explicit and requires confirmation. Similar titles are not treated as proof of success and saves never retry automatically.
+An unclear save has no confirmed outcome: a lost response, a 5xx, or a custom 409. Built-in and custom collections handle it the same way. The screen says **Saving needs confirmation. Inspect the collection before creating another copy.**, the fields stay locked and Save item stays disabled. Check collection opens the collection the item was being added to, clears search and storage filters, and lists individual copies newest first. Returning to Add an item, from any collection, shows the same draft and message. Clear inspected draft requires confirmation and is the only way to start another item in the same page session. Similar titles are not treated as proof of success, and saves are never resent.
 
-Custom creation retains its exact request ID, payload, target and expected definition revision for safe same-save retries, including a response lost after commit. The retry button waits for any in-progress definition read. Known definition-revision rejection provides Reload field controls while retaining input; the next reviewed attempt uses the current definition. A conflicting or unconfirmed request remains blocked for inspection or the existing same-request retry rather than issuing a new identity.
+A changed custom definition is rejected with 412 before anything is written, so it is a known rejection. The screen says the item was not saved and offers Reload field controls, keeping the draft. A value whose field was removed is named, left out of the next save, and can be moved to Notes. A custom 409 means the save's identifier already belongs to a copy, so it does not prove that nothing was saved and stays unclear.
 
 When preferences cannot load, explicit generic entry uses bounded local Other fields, without overwriting saved preferences. It does not invent lookup or custom-definition capabilities. Reload settings remains available.
 

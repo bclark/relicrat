@@ -16,8 +16,9 @@ identity, ownership or authenticity.
 
 An unfinished custom title, notes, observations or pending save prevents replacing
 the draft, even if another collection was requested. The notice explains how to
-continue. Generic intake and copy-inspector drafts stay independent. Uncertain
-save retries retain the existing request ID and payload. Collection choices still
+continue. Generic intake and copy-inspector drafts stay independent. An unclear
+save keeps the draft blocked until the owner checks the collection; see
+[item intake](item-intake.md#save-outcomes). Collection choices still
 refresh after a new collection event, even when a draft prevents switching.
 
 A missing entry, name beyond the configured limit or failed definition read does
