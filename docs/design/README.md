@@ -36,6 +36,15 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 ## Current agreements and unresolved differences
 
+- **2026-12-27 — implemented for review, not deployed (RAT-17):** Add an item uses
+  Collection then Title, with a closed optional barcode section. All items asks
+  for a collection unless finished setup chose an available default. This
+  supersedes the 2026-11-01 scanner-first intake order and the older Forms and
+  saves description in DESIGN.md. Barcode feedback stays visible; ownership
+  still requires Save item. Source: RAT-17 acceptance criteria and
+  [intake order](../../.impeccable/surfaces/intake-order.md). Remaining work:
+  integration review and deployment; no change to theme imports or saved-copy editing.
+
 1. **Approved direction:** modern, collection-first software; the established rat
    character; forest, burgundy, charcoal, ivory and restrained gold color families.
    Avoid blanket sepia or paper texture in the product interface. The owner approved

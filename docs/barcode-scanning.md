@@ -1,8 +1,9 @@
 # Barcode intake
 
 For a type with a configured catalog, scanning stops the camera and immediately
-looks for possible matches. Review a match and its fields, then **Use these
-details** to fill the draft before saving. No separate barcode confirmation is
+looks for possible matches. In Add an item, choosing a match fills blank fields;
+review its individual suggestion choices before **Save item**. In the saved-copy
+editor, **Use these details** still fills the separate edit draft. No separate barcode confirmation is
 needed. For types without lookup, choose **Use barcode** to attach the reading.
 See [lookup configuration and adapter contract](barcode-lookup.md). Scanning
 never saves inventory, fills a title or confirms catalog identity. Camera frames
@@ -10,18 +11,26 @@ stay on-device; only the barcode is sent to the configured catalog.
 
 ## Try it
 
-After sign-in, choose the collection type, then **Scan barcode** beside Add a
-find. Allow camera access and hold the code steady. The camera stops after a
+After sign-in, open Add an item, choose a collection and enter Title. Open
+**Scan or type a barcode (optional)** beside the title, then choose **Scan barcode**.
+The section starts closed and opening it alone never starts the camera. Allow
+camera access and hold the code steady. The camera stops after a
 reading. With lookup configured, possible matches appear immediately; if none
 are found or the provider is unavailable, the barcode stays in the draft and
-manual entry remains available. Review selected details before **Save copy**.
+manual entry remains available. Review selected details before **Save item**.
 Without lookup, review the digits/format/supplement, choose **Use barcode** (or
-**Replace draft barcode**), enter a meaningful title, then **Save copy**. Closing
+**Replace draft barcode**), enter a meaningful title, then **Save item**. Closing
 a scan before a reading leaves the previous draft untouched. Failed saves retain
 the draft; uncertain saves require reload/review before another save.
 
-Saved copies expose **Barcode (optional)** under Edit this copy. You can scan a
-replacement or remove the observation, then explicitly **Save details**.
+Closing the optional section, leaving intake or changing collection stops its
+camera. Scanner readings and errors keep the section open until dismissed. A
+kept barcode, existing-copy warning, lookup matches, provider error and cover
+review stay outside the section so closing it cannot hide anything to review.
+The reminder that a barcode does not confirm the edition stays with the reading.
+
+Saved copies expose **Barcode (optional)** under Edit details. You can scan a
+replacement or remove the observation, then explicitly **Save changes**.
 Corrections and removals remain in Copy edit history. Closing that disclosure
 stops an active camera. Search can find copies by the main barcode digits; shared
 codes can return several physical copies and never merge them.
