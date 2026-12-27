@@ -501,7 +501,8 @@ for(const width of [1440,390]){
   assert.ok(await page.locator('.csv-import').isVisible());
   await button(page,'Back to collection').click();
   await button(page,'Back to item').click();await button(page,'Back to collection').click();
-  await button(page,'Add an item').click();
+  // From this location, Add an item asks for a collection like any other start.
+  await button(page,'Add a copy to '+box.name).click();await page.locator('#intake-destination').selectOption('other');
   await page.locator('#find-title').fill('Unfinished synthetic item');
   await visit();
   assert.ok(await page.locator('.item-intake').isVisible());assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');

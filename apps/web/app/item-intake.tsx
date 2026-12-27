@@ -6,19 +6,21 @@ import ObservationInput from './observation-input';
 import BarcodeScanner from './barcode-scanner';
 import CustomField,{normalizeCustomValues,replaceCustomValue,customValueText,type CustomValues} from './custom-field';
 import type {SavedCollection} from './custom-collections';
-import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type RunSave} from '../lib/inventory-client';
+import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type Location,type RunSave} from '../lib/inventory-client';
 
-export type IntakeStart={target:string;scope:string;name:string;entryId?:string;sequence:number};
-// A save whose result the collector does not have yet.
-export type UnclearSave=''|'saving'|'unclear';
+// `place` is the location page intake was opened from. It is only ever offered after saving.
+export type IntakeStart={target:string;scope:string;name:string;entryId?:string;place?:Location;sequence:number};
+// A save whose result the collector does not have yet. 'placing' is a separate save, sent after the item is confirmed.
+export type UnclearSave=''|'saving'|'unclear'|'placing';
+export type CopyStart='photo'|'storage';
 type Candidate={id:string;title:string;description:string;source_url:string;cover_url:string|null;fields:Record<string,string>};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
-type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
+type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
 
 const fieldsChanged='Item not saved. The fields in this collection changed. ';
 const reloadChangedFields=fieldsChanged+'Reload them, then review your draft.',reviewChangedFields=fieldsChanged+'Review your draft, then save it.';
 
-export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,unclearSave,close,check,saved,openCopy}:Props){
+export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,unclearSave,close,check,saved,changed,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
  const [target,setTarget]=useState(''),[scope,setScope]=useState(''),[scopeName,setScopeName]=useState('All items');
  const [barcodeOpen,setBarcodeOpen]=useState(false),[scannerAttention,setScannerAttention]=useState(false);
@@ -50,14 +52,17 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  const locked=busy||uncertain||loading;
  function canReplace(){return !uncertain&&!busy&&(!dirty||window.confirm('Discard this unfinished item and start in another collection?'));}
  guard.current=()=>!busy;
- const saveState=uncertain?'unclear':saving?'saving':'',held=!!saveState;
+ const [placing,setPlacing]=useState(false),[placeProblem,setPlaceProblem]=useState<''|'refused'|'check'>(''),[placeError,setPlaceError]=useState('');
+ const placeAlert=useRef<HTMLParagraphElement>(null),place=start.place;
+ useEffect(()=>{if(placeError)placeAlert.current?.focus();},[placeError]);
+ const saveState=uncertain?'unclear':saving?'saving':placing?'placing':'',held=!!saveState;
  useLayoutEffect(()=>{unclearSave.current=saveState;},[saveState]);
  useEffect(()=>{
   if(!held)return;
   function warn(e:BeforeUnloadEvent){if(unclearSave.current){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
  },[held]);
- function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);}
+ function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');}
  useEffect(()=>{
   if(!visible||!start.sequence||lastStart.current===start.sequence||((!types||!settings)&&!(start.target&&target)))return;
   lastStart.current=start.sequence;
@@ -68,7 +73,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   if(next!==target&&target&&!canReplace()){close();return;}
   if(next!==target){if(target)clear();setTarget(next);}
   if(start.target&&!pickedDuringStart&&next!==target)destinationChosen.current=false;
-  setScope(pickedDuringStart?'':start.scope);setScopeName(start.name);setCompleted(null);
+  setScope(pickedDuringStart?'':start.scope);setScopeName(start.name);setCompleted(null);setPlaceProblem('');setPlaceError('');
   requestAnimationFrame(()=>(unclear.current||heading.current)?.focus());
  },[start.sequence,visible,settings,types]);
  useEffect(()=>{
@@ -155,6 +160,43 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
    }else setError(errorText(e));
   }finally{submitting.current=false;setSaving(false);}
  }
+ // One ordinary revision-checked move, sent only when the collector asks for it.
+ async function placeCopy(){
+  if(!completed||!place||completed.storage_location_id||placeProblem||busy)return;
+  function report(problem:'refused'|'check',message:string){setPlaceProblem(problem);setPlaceError(message);}
+  await runSave(async()=>{
+   setPlacing(true);
+   try{
+    setCompleted(await api<InventoryCopy>(`inventory/${completed.id}/location`,jsonSave({storage_location_id:place.id,expected_storage_revision:completed.storage_revision})));
+    requestAnimationFrame(()=>heading.current?.focus());
+   }catch(e){
+    if(!(e instanceof ApiError)||e.uncertain){report('check',`Placing this copy in ${place.name} could not be confirmed. Check where it is before placing it again.`);return;}
+    const reason=e.status===404?`${place.name} is no longer available.`:e.status===409?'This copy changed elsewhere.':e.message;
+    // A refusal says this move did not happen, not where the copy is now. Reading it is not another try.
+    const now=e.status===401?completed:await api<InventoryCopy>(`inventory/${completed.id}`).catch(()=>null);
+    if(now&&!now.storage_location_id){setCompleted(now);report('refused',`${reason} This copy was not placed. It is saved and still Unassigned.`);}
+    else report('check',now?`${reason} It is saved, but it is no longer Unassigned. Check where it is before placing it again.`:`This copy was not placed in ${place.name}. Check where it is before placing it again.`);
+   }finally{setPlacing(false);changed();}
+  });
+ }
+ function confirmation(copy:InventoryCopy){
+  const placed=!!copy.storage_location_id,offer=!!place&&!placed&&!placeProblem;
+  const status=placeProblem==='check'?'Its place needs checking.':placeProblem?'This copy is still Unassigned.':`This copy is ${placed?`now in ${place?.name}`:'unassigned'} and has no photos yet.`;
+  return <>
+   <p role="status">Saved in {name}. {status}</p>
+   {placeError&&<p ref={placeAlert} tabIndex={-1} role="alert" className="error">{placeError}</p>}
+   {offer&&<div className="intake-place"><p>This copy is saved and still Unassigned. Placing it is a separate save, and you can skip it.</p><button type="button" className="primary" disabled={busy} onClick={()=>void placeCopy()}>{placing?'Placing…':`Place in ${place!.name}`}</button></div>}
+   <div className="intake-actions">
+    {placeProblem==='check'&&<button type="button" className="primary" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Check this copy</button>}
+    {placeProblem==='refused'&&<button type="button" className="primary" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Place in a box or shelf</button>}
+    <button type="button" className={offer||placeProblem?undefined:'primary'} disabled={busy} onClick={()=>openCopy(copy.id,'photo')}>Add a photo of this copy</button>
+    {!placed&&!placeProblem&&<button type="button" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Place in a box or shelf</button>}
+    <button type="button" disabled={busy} onClick={()=>openCopy(copy.id)}>View item</button>
+    <button type="button" disabled={busy} onClick={()=>{setCompleted(null);setPlaceProblem('');setPlaceError('');heading.current?.focus();}}>Add another item</button>
+   </div>
+   <p className="hint">Photos and places save separately from this copy.</p>
+  </>;
+ }
  function input(key:string){
   if(key==='title')return <Fragment key={key}><label htmlFor="find-title">{customId?custom?.proposal.type_definition.title.label||'Title':definition?.title.label||'Title'}</label>{definition?.id==='game'?<ObservationInput id="find-title" required field={definition.title} suggestionsPath="collection-settings/game-suggestions/title" value={values.title||''} change={value=>edit('title',value)}/>:<input id="find-title" required maxLength={custom?.proposal.type_definition.title.max_length||definition?.title.max_length||500} value={values.title||''} onChange={e=>edit('title',e.target.value)}/>}{definition?.title_lookup&&<><button type="button" disabled={locked||lookupBusy||checkingOwned||ownedMatches.length>0||(values.title||'').trim().length<2} onClick={()=>void lookup(values.title.trim())}>Search online by title</button><p className="hint">Sends the title you entered to the game catalog.</p></>}{result?.byTitle&&matches(result)}{suggestion(key)}</Fragment>;
   const field=definition?.fields.find(f=>f.key===key);if(!field)return null;
@@ -188,9 +230,10 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  function suggestion(key:string){return candidate?.fields[key]?<label className="lookup-field"><input type="checkbox" checked={chosen.includes(key)} onChange={e=>toggleField(key,e.target.checked)}/><span>Use catalog suggestion: {candidate.fields[key]}</span></label>:null;}
  return <section className="item-intake" hidden={!visible} aria-labelledby="add-find">
  <button type="button" className="text-button" disabled={busy} onClick={close}>Back to {scope&&scope===target?name:scopeName}</button>
- <h2 id="add-find" ref={heading} tabIndex={-1}>{completed?`${completed.title||'Item'} added.`:scope?`Add to ${name}`:'Add an item'}</h2>
- {completed?<><p role="status">Saved in {name}.</p><div className="intake-actions"><button type="button" className="primary" onClick={()=>{setCompleted(null);heading.current?.focus();}}>Add another item</button><button type="button" onClick={()=>openCopy(completed.id)}>View item</button></div><p className="hint">Photos, storage and any checklist match can be reviewed from the saved item.</p></>:<>
+ <h2 id="add-find" ref={heading} tabIndex={-1}>{completed?`${copyName(completed)} added.`:scope?`Add to ${name}`:'Add an item'}</h2>
+ {completed?confirmation(completed):<>
  <p>{scope?'Start with a title. Everything else is optional.':'Choose a collection and start with a title. Everything else is optional.'}</p>
+ {place&&<p className="intake-place-note">After you save, you can place this copy in <strong>{place.name}</strong>. Saving does not store it there.</p>}
  {visible&&!scope&&<div className="intake-destination"><CollectionFilter compact value={target} change={changeTarget} types={types} busy={locked} refresh={start.sequence}/></div>}
  {!target&&<p id="intake-collection-needed" className="hint">Choose a collection before saving this item.</p>}
  {loading&&<p role="status">Loading collection fields…</p>}{target&&types&&!customId&&!definition&&<p role="alert">Collection fields are unavailable. Reload settings or choose Other to use generic entry.</p>}

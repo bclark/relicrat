@@ -16,6 +16,11 @@ otherwise All items asks Choose a collection. The first choice preserves a title
 subsequent collection changes retain the existing discard protection, and Add
 another item keeps the destination. See [item intake](../../docs/item-intake.md).
 
+2026-12-27, RAT-18 / F08: implemented for review, **not deployed**. After saving,
+the confirmation leads to the copy's existing photo and Storage controls. Adding
+from a location page keeps this order and preselects no collection; a line above
+Collection says where the copy can be placed after saving.
+
 The optional barcode disclosure follows Title and starts closed. Camera access
 remains an explicit action, with cleanup on section, intake and collection close.
 Scanner feedback keeps its disclosure open; retained readings, existing copies,

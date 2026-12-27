@@ -28,3 +28,10 @@ and the Unassigned count stays plain text with space before Add location.
 Existing location create/edit/nesting, paging, separate saves, theme tokens,
 44px targets and the 760px phone breakpoint remain in place. No new assets,
 dependencies, migration or deployment are included.
+
+RAT-18 / F15, implemented for review on 2026-12-27. A location page replaces Add
+an item with Add a copy to {location name}, and a line saying the copy is saved
+first and placed second. Move existing copies here sits beside it. Both show at
+every width, and long names wrap inside the button. Unassigned copies keeps the
+ordinary Add an item. See [item intake](../../docs/item-intake.md) and
+[bulk moves](../../docs/bulk-copy-moves.md).

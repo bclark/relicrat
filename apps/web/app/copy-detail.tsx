@@ -9,10 +9,10 @@ import CopyDetailsForm from './copy-details-form';
 import ChecklistMatch from './checklist-match';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { active?:boolean; guard?:RefObject<()=>boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
-export default function CopyDetail({ types, copyId, runSave, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true }: Props) {
+export default function CopyDetail({ types, copyId, runSave, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
   const [editing,setEditing]=useState(false);
   const [detailsDirty,setDetailsDirty]=useState(false);
   const [detailsReview,setDetailsReview]=useState(false);
@@ -57,6 +57,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   }, [file]);
   const photoInput = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const createPlace = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
   const [readBusy, setReadBusy] = useState(false);
   const [error, setError] = useState('');
@@ -110,7 +111,17 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [copyId, version]);
-  useEffect(() => { if (copy && !loading) heading.current?.focus(); }, [copy?.id, loading]);
+  // Opened to add a photo or choose a place: go to that control once, and never act on it.
+  const startHere = useRef(startAt);
+  useEffect(() => {
+    if (!copy || loading) return;
+    const at = startHere.current; startHere.current = undefined;
+    const control = at === 'photo' ? photoInput.current : at === 'storage'
+      ? locations.length ? document.getElementById('copy-location') : createPlace.current : null;
+    if (!control) { heading.current?.focus(); return; }
+    control.closest('section')?.scrollIntoView({ block: 'start' });
+    control.focus();
+  }, [copy?.id, loading]);
 
   function canLeave(){
     if(busy||blocked||review||readBusy||(loading&&copy)||detailsState.current.uncertain){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
@@ -283,7 +294,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       <p className="hint" id="storage-help">Choosing a location saves it immediately.</p>
       <p className="notice" role="status">{storageResult ? storageResult.created ? `${locationName(storageResult.id)} created. Choose it under Location to move this copy there.` : `Added to ${locationName(storageResult.id)}.` : storageNotice}</p>
       {moreLocations && <button className="quiet" disabled={busy || readBusy || loading} onClick={() => loadMore('locations')}>Load more locations</button>}
-      <details className="new-location"><summary>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
+      <details className="new-location"><summary ref={createPlace}>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
       </section></div>{copy.description&&<section className="item-section"><h3>Notes</h3><p className="copy-notes">{copy.description}</p></section>}<details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
       <details key={loadedVersion} className="new-location" onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}><summary>{copy.collection_type==='game'?'Game release and catalog match':'Advanced: catalog matching'}</summary>{catalogRequested && <Identification copy={copy} runSave={runSave} locked={locked||detailsDirty} saved={record => {setCatalogDirty(false);setCopy(record);changed();}} failed={failed} />}</details>
       <details className="copy-meta"><summary>Record information</summary><dl><dt>Physical copy ID</dt><dd>{copy.id}</dd><dt>Added</dt><dd>{new Date(copy.created_at).toLocaleString()}</dd><dt>Ownership</dt><dd>{copy.ownership_status[0].toUpperCase()+copy.ownership_status.slice(1)}</dd><dt>Identification</dt><dd>{identificationLabels[copy.identification_status]||copy.identification_status}</dd>{copy.catalog_item_id && <><dt>Catalog reference</dt><dd>{copy.catalog_item_id}</dd></>}</dl></details>

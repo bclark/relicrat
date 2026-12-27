@@ -4,16 +4,22 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import CollectionRows from './collection-rows';
 import {copyCodes,api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
-type Props={active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
+// `startAt` is a location's path, outermost first, chosen as the destination before copies are.
+type Props={startAt?:Location[];active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
 
-export default function BulkMoveCopies({active,items,busy,runSave,types,selected,open,reload,close,done}:Props){
+export default function BulkMoveCopies({startAt=[],active,items:listed,busy,runSave,types,selected,open,reload,close,done}:Props){
  const id=useId(),reviewDialog=useRef<HTMLDialogElement>(null);
  const selectionHeading=useRef<HTMLHeadingElement>(null),reviewHeading=useRef<HTMLHeadingElement>(null),errorMessage=useRef<HTMLParagraphElement>(null);
- const [copies,setCopies]=useState<InventoryCopy[]>([]);
- const [locations,setLocations]=useState<Location[]>([]);
+ const [picked,setCopies]=useState<InventoryCopy[]>([]);
+ const [loaded,setLocations]=useState<Location[]>([]);
+ // The starting location may be beyond the first page of destinations.
+ const locations=[...loaded,...startAt.filter(place=>!loaded.some(other=>other.id===place.id))],started=startAt.at(-1);
  const [offset,setOffset]=useState(0),[version,setVersion]=useState(0),[more,setMore]=useState(false);
  const [loading,setLoading]=useState(true),[readError,setReadError]=useState('');
- const [destination,setDestination]=useState('');
+ const [destination,setDestination]=useState(started?.id||'');
+ // Copies already in the starting location have nowhere to go while it is the destination.
+ const movable=(copy:InventoryCopy)=>!started||destination!==started.id||copy.storage_location_id!==started.id;
+ const items=listed.filter(movable),copies=picked.filter(movable);
  // The path shown for review is the path the save requires; never a cached label.
  const [review,setReview]=useState<Location[]|null>(null),[confirmed,setConfirmed]=useState(false);
  const [error,setError]=useState(''),[blocked,setBlocked]=useState(false);
@@ -93,12 +99,13 @@ export default function BulkMoveCopies({active,items,busy,runSave,types,selected
    <div className="bulk-move-actions"><h3 ref={selectionHeading} tabIndex={-1}>{copies.length} {copies.length===1?'copy':'copies'} selected</h3><button type="button" disabled={busy} onClick={cancelSelection}>Cancel selection</button></div>
    <p>Select individual copies on this page. Changing the search, filters or page clears the selection.</p>
    <div className="bulk-move-actions"><button type="button" disabled={locked||copies.length===items.length} onClick={()=>setCopies(items)}>Select all copies on this page</button><button type="button" disabled={locked||!copies.length} onClick={()=>setCopies([])}>Clear selection</button></div>
+   {started&&destination===started.id&&<p>{items.length?`Copies already in ${started.name} are not listed.`:`Every copy on this page is already in ${started.name}. Try another page or search for a copy.`}</p>}
    <CollectionRows items={items} busy={locked} selected={selected} open={open} types={types} selection={{ids,toggle}}/>
    <label htmlFor={id+'-destination'}>Move selected copies to</label>
    <select id={id+'-destination'} value={destination} disabled={locked||loading||!!readError} onChange={e=>setDestination(e.target.value)}><option value="">Choose a box or shelf</option>{locations.map(place=><option key={place.id} value={place.id}>{path(place)}</option>)}</select>
    {loading&&<p role="status">Loading destinations…</p>}
    {checking&&<p role="status">Checking the destination…</p>}
-   {readError&&<p className="error" role="alert">{readError} <button type="button" disabled={locked||loading} onClick={()=>{setDestination('');setOffset(0);setVersion(v=>v+1);}}>Reload destinations</button></p>}
+   {readError&&<p className="error" role="alert">{readError} <button type="button" disabled={locked||loading} onClick={()=>{setDestination(started?.id||'');setOffset(0);setVersion(v=>v+1);}}>Reload destinations</button></p>}
    {more&&<button type="button" disabled={locked||loading||!!readError} onClick={()=>setOffset(offset+100)}>Load more destinations</button>}
    <button type="button" className="primary" disabled={locked||loading||!!readError||!copies.length||!destination} onClick={()=>void startReview()}>Review move</button>
   </>:<>

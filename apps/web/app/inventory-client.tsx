@@ -1,6 +1,6 @@
 'use client';
 
-import ItemIntake,{type IntakeStart,type UnclearSave} from './item-intake';
+import ItemIntake,{type CopyStart,type IntakeStart,type UnclearSave} from './item-intake';
 import SignOut from './sign-out';
 import CollectionManager from './collection-manager';
 import CollectionFilter from './collection-filter';
@@ -31,6 +31,9 @@ type Panel = 'appearance'|'collection'|'import';
 export default function InventoryClient({initialLocationId}: {initialLocationId?:string}) {
   const [selecting,setSelecting]=useState(false);
   const [moveNotice,setMoveNotice]=useState('');
+  // Set while choosing copies for one location: its path, outermost first.
+  const [moveTo,setMoveTo]=useState<Location[]|null>(null);
+  const [copyStart,setCopyStart]=useState<CopyStart|undefined>();
   const moveSelectButton=useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<Panel | null>(null);
@@ -75,9 +78,10 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const currentLocation=locationBrowse?.path.at(-1);
   const locationIndex=!!locationBrowse&&!currentLocation&&!locationBrowse.unassigned;
   const browseTitle=locationBrowse?(currentLocation?.name||(locationBrowse.unassigned?'Unassigned copies':'Locations')):collectionName||'Your collection';
-  function openCopy(id:string){
+  function openCopy(id:string,at?:CopyStart){
     if(id!==selected&&!detailGuard.current())return;
     if(!intakeGuard.current())return;
+    setCopyStart(at);
     setSelecting(false);
     if(!detailOpen&&!intakeVisible)browseScroll.current=settingsPanel?panelScroll.current:window.scrollY;
     setSettingsPanel(null);
@@ -109,7 +113,10 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
       choice?.scrollIntoView({block:'nearest'});
     });
   }
-  function startIntake(target=browseCollection,entryId?:string){if(!intakeGuard.current())return;setSetupNotice('');if(!intakeVisible)browseScroll.current=window.scrollY;if(target&&target!==browseCollection){setBrowseCollection(target);setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setPage(0);}setIntakeStart(old=>({target,scope:target,name:target===browseCollection?(target?browseTitle:'All items'):'collection',entryId,sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);}
+  function startIntake(target=browseCollection,entryId?:string){if(!intakeGuard.current())return;setSetupNotice('');if(!intakeVisible)browseScroll.current=window.scrollY;if(target&&target!==browseCollection){setBrowseCollection(target);setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setPage(0);}
+    // Reopening intake that is already on screen keeps its location; starting anywhere else forgets it.
+    const here=target||phone&&phoneHome?undefined:currentLocation;
+    setIntakeStart(old=>{const place=intakeVisible?old.place:here;return {target,scope:target,name:place?.name||(target===browseCollection?(target?browseTitle:'All items'):'collection'),entryId,place,sequence:old.sequence+1};});setIntakeVisible(true);setDetailOpen(false);}
   function closeIntake(){setIntakeVisible(false);requestAnimationFrame(()=>{(phone&&phoneHome?phoneAdd.current:collectionHeading.current)?.focus({preventScroll:true});window.scrollTo({top:browseScroll.current});});}
   const toolsPanel=useRef<HTMLDetailsElement>(null);
   const accountNav = useRef<HTMLDivElement>(null);
@@ -295,7 +302,16 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const panelChanged=()=>setRefreshLater(true);
   useEffect(()=>{if(refreshLater&&!selecting){setRefreshLater(false);changed();}},[refreshLater,selecting,changed]);
   function reloadMoveSelection(){setLoading(true);changed();}
+  function moveCopiesHere(path:Location[]){
+    if(!detailGuard.current())return;
+    chooseCollection('');
+    setSelected(null);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);
+    setMoveTo(path);setSelecting(true);
+    requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});
+  }
   function finishMoveSelection(message?:string){
+    // Copies chosen for one location: go back to it, and show what is there now.
+    if(moveTo){browseLocations(moveTo);if(message)setMoveNotice(message);return;}
     setSelecting(false);
     if(message){setMoveNotice(message);reloadMoveSelection();}
     requestAnimationFrame(()=>moveSelectButton.current?.focus());
@@ -358,9 +374,11 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
         if(saveState&&target?.matches('a.brand')){
           event.preventDefault();event.stopPropagation();setSettingsPanel(null);
           if(saveState==='unclear')startIntake();
+          else if(saveState==='placing')requestAnimationFrame(()=>document.getElementById('add-find')?.focus());
           else requestAnimationFrame(()=>{document.getElementById('add-find')?.focus({preventScroll:true});document.querySelector('.item-intake button[type="submit"].primary')?.scrollIntoView({block:'nearest'});});
           return;
         }
+        if(saveState==='placing'&&signingOut){event.preventDefault();event.stopPropagation();window.alert('This copy is still being placed. Wait for it to finish, then sign out.');return;}
         if(signingOut)signOutAccepted.current=null;
         if(saveState&&signingOut){
           // One question covers every draft, so the other guards and the browser's leave warnings stay quiet once accepted.
@@ -415,7 +433,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
             setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setPage(0);chooseCollection(type,batchId);
             requestAnimationFrame(()=>collectionHeading.current?.focus());
           }}/>
-          <ItemIntake start={intakeStart} visible={intakeVisible&&(!settingsPanel||settingsPanel==='collection')} guard={intakeGuard} unclearSave={unclearSave} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible&&(!settingsPanel||settingsPanel==='collection')} guard={intakeGuard} unclearSave={unclearSave} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy} changed={changed}/>
           <section className="collection" hidden={intakeVisible||importing} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&(!grouped||!!typeFilter)&&viewControls}</div>
@@ -444,7 +462,11 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               {!locationIndex&&<p className="hint">{locationBrowse.unassigned?'Copies without a physical location. Open a copy to assign one.':'Copies stored directly here. Open a nested location to see its copies.'}</p>}
             </>}
             {!locationIndex&&<>
-            <div className="collection-actions"><button className="primary" type="button" disabled={busy} aria-expanded={intakeVisible} onClick={()=>startIntake()}>Add an item</button></div>
+            {currentLocation?<div className="location-add">
+              <button className="primary" type="button" disabled={busy} onClick={()=>startIntake()}>Add a copy to {currentLocation.name}</button>
+              <button type="button" disabled={busy} onClick={()=>moveCopiesHere(locationBrowse!.path)}>Move existing copies here</button>
+              <p className="hint">A new copy is saved first and placed here second.</p>
+            </div>:<div className="collection-actions"><button className="primary" type="button" disabled={busy} aria-expanded={intakeVisible} onClick={()=>startIntake()}>Add an item</button></div>}
             {importBatchId&&<div className="browse-active" aria-label="Import scope">
               <span>Showing copies from this import</span>
               <button className="text-button" type="button" disabled={busy} onClick={()=>{chooseCollection(browseCollection);requestAnimationFrame(()=>collectionHeading.current?.focus());}}>View full collection</button>
@@ -484,13 +506,13 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               {!grouped&&activeSort&&<span>Sort: <strong>{sortLabel}</strong></span>}
             </div>}
             {moveNotice&&<p role="status">{moveNotice}</p>}
-            {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);if(!phone)setPhoneHome(false);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);}}>Select copies to move</button>}
+            {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);if(!phone)setPhoneHome(false);setMoveTo(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);}}>Select copies to move</button>}
             {grouped?<GroupedCollection key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage||typeFilter)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
             <div role="status" className="result-status">{loading ? 'Loading copies…' : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? 'copy' : 'copies'}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
             {listError ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={reloadInventory}>Try again</button></p>
               : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
               : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'No items yet'}</h3><p>{page ? 'Go back to the previous page.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'There are no copies here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Add an item to start your collection.'}</p></div>
-              : selecting?<BulkMoveCopies active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
+              : selecting?<BulkMoveCopies startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
               : <CollectionRows paged={page>0||more} groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 
             <nav className="pagination" data-single-page={page===0&&!more} aria-label="Inventory pages"><button disabled={busy || loading || page === 0} onClick={() => {setLoading(true);setPage(value => value - 1);}}>Previous</button><span>Page {page + 1}</span><button disabled={busy || loading || !!listError || !more} onClick={() => {setLoading(true);setPage(value => value + 1);}}>Next</button></nav>
@@ -501,7 +523,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
           </section>
           <aside className="copy-inspector" hidden={!detailOpen||importing} aria-label="Selected copy">
             <button type="button" className="text-button back-to-collection" disabled={busy} onClick={backToCollection}>{phone&&phoneHome?'Back to collections':'Back to collection'}</button>
-            {selected ? <CopyDetail key={selected} active={detailOpen&&!settingsPanel} guard={detailGuard} copyId={selected} runSave={runSave} busy={busy} blocked={false} changed={changed} types={types} movieFields={settings?.movie_fields || ['media_format','studio','edition','notes']} comicFields={settings?.comic_fields || []} recordFields={settings?.record_fields || []} />
+            {selected ? <CopyDetail key={selected} startAt={copyStart} active={detailOpen&&!settingsPanel} guard={detailGuard} copyId={selected} runSave={runSave} busy={busy} blocked={false} changed={changed} types={types} movieFields={settings?.movie_fields || ['media_format','studio','edition','notes']} comicFields={settings?.comic_fields || []} recordFields={settings?.record_fields || []} />
               : <div className="record-placeholder"><h2>Open a copy to edit it</h2><p>Choose a saved copy to edit its title, edition, photos and storage.</p></div>}
           </aside>
         </div>

@@ -164,7 +164,7 @@ for(const width of [1440,390]){
   assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Discard the unsaved changes/);await button(page,'Back to collection').click();await opener();
   await button(page,'Back to item').click();await button(page,'Back to collection').click();
 
-  await button(page,'Add an item').click();await page.locator('#find-title').fill('Unfinished synthetic item');
+  await button(page,'Add a copy to '+box.name).click();await page.locator('#intake-destination').selectOption('other');await page.locator('#find-title').fill('Unfinished synthetic item');
   await visit();assert.ok(await page.locator('#find-title').isVisible());assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
   let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
   await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{if(route.request().method()!=='POST')return route.continue();sends++;await held;return route.fulfill({status:502,json:{detail:'Synthetic lost save'}});});

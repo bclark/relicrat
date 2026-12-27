@@ -70,3 +70,9 @@ the same name. Only unassigned copies still read Unassigned. Existing wrapping,
 per-copy origins, confirmation and atomic conflict behavior are retained.
 The desktop and phone browser journeys cover these summaries and long-name
 wrapping at 1440px and 390px. No theme, save contract or migration changes.
+
+## Starting from a location · 2026-12-27
+
+Implemented for review (RAT-18): Move existing copies here opens this selection
+with the location already chosen. A line says copies already there are not listed.
+Moving or cancelling returns to the location. Review and confirmation are unchanged.
