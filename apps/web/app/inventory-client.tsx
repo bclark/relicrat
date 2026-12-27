@@ -229,6 +229,13 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   },[setupPending,refresh,settleCount]);
   useEffect(()=>()=>{clearTimeout(countLimit.current);countLimit.current=undefined;},[setupPending]);
   useEffect(()=>{if(typeFilter)listTypes([typeFilter]);},[typeFilter,listTypes]);
+  // A confirmed save is known before any count answers, and ends the chance to offer setup.
+  function savedCopy(copy:InventoryCopy){
+    setupDecided.current=true;
+    listTypes([copy.collection_type]);
+    setListing(old=>old==='loading'?'known':old);
+    changed();
+  }
   // Offer setup once per visit, from the first answer only, and never over something already started.
   const setupDecided=useRef(!!initialLocationId);
   useEffect(()=>{
@@ -350,7 +357,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               setImportsOpen(true);
             }}>Start a CSV import</button>}
           </aside>
-          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={()=>{changed();closeIntake();}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={copy=>{listTypes([copy.collection_type]);changed();}}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={()=>{changed();closeIntake();}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy}/>
           <section className="collection" hidden={intakeVisible} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&viewControls}</div>

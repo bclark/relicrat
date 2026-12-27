@@ -219,6 +219,29 @@ test('a new save lists its collection at once; a slow count lists everything and
   await releaseLate(page,state,release,everything);
 });
 
+for(const width of [1440,390])for(const later of ['empty','other types'])test(`a save during the first count is listed at once and kept when the answer is ${later} at ${width}px`,async t=>{
+  const {page}=await setup(t,width);const state=await synthetic(page);
+  state.custom=[{id:'00000000-0000-0000-0000-000000000900',name:'Synthetic figures'}];
+  // Stretch only the 2 second count limit, so a slow machine still saves before it.
+  await page.addInitScript(()=>{const real=window.setTimeout;window.setTimeout=(run,delay,...rest)=>real(run,delay===2000?20000:delay,...rest);});
+  const release=holdCounts(state);
+  await page.goto(base);await waitLinks(page,['Browse locations','All items']);
+  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.locator('#intake-destination').selectOption('movie');
+  await page.locator('#find-title').fill('Synthetic early movie');
+  await page.getByRole('button',{name:'Save item',exact:true}).click();
+  await page.getByRole('heading',{name:'Synthetic early movie added.',exact:true}).waitFor();
+  const listed=[...unfinished,'Movies','Synthetic figures'];await waitLinks(page,listed);
+  // Back on the list with the count still unanswered, nothing else would stop setup from opening.
+  await page.getByRole('button',{name:'Back to All items',exact:true}).click();
+  assert.ok(await rail(page).getByRole('button',{name:'Movies',exact:true}).isVisible());
+  await capture(page,`saved-while-loading-${width}`);
+  const more=later==='empty'?[]:[comics,{...comics,collection_type:'record',label:'Albums'}];
+  state.groups=more;
+  await releaseLate(page,state,release,[...listed,...more.map(group=>group.label)]);
+  assert.equal(await wizard(page).count(),0);
+});
+
 test('an answered count adds to what a save listed, and repeated reads cannot postpone the limit',async t=>{
   const {page}=await setup(t);const state=await synthetic(page,{groups:[comics]});
   await page.goto(base);await waitLinks(page,[...unfinished,'Comics']);
@@ -274,8 +297,9 @@ for(const width of [1440,390])test(`the first count shows a loading status, then
   state.custom=[{id:'00000000-0000-0000-0000-000000000900',name:'Synthetic figures'}];
   let release=holdCounts(state);
   await page.goto(base);await waitLinks(page,['Browse locations','All items']);
-  await rail(page).getByRole('status').filter({hasText:'Loading collections…'}).waitFor();
-  assert.ok(await rail(page).getByRole('button',{name:'All items',exact:true}).isEnabled());
+  // All items needs the type definitions, but not the count, which is still unanswered here.
+  await rail(page).locator('[data-collection=""]:not(:disabled)').waitFor();
+  assert.ok(await rail(page).getByRole('status').filter({hasText:'Loading collections…'}).isVisible());
   assert.ok(await rail(page).getByRole('button',{name:'Browse locations',exact:true}).isEnabled());
   await capture(page,`rail-loading-${width}`);
   const place=async name=>(await rail(page).getByRole('button',{name,exact:true}).boundingBox()).y;
