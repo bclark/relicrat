@@ -1,4 +1,4 @@
-import {chooseCollection,showIntake,showTools,editCopy,openDisclosure} from './journey-test-helpers.mjs';
+import {chooseCollection,showIntake,showTools,editCopy,openDisclosure,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium,webkit} from 'playwright';
@@ -10,7 +10,7 @@ before(async()=>{browser=await engine.launch({headless:true,...(engine===chromiu
 after(async()=>{await browser?.close();});
 async function setup(t,{intake=true}={}){
  const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
- assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);
+ assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);
  const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await showTools(page);if(intake){await showIntake(page);await page.getByRole('button',{name:'Review item',exact:true}).click();}
  return {page,context};
 }
@@ -62,7 +62,7 @@ test('Blu-ray.com preview, 389 synthetic imports, warnings, source evidence, ret
  await openDisclosure(page,'Import history');await imports.getByRole('button',{name:/Blu-ray.com Movies · 389 copies/}).first().click();
  await imports.getByRole('button',{name:'Open copy from row 2, copy 1',exact:true}).waitFor();await imports.getByRole('button',{name:'Open copy from row 2, copy 1',exact:true}).click();
  await page.getByRole('heading',{name:moviePrefix+' 0',exact:true}).waitFor();
- await imports.getByRole('button',{name:'Close imports',exact:true}).click();await chooseCollection(page,'movie');await page.getByLabel('Browse view',{exact:true}).selectOption('groups');
+ await chooseCollection(page,'movie');await page.getByLabel('Browse view',{exact:true}).selectOption('groups');
  await page.getByLabel('Find a copy',{exact:true}).fill(moviePrefix+' 0');await page.getByRole('button',{name:'Search',exact:true}).click();
  const collection=page.locator('.collection');await collection.getByRole('button',{name:new RegExp(moviePrefix+' 0.*Open group')}).click();
  await collection.getByRole('button',{name:'Open '+moviePrefix+' 0 · SteelBook',exact:true}).waitFor();await capture(page,'movie-collection');

@@ -31,7 +31,7 @@ def test_records_upgrade_and_disposable_downgrade():
             assert after.pop('custom_intake_hash') is None
             assert after.pop('collection_type')=='other' and after.pop('record_details')=={} and after==before
             upgraded=dict(db.execute(text('SELECT * FROM copy_detail_events WHERE id=:id'),{'id':event_id}).mappings().one())
-            for key in ['before_barcode','after_barcode','before_collection_type','after_collection_type','before_record_details','after_record_details','before_comic_details','after_comic_details','before_movie_details','after_movie_details','before_custom_details','after_custom_details','before_game_contents','after_game_contents']:assert upgraded.pop(key) is None
+            for key in ['before_barcode','after_barcode','before_collection_type','after_collection_type','before_record_details','after_record_details','before_comic_details','after_comic_details','before_movie_details','after_movie_details','before_custom_details','after_custom_details','before_game_contents','after_game_contents','before_description','after_description']:assert upgraded.pop(key) is None
             assert upgraded==history
             assert db.scalar(text("SELECT status FROM collection_settings WHERE id=1"))=='not_started'
             db.execute(text("UPDATE owned_copies SET collection_type='record',record_details=jsonb_build_object('artist','Synthetic artist'),details_revision=2 WHERE id=:id"),{'id':cid})

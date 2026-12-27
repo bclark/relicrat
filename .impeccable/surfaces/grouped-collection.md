@@ -21,3 +21,17 @@ remain outside the browsing lifecycle.
 Check the full copy workflow, then a generated large collection, phone fit,
 independent group/member paging, missing artists, storage scope, stale reads and
 unsaved drafts. Source values are text, not markup or catalog identity.
+
+RAT-19 / F03, F04, F20, F21 (2026-12-27), implemented for review: desktop
+controls follow Add an item, search, storage, then Browse view in DOM, keyboard
+and visual order. Sort appears only for individual copies. List/Covers remains
+available for grouped member rows. It is hidden at the collection-type group
+index, which always uses the list layout; a Covers choice returns with the next
+screen that offers it. Sort
+is retained across grouped browsing but never enters group queries. Phone filter
+counts include active storage and visible sorting only. Phone search retains its
+full placeholder and a visible label naming the searchable fields. Every phone
+list row, including custom and bulk-selection rows, shows a wrapping place or
+Unassigned below its title; unknown placed names retain Location assigned.
+Desktop rows and Covers retain their location presentation. No save, API, theme,
+breakpoint, dependency or migration changes.

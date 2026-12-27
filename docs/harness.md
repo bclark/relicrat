@@ -2844,7 +2844,8 @@ The upgrade lane pins v0.1.0 to
 `373873e58e495e09c7e064134909b66266c9692e`; it never uses a moving tag to choose
 the baseline. The baseline's own browser test populates both layouts before a
 backup and migration. `scripts/linux-upgrade-state.sql` fingerprints pre-existing
-domain fields; psql stops on errors. After migration the current browser test
+domain fields, leaving out the three Games fields added by migration 0020 and the
+`games_enabled` setting added by 0022; psql stops on errors. After migration the current browser test
 checks original copies and photo bytes, then a fresh fixture suffix exercises
 current CSV/game behavior. Recreation verifies persistence again.
 

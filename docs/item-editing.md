@@ -24,10 +24,43 @@ not refresh-safe or offline storage.
 Storage selection still saves immediately and confirms its destination. Photo
 uploads remain separately labeled writes. Neither is bundled into the details
 payload. While the details draft is being edited, those operations are hidden;
-storage is disabled when returning to read with dirty details. Notes remain
-read-only under the existing API. Physical-copy identity, ownership, catalog
-relationships and history remain authoritative; no checklist qualification is
-implied by editing observations.
+storage is disabled when returning to read with dirty details.
+Physical-copy identity, ownership, catalog relationships and history remain
+authoritative; no checklist qualification is implied by editing observations.
+
+## Notes
+
+Implemented for review, December 27, 2026 (RAT-25). Notes have their own form and
+their own save, separate from Edit details, location, catalog match, checklist
+match and photos. **Save notes** sends only the note and the two revisions the
+page loaded. Blank text means no note. The limit is 10,000 characters, as in Add
+an item. Clearing a note is refused when the copy has no title, catalog match or
+photo.
+
+One editor is open at a time. While Notes is open, Edit details, the location and
+the catalog match wait; while an Edit details draft is kept, Notes waits. A
+conflict or an unconfirmed save follows the recovery path below. It adds the
+draft note beside the saved note after Inspect saved details. Copy edit history
+lists each note change; entries for other edits say nothing about notes.
+
+## Leaving with unsaved changes
+
+Implemented for review, December 27, 2026 (RAT-25). This covers the RelicRat link,
+Sign out, reload, closing the tab and links that leave the app.
+
+- A save on the copy page that is running or needs review comes first: details,
+  note, location, photo or catalog match. The RelicRat link and Sign out say once
+  that a save needs review and do not leave, whatever else is unfinished. Reload
+  and closing the tab use the browser's own warning.
+- With only drafts, on the copy page, in [Add an item](item-intake.md#leaving-with-an-unfinished-item)
+  or both, one question covers all of them. Staying keeps every draft.
+- An answer covers that one exit. If signing out fails, or the collector presses
+  something else first, the warnings apply again.
+- Opening the RelicRat link in another tab does not ask.
+
+## Recovery
+
+This section covers both editors.
 
 A conflicting or unconfirmed save locks further writes and keeps the draft.
 Inspect saved details performs a read into a separate comparison; it does not
@@ -35,7 +68,7 @@ replace the draft, infer success, or retry. Reload copy explicitly warns before
 discarding the local draft. A known custom-definition rejection allows reloading
 field controls while keeping entered values for review under the new revision.
 
-This change adds no API route, schema migration, dependency or theme capability.
-The approved synthetic concept is historical design evidence under
+The November 4 editing change added no API route, schema migration, dependency
+or theme capability. The approved synthetic concept is historical design evidence under
 `docs/design/proposals/item-edit-2026-11-04/`, not the actual application's fixture
 or a source of configuration. See the harness guide for executed checks and limits.

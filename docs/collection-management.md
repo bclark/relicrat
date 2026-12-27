@@ -11,9 +11,14 @@ management task. CSV import remains under Collection tools and imports.
 
 Built-in entry preferences choose which optional observations appear for new
 items. A selected type's save preserves other types, enabled flags and the All-items
-default. Other's basic fields are read-only. New-item defaults and supported types
+default. The Other finds collection's basic fields are read-only. New-item defaults and supported types
 retains the existing complete setup workflow, including type enabling, default,
 field selections and preview. A selected collection still overrides that default.
+
+Until setup is saved or skipped, Set up your collection and Skip for now sit at the
+top of the list. An owner with no saved copies also sees setup when the app opens,
+unless they opened a location link or already started something. It never opens when
+copies exist, or when that check fails or takes longer than two seconds. Leaving without choosing saves nothing.
 
 Creation follows describe → actual downloadable/copyable agent instructions →
 JSON → server validation and preview → acknowledgement → explicit empty collection

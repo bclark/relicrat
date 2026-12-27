@@ -200,8 +200,8 @@ not a permanently expanded intake rail; closing it keeps its draft and stops sca
 
 FORM: Approved concepts adapted to current API/configuration contracts. Bounded
 thumbnail/location projections avoid per-row metadata requests. Artwork and copy
-photos remain distinct; no-art fallback is explicit. Notes remain read-only where
-API editing is unavailable. Core/API/web remain in this repository; future native
+photos remain distinct; no-art fallback is explicit. Notes have their own editor
+and save (see docs/item-editing.md). Core/API/web remain in this repository; future native
 and immersive clients use the API rather than duplicating authoritative rules.
 See docs/collection-journey.md and docs/architecture/overview.md.
 

@@ -158,7 +158,8 @@ class CopyDetailEvent(Base):
         UniqueConstraint('owned_copy_id', 'after_revision'),
         CheckConstraint('before_revision >= 0 AND after_revision = before_revision + 1', name='detail_revision_step'),
         CheckConstraint('identification_revision >= 0', name='detail_identification_revision'),
-        CheckConstraint('before_title IS DISTINCT FROM after_title OR before_edition_label IS DISTINCT FROM after_edition_label OR before_collection_type IS DISTINCT FROM after_collection_type OR before_record_details IS DISTINCT FROM after_record_details OR before_comic_details IS DISTINCT FROM after_comic_details OR before_barcode IS DISTINCT FROM after_barcode OR before_movie_details IS DISTINCT FROM after_movie_details OR before_custom_details IS DISTINCT FROM after_custom_details OR before_game_contents IS DISTINCT FROM after_game_contents', name='details_changed'),
+        CheckConstraint('before_title IS DISTINCT FROM after_title OR before_edition_label IS DISTINCT FROM after_edition_label OR before_collection_type IS DISTINCT FROM after_collection_type OR before_record_details IS DISTINCT FROM after_record_details OR before_comic_details IS DISTINCT FROM after_comic_details OR before_barcode IS DISTINCT FROM after_barcode OR before_movie_details IS DISTINCT FROM after_movie_details OR before_custom_details IS DISTINCT FROM after_custom_details OR before_game_contents IS DISTINCT FROM after_game_contents OR before_description IS DISTINCT FROM after_description', name='details_changed'),
+        CheckConstraint('(before_description IS NULL) = (after_description IS NULL)', name='detail_notes_both_recorded'),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owned_copy_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('owned_copies.id', ondelete='RESTRICT'), nullable=False)
@@ -166,6 +167,9 @@ class CopyDetailEvent(Base):
     after_title: Mapped[str | None] = mapped_column(String(500))
     before_edition_label: Mapped[str | None] = mapped_column(String(500))
     after_edition_label: Mapped[str | None] = mapped_column(String(500))
+    # Notes: NULL in both means this edit recorded nothing about them; '' means the copy had no note.
+    before_description: Mapped[str | None] = mapped_column(Text)
+    after_description: Mapped[str | None] = mapped_column(Text)
     before_collection_type: Mapped[str | None] = mapped_column(String(20))
     after_collection_type: Mapped[str | None] = mapped_column(String(20))
     before_record_details: Mapped[dict | None] = mapped_column(JSONB)
@@ -288,11 +292,12 @@ class CollectionSettings(Timestamps, Base):
         CheckConstraint('id = 1', name='collection_settings_singleton'),
         CheckConstraint('revision >= 0', name='collection_settings_revision'),
         CheckConstraint("status::text IN ('not_started'::text, 'skipped'::text, 'configured'::text)", name='collection_settings_status'),
-        CheckConstraint("default_type::text IN ('other'::text, 'record'::text, 'comic'::text, 'movie'::text) AND (default_type <> 'record' OR records_enabled) AND (default_type <> 'comic' OR comics_enabled) AND (default_type <> 'movie' OR movies_enabled)", name='collection_settings_default'),
+        CheckConstraint("default_type::text IN ('other'::text, 'record'::text, 'comic'::text, 'movie'::text, 'game'::text) AND (default_type <> 'record' OR records_enabled) AND (default_type <> 'comic' OR comics_enabled) AND (default_type <> 'movie' OR movies_enabled) AND (default_type <> 'game' OR games_enabled)", name='collection_settings_default'),
         CheckConstraint("jsonb_typeof(record_fields) = 'array' AND jsonb_array_length(record_fields) <= 4 AND record_fields <@ '[\"artist\",\"format\",\"edition\",\"notes\"]'::jsonb", name='collection_settings_fields'),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default='not_started')
+    games_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='false')
     movies_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='false')
     movie_fields: Mapped[list] = mapped_column(JSONB, nullable=False, server_default='["media_format","studio","edition","notes"]')
     comics_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='false')

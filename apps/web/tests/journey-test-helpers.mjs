@@ -36,3 +36,28 @@ export async function openDisclosure(page,name){
  const summary=page.getByText(name,{exact:true});await summary.waitFor();
  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
 }
+
+// Location lists load 100 at a time. Load more, as a collector would, until the wanted place is listed.
+// `list` names the button beside the list: destinations, locations or filter locations.
+export async function chooseLocation(select,id,list='destinations'){
+ const options=select.locator('option'),wanted=select.locator(`option[value="${id}"]`);
+ const more=select.page().getByRole('button',{name:'Load more '+list,exact:true});
+ for(;;){
+  await wanted.or(more).first().waitFor({state:'attached'});
+  if(await wanted.count())break;
+  const listed=await options.count();await more.click();
+  await options.nth(listed).waitFor({state:'attached'});
+ }
+ await select.selectOption(id);
+}
+
+// A new owner is offered setup on sign-in. Tests of other journeys start as an owner who skipped it.
+export async function skipSetup(request,origin){
+ const read=await request.get(origin+'/api/v1/collection-settings');
+ if(!read.ok())throw new Error(`Could not read collection settings (${read.status()}): ${await read.text()}`);
+ const {revision,...values}=await read.json();
+ if(!['not_started','skipped','configured'].includes(values.status))throw new Error('Unexpected collection settings: '+JSON.stringify(values));
+ if(values.status!=='not_started')return;
+ const saved=await request.post(origin+'/api/v1/collection-settings',{data:{...values,status:'skipped',expected_revision:revision},headers:{Origin:origin}});
+ if(!saved.ok())throw new Error('Could not skip setup: '+await saved.text());
+}

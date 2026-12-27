@@ -99,6 +99,65 @@ and build the new images. Stop web and API before migrating. Run
 `compose up -d --no-build --wait`. If a migration fails, keep the writers
 stopped and inspect it before reopening the app.
 
+### Roll back note editing
+
+Migration `0023_note_history` records note changes in the copy edit history.
+Install the migration, API and web together, as above. The newer API cannot save
+details or show copy edit history on a database that ends at `0022_games_setup`.
+Its errors change nothing, and running the migration fixes them.
+
+To return to a release that ends at `0022_games_setup`:
+
+1. Make a new offline backup as described above.
+2. Stop the writers: `compose stop web api`.
+3. With the newer checkout and `RELICRAT_RELEASE` still selected, run
+   `compose run --rm --no-deps api alembic downgrade 0022_games_setup`.
+4. Check out the older commit, export its full SHA as `RELICRAT_RELEASE`, and
+   start its retained API and web images together with
+   `compose up -d --no-build --wait`.
+5. Close or reload every open RelicRat tab.
+
+The downgrade works only if no note was edited after the upgrade. It then removes
+two empty columns and changes no copy. If it stops with `Refusing downgrade with
+recorded note changes`, nothing was changed. Do not delete history to get past
+it. Choose one:
+
+- Keep the newer release. This is the simplest choice. Run
+  `compose up -d --no-build --wait` with the newer checkout.
+- Run the older release on the newer database: skip step 3 and continue with
+  step 4. The older app ignores the two extra columns. Current notes stay as they
+  are, but they cannot be edited, and a recorded note change appears in Copy edit
+  history as an entry that names the same title twice. Do not run Alembic from
+  the older checkout, because it does not know this migration. The full note
+  history is there again after returning to the newer release.
+- Restore the backup made before the upgrade. This loses everything saved since
+  then, so use it only if that is acceptable.
+
+### Roll back the Video games setup choice
+
+Migration `0022_games_setup` adds only the Video games choice in collection
+setup. To return to a release that ends at `0021_game_import_recipes`,
+downgrade the database before running the older app. This passes through
+`0023_note_history` first, so it also refuses once a note was edited. The older app cannot read
+a Video games default, and its image does not contain the 0022 downgrade.
+
+1. Make a new offline backup as described above.
+2. Stop the writers: `compose stop web api`.
+3. With the newer checkout and `RELICRAT_RELEASE` still selected, run
+   `compose run --rm --no-deps api alembic downgrade 0021_game_import_recipes`.
+   If it fails, keep the writers stopped and inspect it.
+4. Check out the older commit, export its full SHA as `RELICRAT_RELEASE`, and
+   start its retained API and web images together with
+   `compose up -d --no-build --wait`.
+5. Close or reload every open RelicRat tab. Do this again after a later upgrade.
+
+Only the Video games setup choice is lost. If Video games was the default for
+new items, the default becomes Other finds. Video game copies, all other copies and
+all other settings stay as they were. If Video games was selected, the downgrade
+also raises the settings revision, so a tab opened before the rollback cannot
+save the old choice back. Upgrading again leaves Video games
+unselected until the owner chooses it in setup.
+
 
 ## Release regression checks
 
@@ -109,8 +168,8 @@ local install. A separate check starts at immutable v0.1.0 commit
 takes a pre-upgrade backup and migrates the same volumes to the candidate.
 It compares pre-existing inventory field fingerprints and exact photo bytes,
 then tests current intake/import features and container recreation. The test
-excludes session counters and the three additive Games fields from the old-row
-comparison; it does not ignore changes to existing inventory values.
+excludes session counters, the three additive Games fields, the additive
+Video games setup choice and the two additive note-history columns from the old-row comparison; it does not ignore changes to existing inventory values.
 
 These checks use disposable synthetic data. They do not perform a live upgrade,
 configure your backup destination or certify a particular phone/camera. See the

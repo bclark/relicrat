@@ -108,6 +108,15 @@ and `description` (up to 10000). Strings are trimmed. Unknown fields, invalid
 UUIDs and invalid lengths return 422; a missing parent returns 404.
 `GET /api/v1/storage-locations` lists by creation time then UUID, ascending,
 with `limit=50` (1–100) and nonnegative `offset=0`.
+`GET /api/v1/storage-locations/copy-counts?location_id=<uuid>&location_id=<uuid>`
+reads direct-copy counts for up to 100 requested locations with one grouped query.
+It returns `{"locations":{"<uuid>":12},"unassigned":null}`. Set
+`include_unassigned=true` to also count copies without a location (including when
+no location IDs are supplied). Zero means a successful read found no copies;
+failed or pending reads are not zero. Counts exclude soft-deleted copies and
+include the same ownership states as the inventory list. Descendants are not
+included. This separate authenticated read leaves location list responses,
+filters, ordering and paging unchanged. No migration is required.
 `GET /api/v1/storage-locations/{id}` returns one location or 404. Responses
 include UUID, parent UUID, name, kind, description and creation/update timestamps.
 There are no location rename, reparent or deletion endpoints.
@@ -277,6 +286,45 @@ photos, storage, disposition and prior histories are retained. Failed transactio
 roll back both labels and history. An uncertain response must be reloaded and
 reviewed; clients never automatically retry a POST.
 
+## Edit a copy's note
+
+`POST /api/v1/inventory/{copy_id}/notes` changes only `description`.
+
+```json
+{
+  "description": "Crease on the sleeve.\nBought with the poster.",
+  "expected_details_revision": 1,
+  "expected_identification_revision": 0
+}
+```
+
+All three fields are required. Text is trimmed at both ends, keeps its line
+breaks, is limited to 10,000 characters before trimming, and rejects NUL with
+422. Null or blank means no note. It shares `details_revision` with copy-detail
+edits: a stale details or catalog-match revision returns 409, and an unchanged
+note writes no event, revision or timestamp. Missing and deleted copies return
+404. Clearing the note returns 422 when the copy has no title, catalog match or
+photo. No other column changes except the revision and `updated_at`.
+
+Each change adds one `detail-history` event with `before_description` and
+`after_description`. In both fields, empty text means the copy had no note, and
+null means the edit recorded nothing about notes. Every event from before
+migration `0023_note_history`, and every `/details` edit after it, has null in
+both. The database rejects an event with only one of them set. The other
+before/after pairs in a note event repeat the current values unchanged.
+
+Migration 0023 rewrites no row. It also makes the database's recognizable-content
+guard lock the copy that lost a photo, by deletion or reassignment, so removing
+the last photo and the note at the same moment cannot both succeed. Its downgrade
+refuses while any note change is recorded. See the
+[rollback steps](../../docs/linux-compose-install.md#roll-back-note-editing).
+
+No feature moves a photo between copies. Any future one must first lock both
+copies in ID order, as every batch does; otherwise it can deadlock with a batch
+that holds both, and PostgreSQL cancels one of the two.
+
+## Copy label migration
+
 Migration 0005 adds the nullable label, a default-zero revision and an audit table.
 Existing rows retain their old values and timestamps. Upgrade before starting the
 new API/web pair. Downgrade intentionally drops the new edition labels and copy
@@ -345,6 +393,13 @@ transaction boundaries are unchanged. `GET collection-settings/publisher-suggest
 is owner-only, read-only and returns at most 20 deduplicated literal prefix matches;
 `q` is at most 250 characters without NUL. Definitions now include `comic`.
 Migration 0007 requires the release plan in ADR 0006 and refuses destructive downgrade.
+
+Settings also expose `games_enabled`, and allow default `game` only when enabled.
+Video games has no optional-field preferences. An older client that omits
+`games_enabled` keeps the saved choice. Migration `0022_games_setup` adds the
+column. Its downgrade changes a `game` default to `other`, raises `revision` when
+it takes a Video games choice away, and changes no copy; see
+[the rollback steps](../../docs/linux-compose-install.md#roll-back-the-video-games-setup-choice).
 
 `GET /api/v1/inventory` accepts optional `collection_type=record|comic|other`.
 Omitting it returns all types. The validated exact type condition is combined
@@ -564,3 +619,29 @@ List endpoints accept `limit` (default 20, maximum 100) and `offset` (default
 0). Missing or revoked credentials return 401. Valid agent credentials receive
 403 for owner routes and writes. A missing owned copy returns 404. The web
 gateway does not expose credential management or these agent routes.
+
+## Location contents-check names
+
+`GET /api/v1/storage-locations/{location_id}/audits` includes `collection_type`,
+`record_details.artist` and `comic_details.issue_number` when present in each
+expected copy, alongside title, edition and storage revision. Title falls back to
+the copy description, then Untitled copy, as inventory names do. Saved results
+retain these observations; existing results are returned unchanged, without
+backfilling current metadata or a migration. New resolution records also retain
+copy naming observations.
+
+The snapshot digest includes the new naming fields so changing an artist, issue
+or collection type requires review before recording observations. Browser drafts
+keep the v1 localStorage key and old observations. An old pending submission is
+never sent automatically: an explicit retry replays an already saved result by
+request ID, or refuses an obsolete snapshot with 409 so the collector can review
+current contents. Neither preparing nor saving a check moves copies.
+
+Legacy browser drafts did not observe artist or issue. When upgrading those drafts,
+only membership, storage revision, edition and known titles can identify a change;
+new names alone do not invalidate existing checkmarks. `title_is_description: true`
+marks a description fallback so the old Untitled copy placeholder can be recognized
+without treating an actual title edit as unchanged. Expected copies and new
+resolutions share the same naming projection. Snapshot-only differences with no
+visible changes are refreshed locally; original pending submissions remain exact
+until their explicit retry is confirmed or refused. No save is sent by this refresh.

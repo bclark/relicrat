@@ -1,4 +1,4 @@
-import {showTools,editCopy} from './journey-test-helpers.mjs';
+import {showTools,editCopy,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {readFile, mkdir} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -13,7 +13,7 @@ test('collection prompt, raw JSON validation and read-only previews preserve dra
  try {
   const context=await browser.newContext();
   const login=await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}});
-  assert.equal(login.status(),200);
+  assert.equal(login.status(),200);await skipSetup(context.request,new URL(base).origin);
   const page=await context.newPage();
   const posts=[];
   page.on('request',request=>{if(request.method()==='POST')posts.push(new URL(request.url()).pathname);});
@@ -55,7 +55,7 @@ test('explicit activation remains empty; figure retry, custom observations and h
  const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME||undefined});
  try{
   const context=await browser.newContext();
-  assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}})).status(),200);
+  assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}})).status(),200);await skipSetup(context.request,new URL(base).origin);
   const page=await context.newPage();await page.goto(base);await showTools(page);
   await page.getByText('Start a new collection',{exact:true}).click();
   const draft=JSON.parse(example),suffix=Date.now().toString(36);draft.type_definition.id='figure-ui-'+suffix;draft.collection.type_id=draft.type_definition.id;draft.collection.id='tmnt-ui-'+suffix;
@@ -112,7 +112,7 @@ test('explicit activation remains empty; figure retry, custom observations and h
 test('field controls revise compatible legacy values and preserve unknown, No and empty selections',async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME||undefined});
  try{
-  const context=await browser.newContext();assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}})).status(),200);
+  const context=await browser.newContext();assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}})).status(),200);await skipSetup(context.request,new URL(base).origin);
   const raw=JSON.parse(example),suffix=Date.now().toString(36);raw.type_definition.id='controls-'+suffix;raw.collection.id='controls-goal-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.name='Synthetic Head Variant Trial';
   raw.type_definition.optional_fields=[{id:'head',label:'Head Variant',input:'text',max_length:50},{id:'packaging',label:'Packaging',input:'select',max_length:50,options:['Loose','Carded']},{id:'signed',label:'Signed',input:'checkbox',max_length:50},{id:'accessories',label:'Accessories',input:'checkboxes',max_length:50,options:['Sword','Belt']}];
   const createdResponse=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:new URL(base).origin}});assert.equal(createdResponse.status(),200,await createdResponse.text());const created=await createdResponse.json();
@@ -150,7 +150,7 @@ test('field controls revise compatible legacy values and preserve unknown, No an
 test('owner-reviewed checklist progress counts distinct active entries and recovers uncertain saves',async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME||undefined});
  try{
-  const context=await browser.newContext();assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}})).status(),200);
+  const context=await browser.newContext();assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:new URL(base).origin}})).status(),200);await skipSetup(context.request,new URL(base).origin);
   const raw=JSON.parse(example),suffix=Date.now().toString(36);raw.type_definition.id='checklist-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='goal-'+suffix;raw.collection.name='Synthetic checklist progress';
   const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:new URL(base).origin}});assert.equal(response.status(),200,await response.text());const collection=await response.json();
   async function add(title){const r=await context.request.post(base+`/api/v1/custom-collections/${collection.id}/copies`,{data:{request_id:crypto.randomUUID(),title,custom_details:{}},headers:{Origin:new URL(base).origin}});assert.equal(r.status(),200);return (await r.json()).id;}

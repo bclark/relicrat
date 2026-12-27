@@ -1,4 +1,4 @@
-import {chooseCollection,showIntake,showTools,editCopy} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,showIntake,showTools,editCopy} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {before,after,test} from 'node:test';
 import {chromium} from 'playwright';
@@ -52,7 +52,7 @@ test('storage filters apply to group counts and copies; errors retry and obsolet
  const location=await context.request.post(base+'/api/v1/storage-locations',{headers:{Origin:base},data:{name:'Synthetic grouping box'}});const box=(await location.json()).id;
  const r=await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic shelved album',collection_type:'record',record_details:{artist:'Shelved artist'}}});const copy=await r.json();
  const move=await context.request.post(base+`/api/v1/inventory/${copy.id}/location`,{headers:{Origin:base},data:{storage_location_id:box,expected_storage_revision:0}});assert.equal(move.status(),200,await move.text());
- await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByLabel('Storage location',{exact:true}).selectOption(box);await page.getByRole('button',{name:'Albums 1 copy · Browse collection',exact:true}).click();await page.getByRole('button',{name:'Shelved artist 1 copy · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Shelved artist — Synthetic shelved album',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Search',exact:true}).click();await chooseLocation(page.getByLabel('Storage location',{exact:true}),box,'filter locations');await page.getByRole('button',{name:'Albums 1 copy · Browse collection',exact:true}).click();await page.getByRole('button',{name:'Shelved artist 1 copy · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Shelved artist — Synthetic shelved album',exact:true}).waitFor();
  await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');await page.getByRole('button',{name:'A synthetic filter baseline artist 1 copy · Open group',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/^Shelved artist/}).count(),0);
  const oldSeen=page.waitForRequest(r=>r.url().includes('collection-groups?')&&new URL(r.url()).searchParams.get('q')==='Old');await page.getByLabel('Find a copy',{exact:true}).fill('Old');await page.getByRole('button',{name:'Search',exact:true}).click();await oldSeen;
  await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic filter baseline album');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'A synthetic filter baseline artist 1 copy · Open group',exact:true}).waitFor();await page.waitForTimeout(700);assert.equal(await page.getByRole('button',{name:'A synthetic filter baseline artist 1 copy · Open group',exact:true}).count(),1);

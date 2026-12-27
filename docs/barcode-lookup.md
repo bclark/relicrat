@@ -24,7 +24,7 @@ exported by the installed adapter. Album's defaults fill only title, artist and
 format after review. Date/country/label/catalog number help distinguish candidates
 but do not automatically become the copy's edition. Missing values stay unknown.
 Set `lookup` to null or omit it to disable external lookup for that type. Comics
-and Other have no configured lookup. Rebuild/restart the API after bundled-config
+and Other finds have no configured lookup. Rebuild/restart the API after bundled-config
 changes; the authenticated definitions endpoint supplies current choices to web.
 Malformed configuration fails startup. No migration or new dependency is required.
 
@@ -34,7 +34,8 @@ Malformed configuration fails startup. No migration or new dependency is require
    the barcode to the draft and searches immediately, without a separate barcode
    confirmation. Find album details can retry a lookup from the attached draft.
    A type without lookup keeps the explicit Use barcode step. Nothing is saved.
-2. Review possible releases, source link and optional cover. Select fields to fill;
+2. Review possible releases, source link and optional cover. A match without a cover
+   still shows its source link. Select fields to fill;
    nonempty current fields start unchecked. Changed drafts require another review.
 3. Choose Use these details, review/edit the filled form, then Save copy or Save
    details. Existing save-conflict and unconfirmed-write rules still apply.
@@ -130,8 +131,10 @@ throttling remain intact. There are no automatic retries.
 
 Search timeouts return 504; upstream throttling returns 429; other unavailable
 responses remain 503. The browser shows the sanitized API explanation and keeps
-the draft/manual-entry/retry controls available. Transport failures do not say a
-lookup was an unconfirmed inventory save. Diagnostic logs contain only failure
+the draft/manual-entry/retry controls available. Transport failures and unreadable
+answers do not say a lookup was an unconfirmed inventory save. Every failed
+barcode or title lookup, in Add an item or on the copy page, also says once that
+nothing was saved. Diagnostic logs contain only failure
 category/status, never barcode, URL, provider response body or owner data.
 
 ## Swap with an operator-owned config mount

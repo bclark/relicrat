@@ -9,8 +9,9 @@ All items and custom collections. Selecting a collection opens its saved copies
 directly. Search is above the results. List and Covers sit beside Filters on
 phones. Filters holds storage, grouping and sorting. The header's + Add opens intake for the selected collection; from the
 collection home it opens the existing destination picker. Collection tools and
-imports are available through Menu. A focused phone record screen returns to the
-same page, filters and scroll position. Albums, Comics, Movies, Other and named custom collections retain
+imports are available through Menu. Import opens as its own panel over the
+current screen, and Back to collection returns to it unchanged. A focused phone record screen returns to the
+same page, filters and scroll position. Albums, Comics, Movies, Other finds and named custom collections retain
 their current identities and config-driven fields. Custom choices remain paged;
 an off-page selection remains visible. No fictional image or count from the
 concept is installed as inventory.
@@ -55,7 +56,8 @@ The inspector distinguishes catalog artwork from physical-copy photos. No image
 transformation pipeline, client-specific domain rule, dependency or migration is
 introduced. Existing observations not currently editable by the API, including
 copy notes, remain read-only in the summary; the concept's proposed notes editor
-is not an implemented capability of this increment.
+is not an implemented capability of this increment. A separate notes editor was
+added later; see [item editing](item-editing.md#notes).
 
 The core/API/web repository boundary is recorded in
 [the architecture overview](architecture/overview.md#core-repository-and-client-boundary-approved-november-4-2026).

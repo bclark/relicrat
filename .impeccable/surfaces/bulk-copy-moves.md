@@ -60,3 +60,19 @@ focus, atomic stale rejection and the unconfirmed-response block. The test-only 
 final checks and develop integration are recorded in [PR #147](https://github.com/bclark/relicrat/pull/147).
 That capture helper changes no runtime UI source. No migration, new
 runtime dependency or deployment is included.
+
+## Source summary correction · 2026-12-26
+
+Implemented for review: when selected copies come from one place and unassigned
+copies, From keeps the place name and counts unassigned copies with singular or
+plural wording. Multiple places are counted by identity, including boxes with
+the same name. Only unassigned copies still read Unassigned. Existing wrapping,
+per-copy origins, confirmation and atomic conflict behavior are retained.
+The desktop and phone browser journeys cover these summaries and long-name
+wrapping at 1440px and 390px. No theme, save contract or migration changes.
+
+## Starting from a location · 2026-12-27
+
+Implemented for review (RAT-18): Move existing copies here opens this selection
+with the location already chosen. A line says copies already there are not listed.
+Moving or cancelling returns to the location. Review and confirmation are unchanged.

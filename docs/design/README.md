@@ -36,6 +36,15 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 ## Current agreements and unresolved differences
 
+- **2026-12-27 — implemented for review, not deployed (RAT-17):** Add an item uses
+  Collection then Title, with a closed optional barcode section. All items asks
+  for a collection unless finished setup chose an available default. This
+  supersedes the 2026-11-01 scanner-first intake order and the older Forms and
+  saves description in DESIGN.md. Barcode feedback stays visible; ownership
+  still requires Save item. Source: RAT-17 acceptance criteria and
+  [intake order](../../.impeccable/surfaces/intake-order.md). Remaining work:
+  integration review and deployment; no change to theme imports or saved-copy editing.
+
 1. **Approved direction:** modern, collection-first software; the established rat
    character; forest, burgundy, charcoal, ivory and restrained gold color families.
    Avoid blanket sepia or paper texture in the product interface. The owner approved
@@ -63,6 +72,12 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 | Date | Area | Decision or evidence | Source and next step |
 | --- | --- | --- | --- |
+| 2026-12-27 | Editing a copy's notes | Implemented for review: Notes on the copy page has its own form and save, offered also when there is no note. One of Notes and Edit details is open at a time. Copy edit history records the note before and after. Signing out or following the brand link with an unsaved copy draft now asks once, not twice, for both editors. A copy save that is running or needs review comes before every leave question, including the one for an unfinished item. | RAT-25 / F12; [item editing](../item-editing.md#notes). Migration 0023 and one API route; no theme change and no deployment. Validation remains in the task report. |
+| 2026-12-27 | After saving, and adding at a location | Implemented for review: the saved confirmation names the copy and leads to its existing photo and Storage controls. A location page offers Add a copy to {location name}, saved first and placed second by its own button, and Move existing copies here. The phone's + Add follows the same path on a location page and stays general elsewhere. Back from the copy still returns to the collection. | RAT-18 / F08, F15; [item intake](../item-intake.md) and [bulk moves](../bulk-copy-moves.md). No API, theme or migration change, and no deployment; validation remains in the task report. |
+| 2026-12-27 | Appearance panel | Implemented for review: Appearance is its own panel, so no Appearance message can appear on another screen. Preview and Apply stay separate. An Apply that finishes while it is closed is reported when it is opened again. | RAT-22 / F19; [surface contract](../../.impeccable/surfaces/appearance.md). No migration or deployment; validation remains in the task report. |
+| 2026-12-27 | Import panel | Implemented for review: Import takes the browser's place like Add an item, and only one panel shows at a time. The covered screen keeps its state, including an open move review. Phone home's Start a CSV import shortcut (November 10) is removed; Menu and Collection tools are the one way in. The All items group list always uses the list layout. | RAT-21 / F17, F22; [surface contract](../../.impeccable/surfaces/csv-import.md). No migration or deployment; validation remains in the task report. |
+| 2026-12-27 | Browse controls and phone rows | Implemented for review: search and storage precede Browse view; individual sorting is hidden and retained during grouping. Phone labels name search fields and every list row shows its place or Unassigned, with unknown placed names kept distinct. | RAT-19 / F03, F04, F20, F21; [surface contract](../../.impeccable/surfaces/grouped-collection.md). No migration or deployment; validation remains in the task report. |
+| 2026-12-27 | Locations counts and wording | Implemented for review: directory names wrap fully beside direct-copy counts; Unassigned copies uses the same count wording. Counts load independently, with explicit unknown and failed states. Copies that need a look counts missing and extra copies still to review across saved contents checks; a copy can be counted more than once. Count retries retain useful focus; failed reads hide the hint, and phone counts sit consistently below names. | RAT-20 / F13 and review correction; existing theme and separate-save contracts retained. No migration or deployment; validation is recorded in the task report. |
 | 2026-12-26 | Move review and box labels | Approved from the unpublished Short Box Register exploration and rebuilt on current main: the review is a bottom sheet on phones and sits beside the selection on wide screens, and saved locations read as box labels for every item type. The exploration's fixed green header and bundled condensed font were not adopted, because the owner's theme and system fonts take precedence. Destination and revision checks are unchanged. | Owner chose “Move review and box labels only.” Implemented for review, not deployed. |
 | 2026-11-02 | Three-pane layout reviewed and integrated for PR | Approved quick-entry rail, List/Bricks and separate copy inspector adapted onto current main. Retains Movies, CSV import, storage/type filters, server grouping and structured barcode/provider/optional-cover review. Back preserves drafts; hidden phone rail stops its camera. | Owner asked to review and open a PR. Original designer checkout preserved. [Plan](../../DESIGN_PLAN.md) and [validation](../harness.md). Not deployed. |
 | 2026-11-01 | Unboxed collection workspace | Approved and implemented: unboxed intake, compact title/edition/location rows; individual pages group Albums, Comics, Movies and Other finds with page-local counts. Existing whole-collection groups remain. | Owner “implement and deploy it”; [implementation plan](../../DESIGN_PLAN.md). Deployed to the existing private trial from commit a1b2b16; [PR63](https://github.com/bclark/relicrat/pull/63) remains open. Chromium/WebKit, responsive/theme and existing workflow checks passed; backend and full inventory/media fingerprints preserved. |
@@ -563,6 +578,8 @@ for configuration; live setup and rollout are separate.
 ### First CSV import from phone collection home · November 10, 2026
 
 Implemented for review after the owner requested a clean Linux setup walkthrough.
+Superseded by RAT-21 (2026-12-27): this shortcut is removed and Import is its own panel.
+
 Start a CSV import opens the existing import form from the phone collection home
 and focuses its heading. The desktop tools entry still opens the same form.
 Review and confirmation use singular wording for one physical copy.
@@ -627,3 +644,80 @@ identifier under Record information, "Keep this page open" during a save, hints 
 state a consequence, and the header tagline. Save boundaries, revision checks,
 paging and the rule against automatic retries are unchanged. The rules are in
 [Interface wording](../../DESIGN.md#interface-wording).
+
+### First sign-in and empty collection · December 26, 2026
+
+From the interface audit's first-run findings. Implemented for review; not deployed.
+
+- An empty collection says No items yet in the grouped view too, without group paging.
+- A new owner is offered Set up your collection with Skip for now. Owners with saved
+  copies are never interrupted, and a failed check never opens setup.
+- Until setup is saved or skipped, collection navigation leaves out built-in types
+  with no saved copies. The list only grows during a visit, and a slow or failed count
+  lists every type. Add an item still offers every type.
+
+Setup now also asks about Video games; see the December 27 entry below. Remaining:
+the Other label is unchanged and is separate work. The rules are in [DESIGN.md](../../DESIGN.md#navigation).
+
+### Copy record names and locations · December 26, 2026
+
+Implemented for review from RAT-13 (audit findings F10 and F11): the record uses
+the collection list name, including comic issue and album artist. Saved details
+show each remaining fact once, even when intake settings hide that optional
+field. Location labels use the whole known parent path; only identical visible
+paths receive a distinguishing short code. Loading and failed name reads are
+stated plainly. Paging and ancestor lookups do not change independent move/create saves.
+Deployment remains pending.
+
+RAT-13 review follow-up — implemented for review, December 26, 2026: saved custom
+editions stay visible independently of the collection-definition read. Pending
+location-name reads say they are loading; failed reads offer Reload copy and
+state that the name could not be loaded. All record path displays wrap unbroken
+names. Duplicate paths use the first eight identifier characters, matching copy
+codes. Save boundaries remain unchanged; deployment is pending.
+
+### One next step after an unclear Add an item save · December 26, 2026
+
+Status: implemented for review, not deployed. Source: owner-commissioned UX audit,
+finding F09 (RAT-15).
+
+Built-in and custom collections now show the same message and Check collection
+action; Retry same save is gone. The draft stays locked wherever Add an item is
+reopened from, until the owner confirms Clear inspected draft. This supersedes the
+same-save retry in the November 4 intake concept. The behavior contract is in
+[item intake](../item-intake.md#save-outcomes). Drafts still do not survive a page
+reload.
+
+### Video games in collection setup · December 27, 2026
+
+Implemented for review from RAT-24 (audit finding F18); not deployed. Setup offers
+Video games beside Albums, Comics and Movies, and it can be the default for new
+items. Video games has no optional-field choices, so choosing it alone goes from
+step 1 to the preview. With other types, step 2 says there are no field choices for
+it. Saving entry preferences for another type keeps the choice. Migration 0022
+needs the API and web app released together; the
+[rollback steps](../linux-compose-install.md#roll-back-the-video-games-setup-choice)
+downgrade the database first.
+
+### Other finds collection name · December 27, 2026
+
+Status: implemented for review, not deployed. Source: RAT-23, audit finding F05.
+The general collection is named Other finds throughout the current interface,
+including setup, entry preferences and the generic-entry fallback. Both bundled
+display labels use that name; the stored `other` ID, import parsing and ownership
+remain unchanged. No migration is needed. Remaining work: integration and deployment.
+
+### Add an item: lookups, sources, unsaved drafts and late settings · December 27, 2026
+
+Status: implemented for review, not deployed. The behavior contract is in
+[item intake](../item-intake.md). Remaining work: integration and deployment.
+
+- RAT-26: a failed lookup, also on the copy page, says what failed, that nothing was saved and that the
+  draft is kept. Unclear saves keep their own message.
+- RAT-27: every reviewed match with a source shows View release on the provider,
+  with or without a cover.
+- RAT-28: Sign out, reload, closing the tab, browser Back and the RelicRat link ask
+  once before an unfinished item is lost. This replaces the rule that ordinary drafts
+  have no leave warning. Drafts are still not stored.
+- RAT-29: late settings, types and custom fields no longer take focus from the form.
+  Loading custom fields holds back Save item, not typing.

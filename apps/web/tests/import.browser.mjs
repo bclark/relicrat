@@ -1,4 +1,4 @@
-import {chooseCollection,openDisclosure,showTools} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -9,7 +9,7 @@ assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='5674
 let browser;
 before(async()=>{browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});});
 after(async()=>{await browser?.close();});
-async function pageFor(t,viewport={width:1440,height:1050}){const context=await browser.newContext({viewport});t.after(()=>context.close());const r=await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}});assert.equal(r.status(),200);const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await showTools(page);await page.getByRole('button',{name:'Import CSV',exact:true}).click();return {page,context};}
+async function pageFor(t,viewport={width:1440,height:1050}){const context=await browser.newContext({viewport});t.after(()=>context.close());const r=await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}});assert.equal(r.status(),200);await skipSetup(context.request,base);const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await showTools(page);await page.getByRole('button',{name:'Import CSV',exact:true}).click();return {page,context};}
 const csv=(type,count)=>type==='clz'?['Series,Issue,Publisher,Quantity,Collection Status,Core ComicID,Storage Box',...Array.from({length:count},(_,i)=>`Synthetic volume comic ${i},${i+1}A,Test Press,1,In Collection,${i},Synthetic Box`)].join('\r\n'):['Title,Artist,Format,release_id,CollectionFolder',...Array.from({length:count},(_,i)=>`Synthetic volume album ${i},Synthetic band,CD,${i},Synthetic folder`)].join('\r\n');
 async function upload(page,type,text){
  const back=page.getByRole('button',{name:'Back to file',exact:true});
@@ -52,7 +52,7 @@ test('real UI imports 1915 synthetic copies, retains source, scopes pages and bl
  const batches=await (await context.request.get(base+'/api/v1/imports')).json();assert.equal(batches.length,2);assert.equal(batches.reduce((n,b)=>n+b.copy_count,0),1915);
  await openDisclosure(page,'Import history');
  const rowButton=page.getByRole('button',{name:/Discogs Albums · 465 copies/});await rowButton.click();await page.getByRole('heading',{name:'Original source rows · Discogs Albums'}).waitFor();await page.getByRole('button',{name:'Next source rows',exact:true}).click();await page.getByRole('button',{name:'Open copy from row 22, copy 1',exact:true}).waitFor();
- await page.getByRole('button',{name:'Close imports',exact:true}).click();
+ await page.getByRole('button',{name:'Back to collection',exact:true}).click();
  await chooseCollection(page,'record');await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('status').filter({hasText:'20 copies on this page · Albums'}).waitFor();await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();
  if(process.env.RELICRAT_SCREENSHOTS){const path=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(path,{recursive:true});await page.screenshot({path:path+'/volume-desktop.png',fullPage:true});}
  await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic volume album 464');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic band — Synthetic volume album 464',exact:true}).waitFor();
@@ -82,7 +82,7 @@ test('invalid rows block confirmation; changing source invalidates preview; ambi
  await page.getByRole('heading',{name:'Import result needs checking',exact:true}).waitFor();
  assert.equal(writes,1);
  assert.equal(await page.getByRole('button',{name:'Import 2 copies',exact:true}).count(),0);
- await page.getByRole('button',{name:'Close imports',exact:true}).click();
+ await page.getByRole('button',{name:'Back to collection',exact:true}).click();
  await page.getByRole('button',{name:'Import CSV',exact:true}).click();
  await page.getByRole('button',{name:'Check this exact file',exact:true}).click();
  await page.getByRole('status').filter({hasText:'This exact file was already imported (2 copies)'}).waitFor();
@@ -175,7 +175,7 @@ test('compare possible duplicates across imports on desktop and phone', async t 
  assert.equal((await context.request.get(base+`/api/v1/inventory/${copy_id}`)).status(),200);
  await page.getByRole('button',{name:'Synthetic comparison',exact:true}).click();
  await copies.nth(1).getByRole('button',{name:'Open copy',exact:true}).click();
- await page.getByRole('heading',{name:'Synthetic comparison',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Synthetic comparison #7',exact:true}).waitFor();
 });
 
 for (const [layout, viewport] of [
@@ -337,7 +337,7 @@ for (const [layout, viewport] of [
   await inventory.getByRole('button',{name:'Map imported storage boxes',exact:true}).click();
   const mapping=inventory.getByRole('region',{name:'Map imported storage boxes'});
   await mapping.getByRole('radio',{name:/Synthetic Box · 999 eligible, 1 preserved/}).check();
-  await mapping.getByLabel('Physical location',{exact:true}).selectOption(newShelf.id);
+  await chooseLocation(mapping.getByLabel('Physical location',{exact:true}),newShelf.id);
   await mapping.getByRole('button',{name:'Preview storage mapping',exact:true}).click();
   const assign=mapping.getByRole('button',{name:'Assign 999 copies',exact:true});
   await assign.waitFor();
@@ -390,4 +390,223 @@ test('download an agent prompt and import a reviewed video game recipe', async t
  assert.equal(new Set(copies.map(copy=>copy.id)).size,2);
  assert.ok(copies[0].release_id && copies[0].release_id===copies[1].release_id);
  assert.ok(copies.every(copy=>copy.game_contents.manual==='present'));
+});
+
+// Import covers the screen it was opened from. That screen keeps its state and is out of reach meanwhile.
+const button=(page,name)=>page.getByRole('button',{name,exact:true});
+const focused=(page,id)=>page.waitForFunction(id=>document.activeElement?.id===id,id);
+async function panelPage(t,width){
+ const context=await browser.newContext({viewport:{width,height:width<760?844:1000}});t.after(()=>context.close());
+ const post=async(path,data,type='application/json')=>{
+  const response=await context.request.post(base+'/api/v1/'+path,{data,headers:{Origin:base,'Content-Type':type}});
+  assert.ok(response.ok(),await response.text());return response.json();
+ };
+ const get=async path=>{const response=await context.request.get(base+'/api/v1/'+path);assert.ok(response.ok(),await response.text());return response.json();};
+ await post('auth/login',{password:'synthetic-only-owner-password'});await skipSetup(context.request,base);
+ const page=await context.newPage(),errors=[],dialogs=[];page.setDefaultTimeout(10000);
+ page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>{dialogs.push(dialog.type()+': '+dialog.message());return dialog.dismiss();});
+ t.after(()=>assert.deepEqual(errors,[]));
+ const openImport=async()=>{await showTools(page);await button(page,'Import CSV').click();await page.locator('.csv-import').waitFor();};
+ const opener=()=>page.waitForFunction(()=>['Import CSV','Menu'].includes(document.activeElement?.textContent));
+ const resize=async next=>{await page.setViewportSize({width:next,height:next<760?844:1000});};
+ return {context,page,post,get,dialogs,openImport,opener,resize};
+}
+const album=(title,count=1)=>['Title,Artist,Format,release_id',...Array.from({length:count},(_,i)=>`${title} ${String(i).padStart(2,'0')},Synthetic band,CD,${title}-${i}`)].join('\r\n');
+async function choose(page,text){
+ await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
+ await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'panel.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
+}
+// Everything a keyboard can reach, in order, from the top of the page.
+async function tabStops(page){
+ return page.evaluate(()=>[...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')]
+  .filter(node=>!node.disabled&&node.checkVisibility()).map(node=>node.closest('.csv-import')?'import':node.closest('.collection,.item-intake,.copy-inspector,.appearance,#collection-management')?'covered':node.closest('.collection-sidebar')?'rail':'header'));
+}
+
+for(const width of [1440,390]){
+ test(`Import has its own panel and returns to the same browse state at ${width}px`,async t=>{
+  const {page,post,openImport,opener}=await panelPage(t,width);
+  const {createHash}=await import('node:crypto');
+  const title=`Synthetic panel ${width}`,text=album(title,45);
+  await post('imports/commit?source=discogs&reviewed_sha256='+createHash('sha256').update(text).digest('hex'),text,'text/csv');
+  await page.goto(base);await chooseCollection(page,'record');
+  const filters=button(page,'Filters');
+  if(width<760)await filters.click();
+  await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+  await page.getByLabel('Sort copies',{exact:true}).selectOption('title');
+  await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');
+  await page.getByRole('searchbox').fill(title);await button(page,'Search').click();
+  await button(page,'Covers').click();
+  await button(page,'Next').click();
+  await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();
+  await page.locator('.copy-row').filter({hasText:title+' 25'}).waitFor();
+  const seen=()=>page.evaluate(()=>({
+   title:document.querySelector('#collection-title').textContent,search:document.querySelector('#query').value,
+   storage:document.querySelector('#collection-storage-filter').value,sort:document.querySelector('#copy-sort').value,
+   layout:document.querySelector('.inventory-results').className,page:document.querySelector('.collection .pagination span').textContent,
+   rows:[...document.querySelectorAll('.collection .copy-row')].map(row=>row.id),
+  }));
+  const before=await seen();assert.equal(before.rows.length,20);
+  let listReads=0;page.on('request',request=>{if(request.url().includes('/inventory?'))listReads++;});
+  await openImport();await focused(page,'import-title');
+  assert.equal(await page.getByRole('heading',{level:1}).innerText(),'Import a collection');
+  for(const covered of ['.collection','.item-intake','.copy-inspector','.appearance > *','#collection-management','.collection-tools'])
+   for(const node of await page.locator(covered).all())assert.equal(await node.isVisible(),false,covered);
+  assert.equal(await page.locator('.collection-sidebar').isVisible(),width>=760);
+  assert.equal((await tabStops(page)).includes('covered'),false);
+  assert.equal(await page.locator('.skip-link').getAttribute('href'),'#import-title');
+  await page.getByText('This import creates copies. Storage labels in the file do not place them. Map those labels later in a separate reviewed move.',{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/import-choose-${width}.png`,fullPage:true});}
+  // Appearance and Manage collections take Import's place rather than joining it.
+  for(const [name,panel] of [['Appearance','#appearance-editor'],['Manage collections','#collection-management']]){
+   if(width<760)await button(page,'Menu').click();
+   await button(page,name).click();await page.locator(panel).waitFor();
+   assert.equal(await page.locator('.csv-import').isVisible(),false);assert.equal(await page.locator('.collection').isVisible(),false);
+   if(width<760)await button(page,'Menu').click();
+   await button(page,name==='Appearance'?'Close appearance':name).click();
+   if(!await page.locator('.csv-import').isVisible())await openImport();
+  }
+  await button(page,'Back to collection').click();await opener();
+  assert.deepEqual(await seen(),before);assert.equal(listReads,0);
+  assert.equal(await page.locator('.csv-import').isVisible(),false);
+ });
+
+ test(`unfinished work stays behind Import without a question at ${width}px`,async t=>{
+  const {page,post,dialogs,openImport,opener,resize}=await panelPage(t,width);
+  const stamp=`${width} ${Date.now()}`;
+  const box=await post('storage-locations',{name:'Synthetic panel box '+stamp});
+  const copy=await post('inventory',{title:'Synthetic panel copy '+stamp,collection_type:'other'});
+  await post(`inventory/${copy.id}/location`,{storage_location_id:box.id,expected_storage_revision:0});
+  const visit=async()=>{
+   await openImport();
+   await resize(width<760?1440:390);assert.ok(await page.locator('.csv-import').isVisible());
+   assert.equal((await tabStops(page)).includes('covered'),false);
+   await resize(width);await button(page,'Back to collection').click();await opener();
+  };
+  await page.goto(base+'/?location='+box.id);await page.getByRole('heading',{name:box.name,exact:true}).waitFor();
+  await button(page,'Check contents').click();
+  const check=page.getByRole('region',{name:'Check location contents',exact:true});
+  await check.getByRole('checkbox').check();await check.getByLabel('Extra item',{exact:true}).fill('Synthetic extra');
+  await visit();
+  assert.equal(await page.getByRole('heading',{name:box.name,exact:true}).isVisible(),true);
+  assert.equal(await check.getByRole('checkbox').isChecked(),true);assert.equal(await check.getByLabel('Extra item',{exact:true}).inputValue(),'Synthetic extra');
+
+  await button(page,'Open '+copy.title).click();await button(page,'Edit details').click();
+  await page.locator('#copy-title').fill('Unsaved synthetic title');
+  await visit();
+  assert.equal(await page.locator('#copy-title').inputValue(),'Unsaved synthetic title');assert.ok(await page.locator('#copy-title').isVisible());
+  // Leaving still asks its own question, once, wherever the edits are covered from.
+  await openImport();await page.locator('a.brand').click();
+  assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Discard the unsaved changes/);
+  assert.ok(await page.locator('.csv-import').isVisible());
+  await button(page,'Back to collection').click();
+  await button(page,'Back to item').click();await button(page,'Back to collection').click();
+  // From this location, Add an item asks for a collection like any other start.
+  await button(page,'Add a copy to '+box.name).click();await page.locator('#intake-destination').selectOption('other');
+  await page.locator('#find-title').fill('Unfinished synthetic item');
+  await visit();
+  assert.ok(await page.locator('.item-intake').isVisible());assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
+
+  // A save still being sent, then unclear, keeps its draft and lock.
+  let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{
+   if(route.request().method()!=='POST')return route.continue();
+   sends++;await held;return route.fulfill({status:502,json:{detail:'Synthetic lost save'}});
+  });
+  await button(page,'Save item').click();await button(page,'Saving…').waitFor();
+  await openImport();assert.equal(await page.getByLabel('CSV file',{exact:true}).isDisabled(),true);
+  release();await page.locator('#csv-file:enabled').waitFor();
+  await button(page,'Back to collection').click();
+  await page.locator('.item-intake').getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();
+  assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
+  // Sign out from inside the panel asks the one question from RAT-15.
+  await openImport();dialogs.length=0;
+  if(width<760)await button(page,'Menu').click();
+  await button(page,'Sign out').click();
+  assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Your last Add an item save is not confirmed/);
+  assert.equal(sends,1);
+ });
+
+ test(`a file, preview and decisions survive leaving Import at ${width}px`,async t=>{
+  const {page,post,openImport,opener}=await panelPage(t,width);
+  const {createHash}=await import('node:crypto');
+  const title=`Synthetic kept ${width}`,first=album(title);
+  await post('imports/commit?source=discogs&reviewed_sha256='+createHash('sha256').update(first).digest('hex'),first,'text/csv');
+  const visit=async()=>{await button(page,'Back to collection').click();await opener();await openImport();};
+  await page.goto(base);await openImport();await choose(page,album(title,2));await visit();
+  assert.equal(await page.getByLabel('CSV file',{exact:true}).evaluate(input=>input.files[0]?.name),'panel.csv');
+  assert.equal(await page.getByLabel('Export format',{exact:true}).inputValue(),'discogs');
+  let previews=0;page.on('request',request=>{if(request.url().includes('/imports/preview'))previews++;});
+  await button(page,'Preview import').click();
+  await page.getByLabel('Decision for row 2',{exact:true}).selectOption('skip');
+  await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();
+  if(process.env.RELICRAT_SCREENSHOTS)await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/import-review-${width}.png`,fullPage:true});
+  await visit();await focused(page,'csv-review-heading');
+  assert.equal(await page.getByLabel('Decision for row 2',{exact:true}).inputValue(),'skip');
+  assert.equal(await page.getByRole('checkbox',{name:/I reviewed the preview/}).isChecked(),true);
+  assert.equal(await button(page,'Import 1 copy').isEnabled(),true);assert.equal(previews,1);
+ });
+
+ for(const outcome of ['confirmed','dropped','rejected'])test(`a held import that is then ${outcome} is sent once and waits in the panel at ${width}px`,async t=>{
+  const {page,get,openImport,opener,resize}=await panelPage(t,width);
+  const title=`Synthetic held ${outcome} ${width}`;
+  let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/v1/imports/commit?**',async route=>{
+   sends++;await held;
+   if(outcome==='rejected')return route.fulfill({status:409,json:{detail:'Synthetic rejection'}});
+   const saved=await route.fetch();assert.ok(saved.ok(),await saved.text());
+   return outcome==='dropped'?route.abort('failed'):route.fulfill({response:saved});
+  });
+  await page.goto(base);await openImport();await choose(page,album(title));await button(page,'Preview import').click();
+  await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();
+  await button(page,'Import 1 copy').dblclick();
+  await page.getByText('Working… Keep this page open.',{exact:true}).waitFor();
+  await button(page,'Back to collection').click();await opener();
+  // Coming back while it is being sent offers nothing to send again.
+  await openImport();assert.equal(await button(page,'Import 1 copy').isDisabled(),true);
+  await resize(width<760?1440:390);assert.equal(await button(page,'Import 1 copy').isDisabled(),true);await resize(width);
+  await button(page,'Back to collection').click();await opener();
+  const answered=page.waitForEvent(outcome==='dropped'?'requestfailed':'requestfinished',request=>request.url().includes('/imports/commit?'));
+  release();await answered;
+  await page.locator('#csv-file:enabled').waitFor({state:'attached'});
+  assert.equal(await page.locator('.csv-import').isVisible(),false);
+  await openImport();
+  if(outcome==='confirmed'){
+   await focused(page,'csv-result-heading');
+   await page.getByRole('status').filter({hasText:'Imported 1 physical copy into Albums.'}).waitFor();
+   if(process.env.RELICRAT_SCREENSHOTS)await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/import-result-${width}.png`,fullPage:true});
+   await button(page,'View imported copies').click();await focused(page,'collection-title');
+   await page.locator('.copy-row').filter({hasText:title}).waitFor();assert.equal(await page.locator('.copy-row').count(),1);
+   await button(page,'View full collection').waitFor();
+  }else if(outcome==='dropped'){
+   await focused(page,'csv-recover-heading');
+   await page.getByRole('alert').filter({hasText:'Preview the same file again'}).waitFor();
+   if(process.env.RELICRAT_SCREENSHOTS)await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/import-unclear-${width}.png`,fullPage:true});
+   await button(page,'Check this exact file').click();
+   await page.getByRole('status').filter({hasText:'This exact file was already imported (1 copies)'}).waitFor();
+  }else{
+   await page.getByRole('alert').filter({hasText:'Synthetic rejection'}).waitFor();
+   assert.equal(await page.getByLabel('CSV file',{exact:true}).evaluate(input=>input.files[0]?.name),'panel.csv');
+  }
+  assert.equal(sends,1);
+  assert.equal((await get('inventory?limit=10&q='+encodeURIComponent(title))).length,outcome==='rejected'?0:1);
+ });
+}
+
+test('phone home shows at most one way into Import',async t=>{
+ const {page,openImport,opener}=await panelPage(t,390);
+ const ways=()=>page.getByRole('button',{name:/import/i}).filter({visible:true}).allInnerTexts();
+ await page.goto(base);await page.getByRole('heading',{name:'Your collections',exact:true}).waitFor();
+ assert.deepEqual(await ways(),[]);
+ await button(page,'Menu').click();assert.deepEqual(await ways(),['Collection tools and imports']);
+ await button(page,'Collection tools and imports').click();assert.deepEqual(await ways(),['Import CSV']);
+ await button(page,'Import CSV').click();await focused(page,'import-title');
+ assert.equal(await page.locator('.collection-sidebar').isVisible(),false);
+ await button(page,'Menu').click();await button(page,'Close imports').click();await opener();
+ await page.getByRole('heading',{name:'Your collections',exact:true}).waitFor();assert.deepEqual(await ways(),[]);
+ // The same holds after Appearance has covered an open Collection tools.
+ await showTools(page);await button(page,'Menu').click();await button(page,'Appearance').click();
+ await button(page,'Menu').click();await button(page,'Close appearance').click();
+ await page.getByRole('heading',{name:'Your collections',exact:true}).waitFor();assert.deepEqual(await ways(),['Import CSV']);
+ await openImport();
 });

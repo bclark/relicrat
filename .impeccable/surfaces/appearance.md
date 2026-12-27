@@ -7,6 +7,19 @@ related_targets: ["apps/web/app/inventory-client.tsx", "apps/web/app/globals.css
 
 # Appearance editor
 
+## Own panel (RAT-22 / F19, 2026-12-27)
+
+Status: implemented for review. Appearance replaces the workspace instead of
+expanding above it, and Back to collection returns to the covered screen with its
+state and focus. Opened over Import or Manage collections, it closes back to that
+panel. The editor stays mounted, so its draft and preview are kept.
+
+Messages show only inside the open panel. Closing clears one that has been seen.
+If Apply finishes while the panel is closed, a saved theme takes effect at once
+and the outcome waits under the heading. An unclear or conflicting Apply stays
+locked until Reload appearance, and nothing is sent again. The inline placement
+described in the records below is history.
+
 ## Approved factory palette follow-up (2026-10-31)
 
 The owner accepted the brand-kit review's default theme: ivory page, white
