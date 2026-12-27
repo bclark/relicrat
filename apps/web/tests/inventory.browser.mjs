@@ -1483,7 +1483,7 @@ test('unboxed type groups keep Movie and notes-only copies compact, accessible a
  ];
  const {page,state}=await fixture(t,{copies,locations:[{id:id(600),name:'Synthetic box',parent_id:null}]});
  const list=page.locator('.copy-type-groups');assert.equal(await list.locator('.copy-row').count(),5);
- for(const [name,count] of [['Albums',2],['Comics',1],['Movies',1],['Other',1]]){
+ for(const [name,count] of [['Albums',2],['Comics',1],['Movies',1],['Other finds',1]]){
   const group=page.getByRole('region',{name,exact:true});assert.equal(await group.locator('.copy-row').count(),count);
   assert.ok(await group.getByText(String(count),{exact:true}).isVisible());
  }
@@ -1535,7 +1535,7 @@ test('page-local type counts preserve copy selection and drafts across paginatio
  const pages=page.getByRole('navigation',{name:'Inventory pages',exact:true});await pages.getByRole('button',{name:'Next',exact:true}).click();
  await page.getByRole('button',{name:'Open Later movie',exact:true}).waitFor();
  assert.equal(await page.locator('.copy-row').count(),2);assert.equal(await page.getByRole('region',{name:'Albums',exact:true}).count(),0);
- for(const name of ['Movies','Other'])assert.ok(await page.getByRole('region',{name,exact:true}).getByText('1',{exact:true}).isVisible());
+ for(const name of ['Movies','Other finds'])assert.ok(await page.getByRole('region',{name,exact:true}).getByText('1',{exact:true}).isVisible());
  assert.equal(await page.locator('form[aria-label="Edit copy details"] #copy-title').inputValue(),'Keep this edit draft');
  assert.equal(await page.locator('#find-title').inputValue(),'Keep this intake draft');
  await pages.getByRole('button',{name:'Previous',exact:true}).click();const selected=page.getByRole('button',{name:'Open Synthetic page copy 0',exact:true});await selected.waitFor();
@@ -1735,7 +1735,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   }));
   const nav = page.getByRole('navigation',{name:'Collections',exact:true});
   await nav.getByRole('button',{name:custom.name,exact:true}).waitFor();
-  assert.deepEqual((await nav.getByRole('button').allTextContents()).sort(),['Albums','All items','Comics','Movies','Other',custom.name].sort());
+  assert.deepEqual((await nav.getByRole('button').allTextContents()).sort(),['Albums','All items','Comics','Movies','Other finds',custom.name].sort());
   assert.equal(await page.getByRole('searchbox').count(),0);
   assert.equal(await page.getByRole('combobox').count(),0);
   assert.equal(await page.getByRole('form',{name:'Add an item'}).count(),0);

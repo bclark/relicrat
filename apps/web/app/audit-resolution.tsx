@@ -1,5 +1,5 @@
-import {useState,type FormEvent} from 'react';
-import {api,errorText,type InventoryCopy,type Location} from '../lib/inventory-client';
+import {useMemo,useState,type FormEvent} from 'react';
+import {api,copyName,errorText,type InventoryCopy,type Location} from '../lib/inventory-client';
 import LocationDirectory from './location-directory';
 
 export type Finding = {kind:'missing';id:string;title:string} | {kind:'extra';index:number;title:string};
@@ -25,6 +25,18 @@ export default function AuditResolution({finding,box,expected,busy,confirm,cance
   const [missing,setMissing]=useState<InventoryCopy|null>(null);
   const destination=path.at(-1);
   const locked=busy||loading;
+
+  const matchLabels=useMemo(()=>{
+    const labels=new Map<string,string>(),counts=new Map<string,number>();
+    for(const copy of matches??[]){
+      const name=[copyName(copy),copy.edition_label,copy.storage_location_name||'No assigned location'].filter(Boolean).join(' \u00b7 ');
+      labels.set(copy.id,name);counts.set(name,(counts.get(name)??0)+1);
+    }
+    return new Map((matches??[]).map(copy=>{
+      const name=labels.get(copy.id)!;
+      return [copy.id,counts.get(name)!>1?`${name} \u00b7 Copy ${copy.id.slice(0,8)}`:name];
+    }));
+  },[matches]);
 
   async function move(){
     if(finding.kind!=='missing')return;
@@ -73,10 +85,10 @@ export default function AuditResolution({finding,box,expected,busy,confirm,cance
         </form>
         {matches&&(matches.length?<ul>{matches.map(copy=><li key={copy.id}>
           <button type="button" disabled={locked} aria-pressed={match?.id===copy.id} onClick={()=>setMatch(copy)}>
-            {[copy.title||'Untitled copy',copy.edition_label,copy.storage_location_name||'No assigned location',`Copy ${copy.id.slice(0,8)}`].filter(Boolean).join(' · ')}
+            {matchLabels.get(copy.id)}
           </button>
         </li>)}</ul>:<p>No eligible copies in these results. Try another search.</p>)}
-        {match&&<><p>Assign {match.title||'this copy'} to {box.name}.</p><button type="button" disabled={locked}
+        {match&&<><p>Assign {matchLabels.get(match.id)} to {box.name}.</p><button type="button" disabled={locked}
           onClick={()=>void confirm({action:'match_extra',extra_index:finding.index,copy_id:match.id,expected_storage_revision:match.storage_revision})}>Confirm match and assignment</button></>}
       </>:<form onSubmit={event=>{
         event.preventDefault();
@@ -85,7 +97,7 @@ export default function AuditResolution({finding,box,expected,busy,confirm,cance
         <p>The new copy will be stored in {box.name}.</p>
         <label>Copy title<input value={title} maxLength={500} required disabled={locked} onChange={event=>setTitle(event.target.value)}/></label>
         <label>Collection type<select value={type} disabled={locked} onChange={event=>setType(event.target.value)}>
-          <option value="other">Other</option><option value="record">Album</option><option value="comic">Comic</option><option value="movie">Movie</option><option value="game">Video game</option>
+          <option value="other">Other finds</option><option value="record">Album</option><option value="comic">Comic</option><option value="movie">Movie</option><option value="game">Video game</option>
         </select></label>
         <button type="submit" disabled={locked||!title.trim()}>Confirm new copy</button>
       </form>}

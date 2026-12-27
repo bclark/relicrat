@@ -615,3 +615,29 @@ List endpoints accept `limit` (default 20, maximum 100) and `offset` (default
 0). Missing or revoked credentials return 401. Valid agent credentials receive
 403 for owner routes and writes. A missing owned copy returns 404. The web
 gateway does not expose credential management or these agent routes.
+
+## Location contents-check names
+
+`GET /api/v1/storage-locations/{location_id}/audits` includes `collection_type`,
+`record_details.artist` and `comic_details.issue_number` when present in each
+expected copy, alongside title, edition and storage revision. Title falls back to
+the copy description, then Untitled copy, as inventory names do. Saved results
+retain these observations; existing results are returned unchanged, without
+backfilling current metadata or a migration. New resolution records also retain
+copy naming observations.
+
+The snapshot digest includes the new naming fields so changing an artist, issue
+or collection type requires review before recording observations. Browser drafts
+keep the v1 localStorage key and old observations. An old pending submission is
+never sent automatically: an explicit retry replays an already saved result by
+request ID, or refuses an obsolete snapshot with 409 so the collector can review
+current contents. Neither preparing nor saving a check moves copies.
+
+Legacy browser drafts did not observe artist or issue. When upgrading those drafts,
+only membership, storage revision, edition and known titles can identify a change;
+new names alone do not invalidate existing checkmarks. `title_is_description: true`
+marks a description fallback so the old Untitled copy placeholder can be recognized
+without treating an actual title edit as unchanged. Expected copies and new
+resolutions share the same naming projection. Snapshot-only differences with no
+visible changes are refreshed locally; original pending submissions remain exact
+until their explicit retry is confirmed or refused. No save is sent by this refresh.

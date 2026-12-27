@@ -152,7 +152,7 @@ a Video games default, and its image does not contain the 0022 downgrade.
 5. Close or reload every open RelicRat tab. Do this again after a later upgrade.
 
 Only the Video games setup choice is lost. If Video games was the default for
-new items, the default becomes Other. Video game copies, all other copies and
+new items, the default becomes Other finds. Video game copies, all other copies and
 all other settings stay as they were. If Video games was selected, the downgrade
 also raises the settings revision, so a tab opened before the rollback cannot
 save the old choice back. Upgrading again leaves Video games

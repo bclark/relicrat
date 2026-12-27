@@ -256,7 +256,7 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
  {place&&<p className="intake-place-note">After you save, you can place this copy in <strong>{place.name}</strong>. Saving does not store it there.</p>}
  {visible&&!scope&&<div className="intake-destination"><CollectionFilter compact value={target} change={changeTarget} types={types} busy={locked} refresh={start.sequence}/></div>}
  {!target&&<p id="intake-collection-needed" className="hint">Choose a collection before saving this item.</p>}
- {loading&&<p role="status">Loading collection fields…</p>}{target&&types&&!customId&&!definition&&<p role="alert">Collection fields are unavailable. Reload settings or choose Other to use generic entry.</p>}
+ {loading&&<p role="status">Loading collection fields…</p>}{target&&types&&!customId&&!definition&&<p role="alert">Collection fields are unavailable. Reload settings or choose {types.other.plural_label} to use generic entry.</p>}
  <form aria-label="Add an item" onSubmit={e=>{e.preventDefault();void submit();}}><fieldset disabled={locked}>
  {input('title')}
  {definition&&!!definition.barcode_formats?.length&&<details className="intake-barcode-options" open={barcodeOpen} onToggle={e=>{if(!e.currentTarget.open&&scannerAttention)e.currentTarget.open=true;setBarcodeOpen(e.currentTarget.open);}}>

@@ -14,6 +14,7 @@ def test_whole_result_counts_members_paging_and_literal_keys(client):
     other=create(api,'other','Shared series')
     album=create(api,'record','Shared album',record_details={'artist':'Shared series'})
     groups=api.get('/api/v1/collection-groups').json();assert {g['collection_type']:g['copy_count'] for g in groups}=={'comic':25,'record':1,'other':1}
+    assert next(g for g in groups if g['collection_type']=='other')['label']=='Other finds'
     assert api.get('/api/v1/collection-groups?collection_type=comic').json()==[{'collection_type':'comic','value':'Shared series','label':'Shared series','copy_count':25}]
     first=api.get('/api/v1/inventory',params={'collection_type':'comic','group':'Shared series','limit':20}).json()
     last=api.get('/api/v1/inventory',params={'collection_type':'comic','group':'Shared series','offset':20}).json()

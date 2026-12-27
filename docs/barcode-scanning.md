@@ -82,7 +82,7 @@ Network access, origins and credentials remain part of the separate phone-access
 deployment; this intake increment does not change them.
 
 Each bundled type config declares `barcode_formats` and optional `lookup`.
-Album selects the first installed MusicBrainz adapter. Comics/Other have no lookup
+Album selects the first installed MusicBrainz adapter. Comics/Other finds have no lookup
 configured. Suggestions remain unconfirmed personal-copy details, with no automatic
 catalog identity or ownership. Provider availability and physical-phone validation
 remain separate checks.
