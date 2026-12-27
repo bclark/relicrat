@@ -9,6 +9,7 @@ type Result = {id:string;created_at:string;copies:(Copy & {found:boolean})[];ext
 type Preview = {copies:Copy[];snapshot:string;latest:Result|null};
 type AuditSummary = {id:string;created_at:string;found:number;missing:number;extra:number;unresolved:number};
 const HISTORY_PAGE=20;
+const DRAFT_READ_ERROR='This browser could not read the saved draft. You can still complete an audit in this tab.';
 
 type Submission = {request_id:string;snapshot:string;found_ids:string[];extras:string[]};
 
@@ -20,7 +21,15 @@ function readDraft(key:string,raw=localStorage.getItem(key)):Draft|null{
   if(!raw)return null;
   const value=JSON.parse(raw);
   if(!value||typeof value.snapshot!=='string'||typeof value.extra!=='string'||
-    !Array.isArray(value.copies)||!Array.isArray(value.found)||!Array.isArray(value.extras))throw new Error('Unreadable audit draft');
+    !Array.isArray(value.copies)||!value.copies.every((copy:Copy)=>copy&&typeof copy.id==='string'&&
+      typeof copy.title==='string'&&(copy.edition===null||typeof copy.edition==='string')&&Number.isInteger(copy.storage_revision)&&
+      (copy.comic_details?.issue_number===undefined||typeof copy.comic_details.issue_number==='string')&&
+      (copy.record_details?.artist===undefined||typeof copy.record_details.artist==='string'))||
+    !Array.isArray(value.found)||!value.found.every((id:unknown)=>typeof id==='string')||
+    !Array.isArray(value.extras)||!value.extras.every((extra:unknown)=>typeof extra==='string')||
+    (value.pending!==undefined&&(!value.pending||typeof value.pending.request_id!=='string'||typeof value.pending.snapshot!=='string'||
+      !Array.isArray(value.pending.found_ids)||!value.pending.found_ids.every((id:unknown)=>typeof id==='string')||
+      !Array.isArray(value.pending.extras)||!value.pending.extras.every((extra:unknown)=>typeof extra==='string'))))throw new Error('Unreadable audit draft');
   return value;
 }
 
@@ -98,6 +107,8 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
   const draftKey=`relicrat.audit-draft.v1:${box.id}`;
   const [draft,setDraft]=useState<Draft|null>(null);
   const storedDraft=useRef<string|null>(null);
+  const memoryOnly=useRef(false);
+  const [saveConfirmed,setSaveConfirmed]=useState(false);
   const [saveRefused,setSaveRefused]=useState(false);
   const [draftReady,setDraftReady]=useState(false);
   const [resume,setResume]=useState(false);
@@ -130,7 +141,7 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
       const saved=readDraft(draftKey,raw);
       setDraft(saved);setResume(!!saved);
     }catch{
-      setDraftError('This browser could not read the saved draft. Reload before changing this check.');
+      memoryOnly.current=true;setDraftError(DRAFT_READ_ERROR);
     }
     setDraftReady(true);
   },[draftKey]);
@@ -138,20 +149,22 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
   function checkStoredDraft(){
     let raw:string|null;
     try{raw=localStorage.getItem(draftKey);}catch{
-      setDraftError('This browser could not read the saved draft. Reload before changing this check.');return false;
+      memoryOnly.current=true;setDraftError(DRAFT_READ_ERROR);return true;
     }
     if(raw===storedDraft.current)return true;
     try{
       const saved=readDraft(draftKey,raw);
       storedDraft.current=raw;setDraft(saved);setResume(!!saved);setStep('check');
+      setPreview(null);setRefresh(value=>value+1);
       setError('Another tab changed this check. Review its answers before continuing.');
-    }catch{setDraftError('This browser could not read the saved draft. Reload before changing this check.');}
+    }catch{memoryOnly.current=true;setDraftError(DRAFT_READ_ERROR);return true;}
     return false;
   }
 
   function persist(next:Draft|null){
     if(!checkStoredDraft())return false;
     setDraft(next);
+    if(memoryOnly.current)return true;
     try{
       const raw=next?JSON.stringify(next):null;
       if(raw!==null)localStorage.setItem(draftKey,raw);
@@ -166,7 +179,7 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
 
   function edit(fields:Partial<Draft>){
     if(!preview)return false;
-    setSaveRefused(false);
+    setSaveConfirmed(false);setSaveRefused(false);
     return persist({...(draft??{snapshot:preview.snapshot,copies:preview.copies,found:[],extras:[],extra:''}),...fields});
   }
 
@@ -180,7 +193,7 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
   async function review(){
     if(checking||busy||!preview||outdated)return;
     if(!checkStoredDraft()||(!draft&&!edit({})))return;
-    setSaveRefused(false);
+    setSaveConfirmed(false);setSaveRefused(false);
     setChecking(true);setError('');
     try{
       const current=await api<Preview>(path);
@@ -232,22 +245,23 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
 
   function reset(){
     if(!persist(null))return;
-    setSaveRefused(false);setResume(false);setPreview(null);setStep('check');
+    setSaveConfirmed(false);setSaveRefused(false);setResume(false);setPreview(null);setStep('check');
     setError('');clearFinding();setRefresh(value=>value+1);
   }
 
   async function save(){
     if(!preview||busy||(!retry&&outdated))return;
     if(!checkStoredDraft())return;
-    setSaveRefused(false);setError('');
+    setSaveConfirmed(false);setSaveRefused(false);setError('');
     const submission=retry??{request_id:crypto.randomUUID(),snapshot:preview.snapshot,found_ids:found,extras};
     if(!retry&&!edit({pending:submission}))return;
     try{
       const saved=await runSave(()=>api<Result>(path,jsonSave(submission)));
       if(saved){
         setLatest(saved);
-        if(!persist(null))return;
-        setOlder(null);clearFinding();
+        const cleared=persist(null);setSaveConfirmed(true);
+        if(!cleared&&storedDraft.current!==null)return;
+        setError('');setOlder(null);clearFinding();
         setStep('saved');changeHistoryPage(0);setRefresh(value=>value+1);
       }
     }catch(problem){
@@ -320,7 +334,7 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
     {!preview&&!error&&<p role="status">Loading expected copies…</p>}
     {draftError&&<p role="alert" className="error">{draftError}</p>}
     {resume&&preview&&<div className="form-actions">
-      <button type="button" disabled={busy} onClick={()=>{if(!checkStoredDraft())return;setSaveRefused(false);setError('');setResume(false);if(retry)setStep('review');}}>Resume audit</button>
+      <button type="button" disabled={busy} onClick={()=>{if(!checkStoredDraft())return;setSaveConfirmed(false);setSaveRefused(false);setError('');setResume(false);if(retry)setStep('review');}}>Resume audit</button>
       {!retry&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm('Discard this saved draft?'))reset();}}>Discard draft</button>}
     </div>}
     {!resume&&changes&&!retry&&<section aria-label="Review box changes">
@@ -359,9 +373,9 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
         <button type="button" className="primary" disabled={busy} onClick={()=>void save()}>{retry?'Retry same audit':'Save audit'}</button>
       </div>
     </>}
-    {step==='saved'&&<p role="status">Audit saved.</p>}
+    {(step==='saved'||saveConfirmed)&&<p role="status">Audit saved.</p>}
     {draft&&!resume&&!retry&&<button type="button" disabled={busy||checking} onClick={()=>{if(window.confirm('Discard this saved draft?'))reset();}}>Discard draft</button>}
     {step==='saved'&&<button type="button" disabled={busy} onClick={reset}>Start a fresh check</button>}
-    {error&&!retry&&<button type="button" disabled={busy||checking} onClick={()=>{setSaveRefused(false);setError('');setRefresh(value=>value+1);}}>Reload expected copies</button>}
+    {error&&(!retry||!preview)&&<button type="button" disabled={busy||checking} onClick={()=>{setSaveRefused(false);setError('');setRefresh(value=>value+1);}}>Reload expected copies</button>}
   </section>;
 }

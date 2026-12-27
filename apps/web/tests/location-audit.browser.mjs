@@ -147,7 +147,11 @@ test('past findings and Resolve use full names with codes only for visible dupli
  await audit.getByText('Audit history',{exact:true}).click();await audit.getByRole('button',{name:/^Past audit.*1 found.*1 missing.*1 extra/}).click();
  await audit.getByRole('button',{name:'Resolve Synthetic twins #42',exact:true}).click();await audit.getByRole('heading',{name:'Resolve Synthetic twins #42',exact:true}).waitFor();
  await audit.getByRole('button',{name:'Leave unresolved',exact:true}).click();await audit.getByRole('button',{name:`Resolve ${albumTitle}`,exact:true}).click();
- const resolution=audit.getByRole('region',{name:'Resolve discrepancy'});await resolution.getByRole('button',{name:'Search inventory',exact:true}).click();
+ const resolution=audit.getByRole('region',{name:'Resolve discrepancy'});
+ await resolution.getByRole('button',{name:'Add as a new copy',exact:true}).click();
+ assert.equal(await resolution.getByRole('option',{name:'Other finds',exact:true}).getAttribute('value'),'other');
+ await resolution.getByRole('button',{name:'Match existing copy',exact:true}).click();
+ await resolution.getByRole('button',{name:'Search inventory',exact:true}).click();
  const labels=candidates.map((copy,index)=>`${copy.record_details.artist} — ${albumTitle} · No assigned location${index<2?` · Copy ${copy.id.slice(0,8)}`:''}`);
  for(const name of labels)await resolution.getByRole('button',{name,exact:true}).waitFor();
  await resolution.getByRole('button',{name:labels[0],exact:true}).click();await resolution.getByText(`Assign ${labels[0]} to ${f.box.name}.`,{exact:true}).waitFor();
@@ -304,18 +308,102 @@ for(const readMode of ['slow','failed','ready'])for(const reachedServer of [fals
  assert.equal(await reopened.getByRole('button',{name:'Resume audit',exact:true}).count(),0);assert.equal((await get(`${path}/history`)).length,1);
 });
 
-test('an unreadable shared draft cannot be overwritten by an edit',async t=>{
+for(const mode of ['reads','all','null','damaged','shape'])test(`complete a check in memory with storage ${mode}`,async t=>{
  const f=await fixture(t,390),{page,create,get,key,path}=f;
- await create({title:'Synthetic guarded storage',collection_type:'other'});
- const draft=oldDraft(await get(path));await page.goto(base);
- await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key,raw:JSON.stringify(draft)});
- const audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).click();
- const before=await page.evaluate(key=>localStorage.getItem(key),key);
- await page.evaluate(key=>{window.originalAuditGet=Storage.prototype.getItem;Storage.prototype.getItem=function(name){if(name===key)throw new DOMException('Synthetic unavailable storage','SecurityError');return window.originalAuditGet.call(this,name);};},key);
- await audit.getByLabel('Extra item',{exact:true}).fill('Must not overwrite');
- await audit.getByRole('alert').filter({hasText:'This browser could not read the saved draft. Reload before changing this check.'}).waitFor();
- assert.equal(await page.evaluate(key=>window.originalAuditGet.call(localStorage,key),key),before);
- await page.evaluate(()=>{Storage.prototype.getItem=window.originalAuditGet;});
- await audit.getByLabel('Extra item',{exact:true}).fill('Own action after recovery');
- assert.equal(JSON.parse(await page.evaluate(key=>localStorage.getItem(key),key)).extra,'Own action after recovery');
+ const copy=await create({title:'Synthetic memory-only copy',collection_type:'other'});
+ const raw=mode==='damaged'?'{':mode==='shape'?JSON.stringify({snapshot:'a'.repeat(64),copies:[null],found:[],extras:[],extra:''}):JSON.stringify(oldDraft(await get(path)));
+ await page.addInitScript(({mode,key,raw})=>{
+  const storage=window.localStorage,get=Storage.prototype.getItem,set=Storage.prototype.setItem;
+  set.call(storage,key,raw);window.auditStorage=storage;window.auditStorageGet=get;window.auditDraftWrites=[];
+  for(const method of ['setItem','removeItem']){const original=Storage.prototype[method];Storage.prototype[method]=function(...args){if(args[0]===key)window.auditDraftWrites.push(method);return original.apply(this,args);};}
+  if(mode==='reads')Storage.prototype.getItem=function(name){if(name===key)throw new DOMException('Synthetic blocked read','SecurityError');return get.call(this,name);};
+  if(mode==='all')Object.defineProperty(window,'localStorage',{configurable:true,get(){throw new DOMException('Synthetic blocked storage','SecurityError');}});
+  if(mode==='null')Object.defineProperty(window,'localStorage',{configurable:true,value:null});
+ },{mode,key,raw});
+ const audit=await f.open();
+ await audit.getByRole('alert').filter({hasText:'This browser could not read the saved draft. You can still complete an audit in this tab.'}).waitFor();
+ await audit.getByRole('checkbox',{name:copy.title,exact:true}).check();
+ await audit.getByLabel('Extra item',{exact:true}).fill('Synthetic memory extra');await audit.getByRole('button',{name:'Add extra item',exact:true}).click();
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+ await audit.getByRole('button',{name:'Save audit',exact:true}).click();await audit.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>window.auditDraftWrites),[]);
+ assert.equal(await page.evaluate(key=>window.auditStorageGet.call(window.auditStorage,key),key),raw);
+ const history=await get(`${path}/history`);assert.equal(history.length,1);
+ const saved=await get(`${path}/${history[0].id}`);assert.equal(saved.copies[0].found,true);assert.deepEqual(saved.extras,['Synthetic memory extra']);
+});
+
+test('both tabs confirm the same successful save when the first reply is late',async t=>{
+ const f=await fixture(t,390),{page,context,create,get,key,path}=f;
+ await create({title:'Synthetic shared successful save',collection_type:'other'});
+ const audit=await f.open();await audit.getByRole('checkbox',{name:'Synthetic shared successful save',exact:true}).check();
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+ let release,committed;
+ const gate=new Promise(resolve=>{release=resolve;}),saved=new Promise(resolve=>{committed=resolve;});t.after(()=>release());
+ let original='';
+ await page.route(`**/api/v1/${path}`,async route=>{
+  if(route.request().method()!=='POST'){await route.continue();return;}
+  original=route.request().postData();const response=await route.fetch();assert.ok(response.ok(),await response.text());committed();await gate;await route.fulfill({response});
+ });
+ await audit.getByRole('button',{name:'Save audit',exact:true}).click();await saved;
+ const raw=await page.evaluate(key=>localStorage.getItem(key),key);
+ const second=await context.newPage();await second.goto(`${base}/?location=${f.box.id}`);await second.getByRole('button',{name:'Check contents',exact:true}).click();
+ const other=second.getByRole('region',{name:'Check location contents',exact:true});await other.getByRole('button',{name:'Resume audit',exact:true}).click();
+ assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),raw);
+ const sent=[];second.on('request',request=>{if(request.method()==='POST'&&request.url()===`${base}/api/v1/${path}`)sent.push(request.postData());});
+ await other.getByRole('button',{name:'Retry same audit',exact:true}).click();await other.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+ assert.deepEqual(sent,[original]);assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),null);
+ release();await audit.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+ assert.equal(await audit.getByRole('alert').filter({hasText:'Another tab changed this check'}).count(),0);
+ assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),null);assert.equal((await get(`${path}/history`)).length,1);
+});
+
+for(const failReload of [false,true])test(`adopt a newer draft after adding a copy with reload failure=${failReload}`,async t=>{
+ const f=await fixture(t,390),{page,context,create,get,key,path}=f;
+ const first=await create({title:'Synthetic original adopted copy',collection_type:'other'});
+ const audit=await f.open();await audit.getByRole('checkbox',{name:first.title,exact:true}).check();
+ const second=await context.newPage();
+ await second.addInitScript(key=>{window.auditDraftWrites=[];for(const method of ['setItem','removeItem']){const original=Storage.prototype[method];Storage.prototype[method]=function(...args){if(args[0]===key)window.auditDraftWrites.push(method);return original.apply(this,args);};}},key);
+ await second.goto(`${base}/?location=${f.box.id}`);await second.getByRole('button',{name:'Check contents',exact:true}).click();
+ const other=second.getByRole('region',{name:'Check location contents',exact:true});await other.getByRole('button',{name:'Resume audit',exact:true}).click();
+ await other.getByRole('checkbox',{name:first.title,exact:true}).waitFor();
+ const added=await create({title:'Synthetic newly added adopted copy',collection_type:'other'});
+ await audit.getByRole('button',{name:'Review audit',exact:true}).click();
+ await audit.getByRole('region',{name:'Review box changes'}).getByRole('button',{name:'Review current checklist',exact:true}).click();
+ await audit.getByRole('checkbox',{name:added.title,exact:true}).check();
+ if(failReload){
+  await audit.getByRole('button',{name:'Review audit',exact:true}).click();await audit.getByRole('heading',{name:'Missing copies (0)',exact:true}).waitFor();
+  await page.route(`**/api/v1/${path}`,async route=>{if(route.request().method()==='POST')await route.abort('failed');else await route.continue();});
+  await audit.getByRole('button',{name:'Save audit',exact:true}).click();await audit.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();
+ }else await audit.getByLabel('Extra item',{exact:true}).fill('Newest unfinished extra');
+ const raw=await page.evaluate(key=>localStorage.getItem(key),key);assert.equal(JSON.parse(raw).found.length,2);
+ let release,started;const gate=new Promise(resolve=>{release=resolve;}),loading=new Promise(resolve=>{started=resolve;});t.after(()=>release());
+ let reads=0;
+ await second.route(`**/api/v1/${path}`,async route=>{
+  if(route.request().method()!=='GET'||reads++>0){await route.continue();return;}
+  started();
+  if(failReload){await route.fulfill({status:503,json:{detail:'Synthetic adopted contents unavailable'}});return;}
+  const response=await route.fetch();await gate;await route.fulfill({response});
+ });
+ const posts=[];second.on('request',request=>{if(request.method()==='POST'&&request.url()===`${base}/api/v1/${path}`)posts.push(request.postData());});
+ await other.getByLabel('Extra item',{exact:true}).fill('Stale second-tab edit');await loading;
+ assert.equal(await other.getByRole('button',{name:'Review audit',exact:true}).count(),0);
+ assert.equal(await other.getByRole('button',{name:'Save audit',exact:true}).count(),0);
+ assert.equal(await other.getByRole('button',{name:'Retry same audit',exact:true}).count(),0);
+ assert.equal(await other.getByRole('checkbox').count(),0);assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),raw);
+ if(failReload){
+  await other.getByRole('alert').filter({hasText:'Synthetic adopted contents unavailable'}).waitFor();
+  await other.getByRole('button',{name:'Reload expected copies',exact:true}).click();
+ }else release();
+ await other.getByRole('button',{name:'Resume audit',exact:true}).click();
+ assert.equal(await second.evaluate(key=>localStorage.getItem(key),key),raw);assert.deepEqual(await second.evaluate(()=>window.auditDraftWrites),[]);assert.deepEqual(posts,[]);
+ assert.equal(await other.getByRole('region',{name:'Review box changes'}).count(),0);
+ if(failReload){
+  await other.getByRole('button',{name:'Retry same audit',exact:true}).click();await other.getByRole('status').filter({hasText:'Audit saved.'}).waitFor();
+  assert.deepEqual(posts,[JSON.stringify(JSON.parse(raw).pending)]);
+  const history=await get(`${path}/history`);assert.equal(history.length,1);
+  const saved=await get(`${path}/${history[0].id}`);assert.equal(saved.copies.length,2);assert.equal(saved.copies.every(copy=>copy.found),true);
+ }else{
+  for(const title of [first.title,added.title])assert.equal(await other.getByRole('checkbox',{name:title,exact:true}).isChecked(),true);
+  assert.equal(await other.getByLabel('Extra item',{exact:true}).inputValue(),'Newest unfinished extra');
+ }
 });
