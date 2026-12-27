@@ -705,3 +705,18 @@ The general collection is named Other finds throughout the current interface,
 including setup, entry preferences and the generic-entry fallback. Both bundled
 display labels use that name; the stored `other` ID, import parsing and ownership
 remain unchanged. No migration is needed. Remaining work: integration and deployment.
+
+### Add an item: lookups, sources, unsaved drafts and late settings · December 27, 2026
+
+Status: implemented for review, not deployed. The behavior contract is in
+[item intake](../item-intake.md). Remaining work: integration and deployment.
+
+- RAT-26: a failed lookup says what failed, that nothing was saved and that the
+  draft is kept. Unclear saves keep their own message.
+- RAT-27: every reviewed match with a source shows View release on the provider,
+  with or without a cover.
+- RAT-28: Sign out, reload, closing the tab, browser Back and the RelicRat link ask
+  once before an unfinished item is lost. This replaces the rule that ordinary drafts
+  have no leave warning. Drafts are still not stored.
+- RAT-29: late settings, types and custom fields no longer take focus from the form.
+  Loading custom fields holds back Save item, not typing.

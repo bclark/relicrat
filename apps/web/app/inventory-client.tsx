@@ -64,12 +64,18 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const [detailOpen,setDetailOpen]=useState(false);
   const [view,setView]=useState<'list'|'bricks'>('list');
   const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>(''),signOutAccepted=useRef<HTMLButtonElement|null>(null);
+  // `leaveAccepted` covers only the next page exit; `pressedFrom` is where focus was before a pointer press.
+  const itemDraft=useRef(false),leaveAccepted=useRef(false),pressedFrom=useRef<Element|null>(null);
   // Browsers run window listeners in the order they were added, so this one goes in before any editor's leave warning.
-  // It never warns; it only quiets them while an accepted sign-out runs. The button is enabled again if that fails.
+  // It never warns; it only quiets them while an accepted sign-out runs, or for one exit already accepted.
+  // The Sign out button is enabled again if that fails.
   useLayoutEffect(()=>{
-    const quiet=(event:Event)=>{if(signOutAccepted.current?.disabled)event.stopImmediatePropagation();};
+    const quiet=(event:Event)=>{if(signOutAccepted.current?.disabled||leaveAccepted.current)event.stopImmediatePropagation();leaveAccepted.current=false;};
+    // A page the browser brings back is reloaded by Sign out's listener. Its item draft was already given up.
+    const restored=(event:PageTransitionEvent)=>{if(event.persisted&&itemDraft.current)leaveAccepted.current=true;};
     window.addEventListener('beforeunload',quiet,true);
-    return()=>window.removeEventListener('beforeunload',quiet,true);
+    window.addEventListener('pageshow',restored,true);
+    return()=>{window.removeEventListener('beforeunload',quiet,true);window.removeEventListener('pageshow',restored,true);};
   },[]);
   const [intakeStart,setIntakeStart]=useState<IntakeStart>({target:'',scope:'',name:'All items',sequence:0});
   const [locationBrowse,setLocationBrowse]=useState<{path:Location[];unassigned?:boolean}|null>(null);
@@ -368,7 +374,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const filterCount=Number(!locationBrowse&&!!storageFilter)+Number(!grouped&&!!activeSort);
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   return (
-    <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
+    <div className="themed-app collection-journey" style={appearanceStyles} onPointerDownCapture={()=>{pressedFrom.current=document.activeElement;}} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
         const saveState=unclearSave.current,signingOut=target?.textContent==='Sign out';
         // Leaving would drop an unfinished or unclear Add an item save and its lock, so the brand link returns to it.
         if(saveState&&target?.matches('a.brand')){
@@ -380,12 +386,28 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
         }
         if(saveState==='placing'&&signingOut){event.preventDefault();event.stopPropagation();window.alert('This copy is still being placed. Wait for it to finish, then sign out.');return;}
         if(signingOut)signOutAccepted.current=null;
+        leaveAccepted.current=false;
         if(saveState&&signingOut){
           // One question covers every draft, so the other guards and the browser's leave warnings stay quiet once accepted.
           if(window.confirm(saveState==='saving'
             ?'Your item is still being saved. If you sign out now, any unsaved changes are lost, and you will not see whether your item or other unconfirmed changes were saved. Sign out anyway?'
             :'Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?'))signOutAccepted.current=target as HTMLButtonElement;
           else{event.preventDefault();event.stopPropagation();}
+          return;
+        }
+        // An unfinished Add an item draft, asked about once for everything unsaved. Opening the link in another tab loses nothing.
+        const goingHome=target?.matches('a.brand')&&!(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey);
+        if(itemDraft.current&&(signingOut||goingHome)){
+          // While another save runs, the other guards refuse to leave without asking anything.
+          const refused=busy&&(!detailGuard.current()||!managementGuard.current());
+          if(!refused&&window.confirm(`Your unfinished item in Add an item is not saved. Choose OK to ${signingOut?'sign out':'leave this page'} and lose it, along with any other unsaved changes. Choose Cancel to stay and keep it.`)){
+            if(signingOut)signOutAccepted.current=target as HTMLButtonElement;else leaveAccepted.current=true;
+          }else{
+            event.preventDefault();event.stopPropagation();
+            // A pointer press took focus out of the field; a key press did not.
+            const field=pressedFrom.current;
+            if(event.detail&&field instanceof HTMLElement&&field.closest('.item-intake'))field.focus({preventScroll:true});
+          }
           return;
         }
         if((target?.matches('a.brand')||signingOut)&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();}
@@ -433,7 +455,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
             setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setPage(0);chooseCollection(type,batchId);
             requestAnimationFrame(()=>collectionHeading.current?.focus());
           }}/>
-          <ItemIntake start={intakeStart} visible={intakeVisible&&(!settingsPanel||settingsPanel==='collection')} covered={!!settingsPanel} guard={intakeGuard} unclearSave={unclearSave} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy} changed={changed}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible&&(!settingsPanel||settingsPanel==='collection')} covered={!!settingsPanel} guard={intakeGuard} unclearSave={unclearSave} itemDraft={itemDraft} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy} changed={changed}/>
           <section className="collection" hidden={intakeVisible||importing} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&(!grouped||!!typeFilter)&&viewControls}</div>

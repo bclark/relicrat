@@ -21,6 +21,10 @@ the confirmation leads to the copy's existing photo and Storage controls. Adding
 from a location page keeps this order and preselects no collection; a line above
 Collection says where the copy can be placed after saving.
 
+2026-12-27, RAT-28: implemented for review, **not deployed**. Leaving RelicRat
+with an unfinished item asks once first. See
+[item intake](../../docs/item-intake.md#leaving-with-an-unfinished-item).
+
 The optional barcode disclosure follows Title and starts closed. Camera access
 remains an explicit action, with cleanup on section, intake and collection close.
 Scanner feedback keeps its disclosure open; retained readings, existing copies,
