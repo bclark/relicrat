@@ -9,6 +9,80 @@ async function add(page,target){await chooseCollection(page,target);await page.g
 async function code(page){const summary=page.locator('.intake-barcode-options > summary');if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();}
 const data={provider:'musicbrainz',provider_label:'MusicBrainz',candidates:[{id:'00000000-0000-0000-0000-000000000001',title:'Synthetic Album',description:'Synthetic Artist · Vinyl',source_url:'https://musicbrainz.org/release/00000000-0000-0000-0000-000000000001',cover_url:null,fields:{title:'Synthetic Album',artist:'Synthetic Artist',format:'Vinyl'}}]};
 
+for(const control of ['barcode box','Use barcode'])for(const keys of ['second Enter','held Enter'])
+test(`review: ${keys} from ${control} never submits a titled item`,async t=>{
+ const {page,context}=await setup(t);await add(page,'comic');const title='Synthetic repeated Enter '+crypto.randomUUID();await page.locator('#find-title').fill(title);
+ let saves=0;page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/v1/inventory')saves++;});
+ await page.locator('.intake-barcode-options > summary').click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.locator('#typed-barcode').fill('012345678905');
+ await(control==='barcode box'?page.locator('#typed-barcode'):page.getByRole('button',{name:'Use barcode',exact:true})).focus();
+ if(keys==='held Enter'){await page.keyboard.down('Enter');await page.waitForTimeout(500);for(let i=0;i<4;i++)await page.keyboard.down('Enter');await page.keyboard.up('Enter');}
+ else{await page.keyboard.press('Enter');await page.waitForTimeout(50);await page.keyboard.press('Enter');}
+ await page.waitForTimeout(100);assert.equal(saves,0);assert.equal((await(await context.request.get(base+'/api/v1/inventory?q='+encodeURIComponent(title))).json()).length,0);
+ assert.equal(await page.getByRole('region',{name:'Kept barcode',exact:true}).evaluate(e=>e===document.activeElement),true);assert.equal(await page.locator('#find-title').inputValue(),title);
+});
+
+async function reviewState(t,status){
+ const f=await setup(t);assert.equal((await f.context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic setup witness '+crypto.randomUUID()}})).status(),201);
+ const settings=await(await f.context.request.get(base+'/api/v1/collection-settings')).json();const state={...settings,status,default_type:'record',records_enabled:true,comics_enabled:true,movies_enabled:false};
+ await f.page.route('**/api/v1/collection-settings',async r=>{if(r.request().method()==='POST'){const {expected_revision,...values}=r.request().postDataJSON();Object.assign(state,values,{revision:expected_revision+1});}return r.fulfill({json:state});});
+ await f.page.reload();return {...f,state};
+}
+test('control: an explicit picker choice stays remembered when reopening its own scoped collection',async t=>{
+ const {page}=await reviewState(t,'skipped');await add(page,'');await page.locator('#intake-destination').selectOption('comic');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'comic');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'');assert.equal(await page.locator('#intake-destination').inputValue(),'comic');
+});
+for(const status of ['skipped','not_started','configured']){
+ for(const savedFirst of [false,true])test(`review: All items recomputes ${status} setup after scoped Comics ${savedFirst?'save':'empty entry'}`,async t=>{
+  const {page}=await reviewState(t,status);await add(page,'comic');
+  if(savedFirst){await page.locator('#find-title').fill('Synthetic scoped comic');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('button',{name:'Add another item',exact:true}).waitFor();}
+  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'');
+  await page.waitForFunction(value=>document.querySelector('#intake-destination')?.value===value,status==='configured'?'record':'');assert.equal(await page.locator('#find-title').inputValue(),'');
+ });
+ test(`review: Manage collections updates the next All items default during ${status} visit`,async t=>{
+  const {page}=await reviewState(t,status);await add(page,'');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await page.getByRole('button',{name:'Manage collections',exact:true}).click();
+  await page.getByRole('button',{name:status==='not_started'?'Set up your collection':'New-item defaults and supported types',exact:true}).click();
+  await page.locator('#default-type').selectOption('comic');await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('button',{name:'Save setup',exact:true}).click();
+  await page.getByRole('status').filter({hasText:status==='not_started'?'Your collection is set up.':'New-item defaults saved.'}).waitFor();
+  const back=page.locator('#collection-management').getByRole('button',{name:/^Back to /});await back.click();if(await page.locator('#collection-management').isVisible())await page.locator('#collection-management').getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await add(page,'');await page.waitForFunction(()=>document.querySelector('#intake-destination')?.value==='comic');
+ });
+ for(const origin of ['','record','custom'])for(const dependency of ['settings','types'])test(`${origin?'review':'control'}: ${status} late ${dependency} reload cannot replace picker choice from ${origin||'All items'}`,async t=>{
+  const {page,context,state}=await reviewState(t,status),collection=origin==='custom'?await customCollection(context,'late-start'):null;
+  let phase='failed',release;const pending=new Promise(resolve=>{release=resolve;});t.after(()=>release());
+  await page.unroute('**/api/v1/collection-settings');
+  await page.route('**/api/v1/collection-settings',async r=>{if(phase==='failed')return r.fulfill({status:503,json:{detail:'Synthetic settings read failed'}});if(dependency==='settings')await pending;return r.fulfill({json:{...state,comic_fields:['notes']}});});
+  const types=await(await context.request.get(base+'/api/v1/collection-settings/types')).json();await page.route('**/api/v1/collection-settings/types',async r=>{if(phase!=='failed'&&dependency==='types')await pending;return r.fulfill({json:types});});
+  await page.reload();await page.getByRole('button',{name:'Reload settings',exact:true}).waitFor();await add(page,collection?'custom:'+collection.id:origin);
+  await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Keep collector title');let dialogs=0;page.on('dialog',async d=>{dialogs++;await d.dismiss();});
+  await page.locator('#find-issue_number').waitFor();phase='pending';await page.getByRole('button',{name:'Reload settings',exact:true}).click();const answered=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/v1/collection-settings${dependency==='types'?'/types':''}`);release();await answered;
+  // This field disappears only after React has applied the changed settings, not merely after the HTTP response.
+  await page.locator('#find-issue_number').waitFor({state:'detached'});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(dialogs,0);assert.equal(await page.locator('.item-intake').isVisible(),true);assert.equal(await page.locator('#intake-destination').inputValue(),'comic');assert.equal(await page.locator('#find-title').inputValue(),'Keep collector title');
+ });
+}
+
+test('review: failed custom fields explain Save and focus reload without writing',async t=>{
+ const {page,context}=await setup(t),collection=await customCollection(context,'failed-fields');await page.reload();await page.route(`**/api/v1/custom-collections/${collection.id}`,r=>r.fulfill({status:503,json:{detail:'Synthetic fields unavailable'}}));
+ await add(page,'custom:'+collection.id);await page.locator('.item-intake').getByRole('alert').waitFor();await page.locator('#find-title').fill('Keep failed-fields title');await page.getByRole('button',{name:'Save item',exact:true}).click();
+ await page.getByText('The collection fields could not be loaded. Reload them before saving this item.',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Reload field controls',exact:true}).evaluate(e=>e===document.activeElement),true);assert.equal((await(await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json()).length,0);
+});
+test('review: reopening a loaded custom draft does not refetch and disable its save',async t=>{
+ const {page,context}=await setup(t),collection=await customCollection(context,'loaded-fields');await page.reload();await add(page,'custom:'+collection.id);await page.getByLabel('Figure name',{exact:true}).waitFor();await page.locator('#find-title').fill('Retain loaded custom fields');let reads=0,release;const pending=new Promise(resolve=>{release=resolve;});t.after(()=>release());
+ await page.route(`**/api/v1/custom-collections/${collection.id}`,async r=>{reads++;await pending;return r.continue();});await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.equal(reads,0);assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);assert.equal(await page.locator('#find-title').inputValue(),'Retain loaded custom fields');
+});
+for(const method of ['Enter','button'])test(`review: an empty typed barcode explains the missing value using ${method}`,async t=>{
+ const {page}=await setup(t);await add(page,'comic');await page.locator('#find-title').fill('Synthetic empty barcode');await page.locator('.intake-barcode-options > summary').click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();
+ if(method==='Enter')await page.locator('#typed-barcode').press('Enter');else await page.getByRole('button',{name:'Use barcode',exact:true}).click();await page.getByRole('alert').filter({hasText:'Enter a barcode before using it.'}).waitFor();assert.equal(await page.locator('#typed-barcode').evaluate(e=>e===document.activeElement),true);
+});
+for(const kind of ['matches','ownership'])test(`review: phone barcode ${kind} receive visible announced focus`,async t=>{
+ const {page,context}=await setup(t,390);await page.setViewportSize({width:390,height:844});
+ if(kind==='matches')await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill({json:data}));else assert.equal((await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic phone owned',collection_type:'game',barcode:{value:'012345678905',format:'UPC_A'}}})).status(),201);
+ await add(page,kind==='matches'?'record':'game');await page.locator('#find-title').fill('Synthetic phone barcode');await code(page);const heading=page.getByRole('heading',{name:kind==='matches'?'Possible matches from MusicBrainz':'Already in your collection',exact:true});await heading.waitFor();
+ const region=page.getByRole('region',{name:'Barcode results',exact:true});await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Barcode results');assert.equal(await region.getAttribute('aria-live'),'polite');const box=await heading.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=844);
+ if(process.env.RELICRAT_TEST_ARTIFACTS){await mkdir(process.env.RELICRAT_TEST_ARTIFACTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_TEST_ARTIFACTS}/review-phone-${kind}.png`});}
+});
+
 for(const width of [1440,390]){
  test(`Collection then Title is the visual and keyboard order for every built-in and custom collection at ${width}px`,async t=>{
   const {page,context}=await setup(t,width),collection=await customCollection(context,'order',[{id:'finish',label:'Finish',input:'text',max_length:40}]);
@@ -75,9 +149,10 @@ test(`All items uses default ${defaultType} only after ${status} setup and while
 test('late settings cannot replace the collector collection choice or the title already typed',async t=>{
  const {page,context}=await setup(t);const settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();
  let release;const pending=new Promise(resolve=>{release=resolve;});
- await page.route('**/api/v1/collection-settings',async r=>{await pending;await r.fulfill({json:{...settings,status:'configured',default_type:'other'}});});
+ await page.route('**/api/v1/collection-settings',async r=>{await pending;await r.fulfill({json:{...settings,status:'configured',default_type:'other',comic_fields:['notes']}});});
  await page.reload();await page.getByRole('button',{name:'Add an item',exact:true}).click();
- await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Collector chose Comics');const loaded=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');release();await loaded;
+ await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Collector chose Comics');await page.locator('#find-issue_number').waitFor();const loaded=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');release();await loaded;
+ await page.locator('#find-issue_number').waitFor({state:'detached'});
  assert.equal(await page.locator('#intake-destination').inputValue(),'comic');assert.equal(await page.locator('#find-title').inputValue(),'Collector chose Comics');
 });
 

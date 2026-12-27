@@ -44,6 +44,12 @@ async function copiesView(page){const filters=page.getByRole('button',{name:/^Fi
 
 async function stopped(page){await page.waitForFunction(()=>window.__cameraStreams.length>0&&window.__cameraStreams.every(s=>s.getTracks().every(t=>t.readyState==='ended')));}
 
+test('review: Clear inspected draft removes an unused scanner reading',async t=>{
+ const {page,scanner,writes}=await setup(t);await page.locator('#find-title').fill('Synthetic old scanner reading');await scanner.getByRole('button',{name:'Scan barcode',exact:true}).click();await scanner.getByRole('heading',{name:'Barcode read',exact:true}).waitFor();await stopped(page);
+ await page.route('**/api/v1/inventory',r=>r.request().method()==='POST'?r.fulfill({status:503,json:{detail:'Synthetic unclear save'}}):r.continue());await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();await page.locator('.intake-barcode-options > summary').click();
+ assert.equal(await scanner.getByRole('heading',{name:'Barcode read',exact:true}).count(),0);assert.equal(writes.filter(p=>p==='/api/v1/inventory').length,1);
+});
+
 test('actual decoder reads a synthetic UPC frame, stops camera, retains zeros and never saves or uploads',async t=>{
  const {page,scanner,writes,external}=await setup(t);
  const input=page.locator('#find-title');await input.fill('Unsaved synthetic find');
@@ -115,7 +121,7 @@ test('use a scan explicitly, save one copy, find it by barcode and retain remova
  await scanner.getByRole('button',{name:'Use barcode',exact:true}).click();
  await page.locator('.item-intake .intake-barcode').filter({hasText:'Barcode 012345678905'}).waitFor();assert.deepEqual(writes,[]);
  assert.equal(await page.locator('#find-title').inputValue(),title);
- assert.equal(await page.locator('#find-title').evaluate(e=>e===document.activeElement),true);
+ assert.equal(await page.getByRole('region',{name:'Kept barcode',exact:true}).evaluate(e=>e===document.activeElement),true,'Barcode entry must focus a non-submitting result, so another Enter cannot save');
  if(process.env.RELICRAT_INTAKE_SCREENSHOTS){const dir=process.env.RELICRAT_INTAKE_SCREENSHOTS;await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/intake-mobile.png',fullPage:true});await page.setViewportSize({width:1440,height:1050});await page.screenshot({path:dir+'/intake-desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});}
  await page.getByRole('form',{name:'Add an item',exact:true}).getByRole('button',{name:'Save item',exact:true}).click();
  await viewSaved(page);
