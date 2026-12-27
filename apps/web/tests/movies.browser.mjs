@@ -1,4 +1,4 @@
-import {chooseCollection,showIntake,showTools,editCopy,openDisclosure} from './journey-test-helpers.mjs';
+import {chooseCollection,showIntake,showTools,editCopy,openDisclosure,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium,webkit} from 'playwright';
@@ -10,7 +10,7 @@ before(async()=>{browser=await engine.launch({headless:true,...(engine===chromiu
 after(async()=>{await browser?.close();});
 async function setup(t,{intake=true}={}){
  const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
- assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);
+ assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);
  const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await showTools(page);if(intake){await showIntake(page);await page.getByRole('button',{name:'Review item',exact:true}).click();}
  return {page,context};
 }

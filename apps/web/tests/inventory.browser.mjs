@@ -937,8 +937,18 @@ test('private owner login blocks guests, protects photos, and logout invalidates
 });
 
 const freshSettings = () => ({status:'not_started',records_enabled:false,default_type:'other',record_fields:['artist','format','edition','notes'],revision:0});
+// Unfinished setup is the first choice in Manage collections.
+async function openSetup(page) {
+  await page.getByRole('button',{name:'Manage collections',exact:true}).click();
+  await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
+}
+async function saveSetup(page) {
+  await page.getByRole('button',{name:'Save setup',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'Your collection is set up.'}).waitFor();
+  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+}
 async function startRecordSetup(page) {
-  await page.getByRole('button',{name:/Set up your collection|Collection settings/,exact:true}).click();
+  await openSetup(page);
   await page.getByRole('checkbox',{name:'Albums',exact:true}).check();
   await page.getByRole('button',{name:'Continue',exact:true}).click();
 }
@@ -966,7 +976,7 @@ test('Records setup previews without ownership writes and saves durable choices;
     await page.setViewportSize({width:390,height:844});await page.getByRole('region', { name: 'Collection setup', exact: true }).screenshot({path:`${output}/setup-mobile.png`});
     await page.setViewportSize({width:1440,height:1050});
   }
-  await page.getByRole('button',{name:'Save setup',exact:true}).click();
+  await saveSetup(page);
   const intake=page.getByRole('form',{name:'Add an item',exact:true});
   await intake.getByLabel('Album title',{exact:true}).waitFor();
   assert.equal(await intake.getByLabel('Notes (optional)',{exact:true}).count(),0);
@@ -985,7 +995,8 @@ test('skip and cancel preserve generic entry; changing a nonempty draft requires
   assert.equal(state.writes.length,0);
   await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
   await page.getByRole('button',{name:'Skip for now',exact:true}).click();
-  await page.getByRole('button',{name:'Collection settings',exact:true}).waitFor();
+  await page.getByRole('status').filter({hasText:'Setup skipped.'}).waitFor();
+  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
   const intake=page.getByRole('form',{name:'Add an item',exact:true});
   await showIntake(page);await intake.getByLabel('Title',{exact:true}).fill('Keep this draft');
   page.once('dialog',dialog=>dialog.dismiss());await page.locator('#intake-destination').selectOption('record');
@@ -1018,8 +1029,10 @@ for(const failure of ['conflict','uncertain']) test(`setup ${failure} requires r
   await page.getByRole('alert').filter({hasText:failure==='conflict'?'changed elsewhere':'Save could not be confirmed'}).waitFor();
   assert.equal(state.writes.filter(w=>w.path==='collection-settings').length,1);
   assert.equal(await page.getByRole('button',{name:'Save setup',exact:true}).isDisabled(),true);
-  state.failSettings='';await page.getByRole('button',{name:'Reload settings',exact:true}).click();
-  await page.getByRole('button',{name:/Set up your collection|Collection settings/,exact:true}).waitFor();assert.equal(state.copies.length,0);
+  assert.equal(await page.getByText(/collection is set up|defaults saved/).count(),0);
+  state.failSettings='';page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Reload settings',exact:true}).click();
+  await page.waitForFunction(()=>{const setup=document.querySelector('#collection-editor fieldset');return setup&&!setup.disabled;});
+  assert.equal(state.writes.filter(w=>w.path==='collection-settings').length,1);assert.equal(state.copies.length,0);
 });
 
 test('unavailable settings allow explicit generic entry without replacing preferences',async t=>{
@@ -1065,13 +1078,13 @@ test('bundled type definitions drive entry and setup labels, ordering and sugges
   };
   const {page,state} = await fixture(t,{configureTypes,settings:{status:'not_started',records_enabled:false,default_type:'other',record_fields:['artist','format','edition','notes'],revision:0}});
   await page.goto(base); await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
-  await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
+  await openSetup(page);
   await page.getByRole('checkbox',{name:'Albums',exact:true}).check();
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   await page.getByRole('checkbox',{name:'Performer',exact:true}).waitFor();
   assert.equal(await page.getByRole('checkbox',{name:'Format',exact:true}).isChecked(),false);
   await page.getByRole('button',{name:'Continue',exact:true}).click();
-  await page.getByRole('button',{name:'Save setup',exact:true}).click();
+  await saveSetup(page);
   await reviewItem(page);
   await page.getByLabel('Record title',{exact:true}).fill('Example album');
   await page.getByLabel('Performer (optional)',{exact:true}).fill('Example artist');
@@ -1157,12 +1170,12 @@ test('Album labels reach type selection and history while stored identities stay
 
 test('Comics setup previews without writes; series-only and issue/publisher entry reuse the copy workflow',async t=>{
   const {page,state}=await fixture(t,{settings:{...freshSettings(),comics_enabled:false,comic_fields:['issue_number','publisher','edition','notes']}});
-  await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
+  await openSetup(page);
   await page.getByRole('checkbox',{name:'Comics',exact:true}).check();
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   assert.equal(state.writes.length,0);
-  await page.getByRole('button',{name:'Save setup',exact:true}).click();
+  await saveSetup(page);
   await reviewItem(page);const form=page.getByRole('form',{name:'Add an item',exact:true});
   await form.getByLabel('Series/title',{exact:true}).fill('Example heroes');
   await form.getByLabel('Issue number (optional)',{exact:true}).fill('001½');
@@ -1245,7 +1258,8 @@ test('password-manager autofill without input events can sign in; empty native v
   await page.evaluate(password=>{const input=document.querySelector('#owner-password');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,password);},ownerPassword);
   assert.ok(await button.isEnabled());
   await button.click();
-  await page.getByRole('heading',{name:'Your collection',exact:true,level:1}).waitFor();
+  // An empty database offers first-time setup instead of the collection.
+  await page.getByRole('heading',{name:/^(Your collection|Set up your collection)$/,level:1}).waitFor();
   assert.equal(requests.length,1);
 });
 
@@ -1258,7 +1272,8 @@ test('autofilled rejected passwords retain input and allow an explicit corrected
   assert.equal(await page.getByLabel('Owner password',{exact:true}).inputValue(),'incorrect-synthetic-password');
   await page.getByLabel('Owner password',{exact:true}).fill(ownerPassword);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.getByRole('heading',{name:'Your collection',exact:true,level:1}).waitFor();
+  // An empty database offers first-time setup instead of the collection.
+  await page.getByRole('heading',{name:/^(Your collection|Set up your collection)$/,level:1}).waitFor();
 });
 
 

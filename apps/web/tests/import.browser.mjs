@@ -1,4 +1,4 @@
-import {chooseCollection,openDisclosure,showTools} from './journey-test-helpers.mjs';
+import {chooseCollection,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -9,7 +9,7 @@ assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='5674
 let browser;
 before(async()=>{browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});});
 after(async()=>{await browser?.close();});
-async function pageFor(t,viewport={width:1440,height:1050}){const context=await browser.newContext({viewport});t.after(()=>context.close());const r=await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}});assert.equal(r.status(),200);const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await showTools(page);await page.getByRole('button',{name:'Import CSV',exact:true}).click();return {page,context};}
+async function pageFor(t,viewport={width:1440,height:1050}){const context=await browser.newContext({viewport});t.after(()=>context.close());const r=await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}});assert.equal(r.status(),200);await skipSetup(context.request,base);const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await showTools(page);await page.getByRole('button',{name:'Import CSV',exact:true}).click();return {page,context};}
 const csv=(type,count)=>type==='clz'?['Series,Issue,Publisher,Quantity,Collection Status,Core ComicID,Storage Box',...Array.from({length:count},(_,i)=>`Synthetic volume comic ${i},${i+1}A,Test Press,1,In Collection,${i},Synthetic Box`)].join('\r\n'):['Title,Artist,Format,release_id,CollectionFolder',...Array.from({length:count},(_,i)=>`Synthetic volume album ${i},Synthetic band,CD,${i},Synthetic folder`)].join('\r\n');
 async function upload(page,type,text){
  const back=page.getByRole('button',{name:'Back to file',exact:true});

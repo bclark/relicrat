@@ -1,4 +1,4 @@
-import {showIntake,showTools,editCopy,openDisclosure} from './journey-test-helpers.mjs';
+import {showIntake,showTools,editCopy,openDisclosure,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -11,7 +11,7 @@ before(async()=>{browser=await (process.env.RELICRAT_BROWSER==='webkit'?webkit:c
 after(async()=>{await browser?.close();});
 async function setup(t,mode='read'){
  const context=await browser.newContext({viewport:{width:390,height:844}});t.after(()=>context.close());
- assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);
+ assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);
  const page=await context.newPage(),writes=[],external=[],errors=[];
  page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
  page.on('request',r=>{if(r.method()==='POST')writes.push(new URL(r.url()).pathname);if(new URL(r.url()).origin!==base)external.push(r.url());});
