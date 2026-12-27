@@ -1,6 +1,6 @@
 'use client';
 
-import ItemIntake,{type IntakeStart} from './item-intake';
+import ItemIntake,{type IntakeStart,type UnclearSave} from './item-intake';
 import SignOut from './sign-out';
 import CollectionManager from './collection-manager';
 import CollectionFilter from './collection-filter';
@@ -18,7 +18,7 @@ import OpenAuditLocations from './open-audit-locations';
 import LocationAudit from './location-audit';
 import {locationLink} from '../lib/location-link';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api, errorText, readLocationPath, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
 import CopyDetail from './copy-detail';
 
@@ -52,7 +52,14 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const [collectionName,setCollectionName]=useState('');
   const [detailOpen,setDetailOpen]=useState(false);
   const [view,setView]=useState<'list'|'bricks'>('list');
-  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true);
+  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>(''),signOutAccepted=useRef<HTMLButtonElement|null>(null);
+  // Browsers run window listeners in the order they were added, so this one goes in before any editor's leave warning.
+  // It never warns; it only quiets them while an accepted sign-out runs. The button is enabled again if that fails.
+  useLayoutEffect(()=>{
+    const quiet=(event:Event)=>{if(signOutAccepted.current?.disabled)event.stopImmediatePropagation();};
+    window.addEventListener('beforeunload',quiet,true);
+    return()=>window.removeEventListener('beforeunload',quiet,true);
+  },[]);
   const [intakeStart,setIntakeStart]=useState<IntakeStart>({target:'',scope:'',name:'All items',sequence:0});
   const [locationBrowse,setLocationBrowse]=useState<{path:Location[];unassigned?:boolean}|null>(null);
   const [locationEditor,setLocationEditor]=useState<'create'|'edit'|null>(null);
@@ -314,7 +321,26 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const filterCount=Number(!locationBrowse&&!!storageFilter)+Number(grouped)+Number(!grouped&&!!activeSort);
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   return (
-    <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest('a.brand,button');if((target?.matches('a.brand')||target?.textContent==='Sign out')&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();}}}>
+    <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
+        const saveState=unclearSave.current,signingOut=target?.textContent==='Sign out';
+        // Leaving would drop an unfinished or unclear Add an item save and its lock, so the brand link returns to it.
+        if(saveState&&target?.matches('a.brand')){
+          event.preventDefault();event.stopPropagation();setSettingsPanel(null);
+          if(saveState==='unclear')startIntake();
+          else requestAnimationFrame(()=>{document.getElementById('add-find')?.focus({preventScroll:true});document.querySelector('.item-intake button[type="submit"].primary')?.scrollIntoView({block:'nearest'});});
+          return;
+        }
+        if(signingOut)signOutAccepted.current=null;
+        if(saveState&&signingOut){
+          // One question covers every draft, so the other guards and the browser's leave warnings stay quiet once accepted.
+          if(window.confirm(saveState==='saving'
+            ?'Your item is still being saved. If you sign out now, any unsaved changes are lost, and you will not see whether your item or other unconfirmed changes were saved. Sign out anyway?'
+            :'Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?'))signOutAccepted.current=target as HTMLButtonElement;
+          else{event.preventDefault();event.stopPropagation();}
+          return;
+        }
+        if((target?.matches('a.brand')||signingOut)&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();}
+        }}>
       <a className="skip-link" href={intakeVisible?"#add-find":detailOpen?"#record-title":phone&&showingPhoneHome?"#collection-home-title":"#collection-title"}>Skip to main content</a>
       <header className="masthead">
         <a className="brand" href="/">RelicRat</a><span className="brand-tagline">Your collection, one copy at a time.</span>
@@ -357,7 +383,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
               setImportsOpen(true);
             }}>Start a CSV import</button>}
           </aside>
-          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} close={closeIntake} check={()=>{changed();closeIntake();}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy}/>
+          <ItemIntake start={intakeStart} visible={intakeVisible} guard={intakeGuard} unclearSave={unclearSave} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy}/>
           <section className="collection" hidden={intakeVisible} aria-labelledby="collection-title">
             <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&viewControls}</div>

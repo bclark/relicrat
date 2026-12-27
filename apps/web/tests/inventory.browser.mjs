@@ -302,7 +302,7 @@ test('optional notes survive uncertain creation without automatic retry', async 
   await page.getByRole('form', { name: 'Add an item', exact: true }).getByLabel('Title', { exact: true }).fill('Unknown record');
   await page.getByLabel('Notes (optional)', { exact: true }).fill('Unknown record in a plain sleeve');
   await saveItem(page);
-  await page.getByRole('alert').filter({ hasText: 'Save could not be confirmed' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'Saving needs confirmation. Inspect the collection before creating another copy.' }).waitFor();
   assert.equal(await page.getByLabel('Notes (optional)', { exact: true }).inputValue(), 'Unknown record in a plain sleeve');
   assert.ok(await page.getByRole('button', { name: 'Save item', exact: true }).isDisabled());
   assert.equal(state.writes.length, 1);

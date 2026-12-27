@@ -12,8 +12,383 @@ test('scoped entry has no repeated picker and Back retains query and draft',asyn
 test('All items chooses a destination; suggestions keep existing text and final save uses reviewed values',async t=>{const {page,context}=await setup(t);await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill({json:data}));await add(page,'');await page.locator('#intake-destination').selectOption('record');await page.locator('#find-title').fill('Manual Album '+Date.now());const title=await page.locator('#find-title').inputValue();await page.getByRole('button',{name:'Back to All items',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.locator('#intake-destination').inputValue(),'record');assert.equal(await page.locator('#find-title').inputValue(),title);await code(page);await page.getByRole('button',{name:/Synthetic Album.*Review this match/}).click();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.locator('#find-artist').inputValue(),'Synthetic Artist');await page.getByLabel('Use catalog suggestion: Vinyl',{exact:true}).uncheck();assert.equal(await page.locator('#find-format').inputValue(),'');assert.equal(await page.getByRole('button',{name:'Use these details',exact:true}).count(),0);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=record')).json();const found=records.find(r=>r.title===title);assert.equal(found.record_details.artist,'Synthetic Artist');assert.equal(found.record_details.format,undefined);});
 test('custom collection uses the same scoped entry, typed fields and explicit ownership',async t=>{const {page,context}=await setup(t,390);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='intake-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='intake-'+suffix;raw.collection.name='Synthetic figures '+suffix;raw.type_definition.optional_fields=[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:20}];const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(response.status(),200,await response.text());const collection=await response.json();await page.reload();await add(page,'custom:'+collection.id);await page.getByRole('heading',{name:'Add to '+collection.name,exact:true}).waitFor();await page.locator('#find-title').fill('Synthetic figure');await page.getByRole('radio',{name:'Soft',exact:true}).check();assert.equal(await page.locator('#intake-destination').count(),0);assert.equal(await page.locator('.item-intake').getByRole('button',{name:'Scan barcode',exact:true}).count(),0);const artifacts=process.env.RELICRAT_TEST_ARTIFACTS;if(artifacts){await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/intake-phone.png',fullPage:true});}await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic figure added.',exact:true}).waitFor();const copies=await (await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json();assert.equal(copies.length,1);assert.equal(copies[0].custom_details.head,'Soft');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).click();await page.waitForFunction(()=>window.scrollY<5);});
 test('Comics retains a scanned observation without lookup; provider errors leave manual intake usable',async t=>{const {page}=await setup(t);let calls=0;await page.route('**/api/v1/barcode-lookups/**',async r=>{calls++;await r.fulfill({status:503,json:{detail:'Synthetic provider unavailable'}})});await add(page,'comic');await code(page);await page.getByText('Barcode kept. There is no online lookup for this type. Enter the details below.').waitFor();assert.equal(calls,0);await page.locator('#find-title').fill('Synthetic comic');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic comic added.',exact:true}).waitFor();await page.getByRole('button',{name:'Back to Comics',exact:true}).click();await add(page,'record');await code(page);await page.locator('.item-intake').getByRole('alert').filter({hasText:'Synthetic provider unavailable'}).waitFor();await page.locator('#find-title').fill('Manual after failure');assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);});
-test('unknown ordinary save blocks duplicate creation while collection remains inspectable',async t=>{const {page}=await setup(t);let saves=0;await page.route('**/api/v1/inventory',async r=>{if(r.request().method()!=='POST')return r.continue();saves++;return r.fulfill({status:502,json:{detail:'Synthetic uncertain write'}})});await add(page,'');await page.locator('#intake-destination').selectOption('record');await page.locator('#find-title').fill('Unconfirmed synthetic copy');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByText('Synthetic uncertain write',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Check collection',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.locator('#find-title').inputValue(),'Unconfirmed synthetic copy');assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isDisabled(),true);assert.equal(saves,1);});
-test('a custom save with a lost response retries the same request identity without creating another object',async t=>{const {page,context}=await setup(t);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='retry-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='retry-'+suffix;raw.collection.name='Synthetic retry '+suffix;const created=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(created.status(),200);const collection=await created.json();await page.reload();let first=true;const requests=[];await page.route(`**/api/v1/custom-collections/${collection.id}/copies`,async route=>{requests.push(route.request().postDataJSON().request_id);if(first){first=false;const response=await route.fetch();assert.equal(response.status(),200);await route.fulfill({status:502,json:{detail:'Synthetic response lost after commit'}});}else await route.continue();});await add(page,'');await page.locator('#intake-destination').selectOption('custom:'+collection.id);await page.locator('#find-title').fill('One physical figure');await page.getByRole('button',{name:'Save item',exact:true}).dblclick();await page.getByText('Synthetic response lost after commit',{exact:true}).waitFor();assert.equal(requests.length,1);await page.getByRole('button',{name:'Back to All items',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.locator('#intake-destination').inputValue(),'custom:'+collection.id);await page.getByRole('button',{name:'Retry same save',exact:true}).click();await page.getByRole('heading',{name:'One physical figure added.',exact:true}).waitFor();assert.equal(requests.length,2);assert.equal(requests[0],requests[1]);const rows=await(await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json();assert.equal(rows.length,1);});
+async function customCollection(context,label,fields=[]){
+ const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));
+ const suffix=crypto.randomUUID().slice(0,8);
+ raw.type_definition.id=raw.collection.type_id=raw.collection.id=label+'-'+suffix;
+ raw.collection.name='Synthetic '+label+' '+suffix;
+ raw.type_definition.optional_fields=fields;
+ const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});
+ assert.equal(response.status(),200,await response.text());
+ return response.json();
+}
+const signOutQuestion={
+ saving:'confirm: Your item is still being saved. If you sign out now, any unsaved changes are lost, and you will not see whether your item or other unconfirmed changes were saved. Sign out anyway?',
+ unclear:'confirm: Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?',
+};
+const unclearMessage='Saving needs confirmation. Inspect the collection before creating another copy.';
+async function assertUnclear(page,title){
+ const intake=page.locator('.item-intake'),message=intake.getByRole('alert');
+ await message.waitFor();
+ assert.equal(await message.count(),1);
+ assert.equal((await message.innerText()).replace(/\s+/g,' '),unclearMessage+' Check collection Clear inspected draft');
+ assert.equal(await intake.getByRole('button',{name:'Retry same save',exact:true}).count(),0);
+ assert.equal(await page.locator('#find-title').inputValue(),title);
+ const save=intake.getByRole('button',{name:'Save item',exact:true});
+ assert.equal(await save.isDisabled(),true);
+ // A form submitted without its button must not send either.
+ await intake.getByRole('form',{name:'Add an item',exact:true}).evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+}
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const failure of ['dropped response after saving','server error'])
+test(`unclear ${kind} save with a ${failure} is checked, never resent at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'unclear',[{id:'finish',label:'Finish',input:'text',max_length:40}]):null;
+ const target=collection?'custom:'+collection.id:'record',name=collection?collection.name:'Albums';
+ const title='Unclear synthetic '+crypto.randomUUID().slice(0,8);
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const rows=async()=>(await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json()).length;
+ let sends=0;
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;
+  if(failure==='server error')return route.fulfill({status:503,json:{detail:'Synthetic server error'}});
+  assert.ok((await route.fetch()).ok());
+  return route.abort('failed');
+ });
+ await page.reload();
+ // A search left on the collection must not hide the item being looked for.
+ await chooseCollection(page,'');
+ await page.getByLabel('Find a copy',{exact:true}).fill('matches nothing');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ await page.locator('#intake-destination').selectOption(target);
+ await page.locator('#find-title').fill(title);
+ if(collection)await page.getByLabel('Finish (optional)',{exact:true}).fill('Keep this finish');
+ else await page.locator('#find-artist').fill('Keep this artist');
+ await page.getByRole('button',{name:'Save item',exact:true}).dblclick();
+ await assertUnclear(page,title);
+ const shots=process.env.RELICRAT_TEST_ARTIFACTS;
+ if(shots&&failure==='server error'){await mkdir(shots,{recursive:true});await page.screenshot({path:`${shots}/unclear-${kind}-${width}.png`,fullPage:true});}
+
+ // Another collection and All items both bring back the same blocked draft.
+ for(const elsewhere of ['movie','']){
+  await add(page,elsewhere);
+  await assertUnclear(page,title);
+  assert.equal(await page.locator('#intake-destination').inputValue(),target);
+  assert.equal(await page.locator('#intake-destination').isDisabled(),true);
+ }
+ if(shots&&failure==='server error')await page.screenshot({path:`${shots}/returned-${kind}-${width}.png`,fullPage:true});
+
+ await page.getByRole('button',{name:'Check collection',exact:true}).click();
+ await page.getByRole('heading',{name,exact:true,level:1}).waitFor();
+ assert.equal(await page.getByLabel('Find a copy',{exact:true}).inputValue(),'');
+ const saved=failure==='server error'?0:1;
+ if(saved)await page.getByRole('button',{name:new RegExp(title)}).waitFor();
+ else await page.locator('.result-status').filter({hasText:/^\d+ cop/}).waitFor();
+ assert.equal(await page.getByRole('button',{name:new RegExp(title)}).count(),saved);
+ if(shots)await page.screenshot({path:`${shots}/checked-${kind}-${saved?'saved':'absent'}-${width}.png`,fullPage:true});
+
+ await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ await page.getByRole('heading',{name:'Add to '+name,exact:true}).waitFor();
+ await assertUnclear(page,title);
+ assert.equal(await page.locator(collection?'.item-intake input[maxlength="40"]':'#find-artist').inputValue(),collection?'Keep this finish':'Keep this artist');
+ const clear=page.getByRole('button',{name:'Clear inspected draft',exact:true});
+ page.once('dialog',dialog=>dialog.dismiss());await clear.click();
+ await assertUnclear(page,title);
+ page.once('dialog',dialog=>dialog.accept());await clear.click();
+ await page.locator('.item-intake').getByRole('alert').waitFor({state:'detached'});
+ assert.equal(await page.locator('#find-title').inputValue(),'');
+ await page.locator('#find-title').fill('Next item');
+ assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);
+ assert.equal(sends,1);
+ assert.equal(await rows(),saved);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])
+test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'leaving'):null;
+ const target=collection?'custom:'+collection.id:'record';
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const title='Leaving synthetic '+crypto.randomUUID().slice(0,8);
+ const count=async()=>(await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json()).length;
+ let sends=0,drop=true;
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;if(!drop)return route.continue();
+  assert.ok((await route.fetch()).ok());return route.abort('failed');
+ });
+ await page.reload();
+ const dialogs=[];let accept=false;
+ page.on('dialog',async dialog=>{dialogs.push(dialog.type()+(dialog.type()==='confirm'?': '+dialog.message():''));await(accept?dialog.accept():dialog.dismiss());});
+ // A marker that only a real page load removes.
+ const mark=()=>page.evaluate(()=>{window.samePage=true;}),same=()=>page.evaluate(()=>window.samePage===true);
+ const brand=page.getByRole('link',{name:'RelicRat',exact:true});
+ const messageFocused=()=>page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
+ async function startOver(){await mark();await add(page,target);await page.locator('#find-title').fill(title);await page.getByRole('button',{name:'Save item',exact:true}).click();await assertUnclear(page,title);}
+ async function signOut(){if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();}
+ await startOver();
+
+ const buttons=await Promise.all(['Check collection','Clear inspected draft'].map(name=>page.getByRole('button',{name,exact:true}).boundingBox()));
+ const gap=Math.max(buttons[1].x-buttons[0].x-buttons[0].width,buttons[1].y-buttons[0].y-buttons[0].height);
+ assert.ok(gap>=8,`recovery buttons are ${gap}px apart`);
+ assert.ok(buttons.every(box=>box.height>=44));
+ const shots=process.env.RELICRAT_TEST_ARTIFACTS;
+ if(shots){await mkdir(shots,{recursive:true});await page.screenshot({path:`${shots}/leaving-${kind}-${width}.png`,fullPage:true});}
+
+ // Brand link: from intake, after Check collection, from another collection, an open copy and settings.
+ const from={
+  intake:async()=>{},
+  check:async()=>{await page.getByRole('button',{name:'Check collection',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
+  browse:async()=>{await chooseCollection(page,'movie');},
+  copy:async()=>{await chooseCollection(page,target);if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');await page.getByRole('button',{name:new RegExp(title)}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();},
+  settings:async()=>{if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
+ };
+ for(const go of Object.values(from)){
+  await go();await brand.click();
+  await messageFocused();await assertUnclear(page,title);
+  assert.equal(await same(),true);
+ }
+ assert.deepEqual(dialogs,[]);
+ assert.equal(sends,1);
+
+ // Reload warns; staying keeps the draft.
+ await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
+ await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);
+ assert.equal(await same(),true);await assertUnclear(page,title);
+
+ // Sign out asks once, naming the save. Cancel stays signed in.
+ const question=signOutQuestion.unclear;
+ let logouts=0;await page.route('**/api/v1/auth/logout',route=>{logouts++;return logouts===1?route.fulfill({status:503,json:{}}):route.continue();});
+ await signOut();
+ assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await assertUnclear(page,title);
+ // A failed sign-out leaves the save protected.
+ accept=true;
+ if(width<760)await page.keyboard.press('Escape');
+ await signOut();await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ assert.deepEqual(dialogs.splice(0),[question]);
+ accept=false;
+ await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
+ await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(),true);
+
+ // After Clear inspected draft, neither an ordinary draft nor a normal save warns.
+ accept=true;await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();
+ await page.locator('.item-intake').getByRole('alert').waitFor({state:'detached'});
+ assert.equal(dialogs.splice(0).length,1);
+ await page.locator('#find-title').fill('Ordinary draft');
+ await brand.click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
+ drop=false;await mark();await add(page,target);
+ await page.locator('#find-title').fill(title+' saved');await page.getByRole('button',{name:'Save item',exact:true}).click();
+ await page.getByRole('heading',{name:title+' saved added.',exact:true}).waitFor();
+ await page.reload();
+ assert.deepEqual(dialogs,[]);assert.equal(sends,2);assert.equal(await count(),2);
+
+ // Accepting Sign out leaves after that one question.
+ drop=true;await startOver();await signOut();await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,[question]);assert.equal(sends,3);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const outcome of ['confirmed','dropped','rejected'])
+test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'saving'):null;
+ const target=collection?'custom:'+collection.id:'record';
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const title='Saving synthetic '+crypto.randomUUID().slice(0,8);
+ let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;
+  if(outcome==='rejected'){await held;return route.fulfill({status:422,json:{detail:'Synthetic rejection'}});}
+  const response=await route.fetch();assert.ok(response.ok());await held;
+  return outcome==='dropped'?route.abort('failed'):route.fulfill({response});
+ });
+ let logouts=0;await page.route('**/api/v1/auth/logout',route=>{logouts++;return route.fulfill({status:503,json:{}});});
+ // An opened copy stays mounted and has its own guard, which must not answer for this save.
+ const other=await context.request.post(base+'/api/v1/inventory',{data:{title:title+' other',collection_type:'movie'},headers:{Origin:base}});assert.equal(other.status(),201);
+ await page.reload();
+ await chooseCollection(page,'movie');
+ if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');
+ await page.getByRole('button',{name:new RegExp(title+' other')}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();
+ await page.evaluate(()=>{window.samePage=true;});
+ const same=()=>page.evaluate(()=>window.samePage===true),dialogs=[];
+ page.on('dialog',async dialog=>{dialogs.push(dialog.type()+(dialog.type()==='confirm'?': '+dialog.message():''));await dialog.dismiss();});
+ async function tryReload(){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(),true);}
+ await add(page,target);await page.locator('#find-title').fill(title);
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ const saving=page.getByRole('button',{name:'Saving…',exact:true});await saving.waitFor();
+ const brand=page.getByRole('link',{name:'RelicRat',exact:true});
+
+ await brand.click();
+ await page.waitForFunction(()=>document.activeElement?.id==='add-find');
+ assert.equal(await saving.isDisabled(),true);
+ await page.waitForFunction(()=>{const box=document.querySelector('.item-intake button[type="submit"].primary').getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;});
+ assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await same(),true);assert.deepEqual(dialogs,[]);
+ await tryReload();
+ if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();
+ await page.getByRole('button',{name:'Sign out',exact:true}).click();
+ assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
+ assert.equal(logouts,0);assert.equal(await saving.isVisible(),true);assert.equal(sends,1);
+
+ // Ask for a page exit at the moment the result appears, before any later task can run.
+ await page.evaluate(()=>{const intake=document.querySelector('.item-intake');new MutationObserver((_,observer)=>{
+  if(!/ added\.|Synthetic rejection|Saving needs confirmation/.test(intake.textContent))return;
+  observer.disconnect();window.warnedAtResult=!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
+ }).observe(intake,{childList:true,subtree:true,characterData:true});});
+ release();
+ if(outcome==='dropped'){
+  await assertUnclear(page,title);
+  assert.equal(await page.evaluate(()=>window.warnedAtResult),true);
+  await tryReload();
+  await brand.click();await page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
+  await assertUnclear(page,title);assert.equal(await same(),true);
+ }else{
+  if(outcome==='confirmed')await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
+  else{await page.locator('.item-intake').getByRole('alert').filter({hasText:'Synthetic rejection'}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);}
+  assert.equal(await page.evaluate(()=>window.warnedAtResult),false);
+  await page.reload();
+ }
+ assert.deepEqual(dialogs,[]);assert.equal(sends,1);
+ const rows=await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json();
+ assert.equal(rows.filter(row=>row.title===title).length,outcome==='rejected'?0:1);
+});
+// Starts a real save whose response is held (saving) or dropped (unclear).
+async function pendingSave(t,width,kind,state,prepare=async()=>{}){
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'pending'):null;
+ const target=collection?'custom:'+collection.id:'record';
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const title='Pending synthetic '+crypto.randomUUID().slice(0,8),dialogs=[],control={accept:false};
+ let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;const response=await route.fetch();assert.ok(response.ok());
+  if(state==='unclear')return route.abort('failed');
+  await held;return route.fulfill({response});
+ });
+ await page.reload();await prepare(page,context,title);
+ page.on('dialog',async dialog=>{dialogs.push(dialog.type()+(dialog.type()==='confirm'?': '+dialog.message():''));await(control.accept?dialog.accept():dialog.dismiss());});
+ await add(page,target);await page.locator('#find-title').fill(title);
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ if(state==='unclear')await assertUnclear(page,title);else await page.getByRole('button',{name:'Saving…',exact:true}).waitFor();
+ return {page,context,title,dialogs,control,release,sends:()=>sends};
+}
+async function openDirtyCopy(page,context,title){
+ const response=await context.request.post(base+'/api/v1/inventory',{data:{title:title+' other',collection_type:'movie'},headers:{Origin:base}});assert.equal(response.status(),201);
+ await chooseCollection(page,'movie');
+ if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');
+ await page.getByRole('button',{name:new RegExp(title+' other')}).click();
+ await page.getByRole('button',{name:'Edit details',exact:true}).click();
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('.copy-details-form form input'));
+ await page.locator('#copy-title').fill('Unsaved copy edit');
+ await page.getByRole('button',{name:'Back to item',exact:true}).click();
+}
+async function pressSignOut(page){const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await page.getByRole('button',{name:'Menu',exact:true}).click();await button.click();}
+async function stayOnReload(page,dialogs){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);}
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const state of ['saving','unclear'])
+test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at ${width}px`,async t=>{
+ const {page,title,dialogs,control,release,sends}=await pendingSave(t,width,kind,state,openDirtyCopy);
+ const question=signOutQuestion[state];
+ let logouts=0,finish;const held=new Promise(resolve=>{finish=resolve;});
+ await page.route('**/api/v1/auth/logout',async route=>{logouts++;if(logouts===1)return route.fulfill({status:503,json:{}});await held;return route.continue();});
+ const draftsKept=async()=>{assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.locator('#copy-title').inputValue(),'Unsaved copy edit');};
+ await pressSignOut(page);
+ assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await draftsKept();
+ control.accept=true;await pressSignOut(page);
+ await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ assert.deepEqual(dialogs.splice(0),[question]);await draftsKept();
+ control.accept=false;await stayOnReload(page,dialogs);await draftsKept();
+ control.accept=true;await pressSignOut(page);
+ // The item save finishing during an accepted sign-out must not bring the copy's warning back.
+ if(state==='saving'){release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();}
+ finish();await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,[question]);assert.equal(logouts,2);assert.equal(sends(),1);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])
+test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as they were at ${width}px`,async t=>{
+ const {page,title,dialogs,control,release}=await pendingSave(t,width,kind,'saving',openDirtyCopy);
+ let fail=true;await page.route('**/api/v1/auth/logout',route=>fail?route.fulfill({status:503,json:{}}):route.continue());
+ control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
+ release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
+ control.accept=false;await stayOnReload(page,dialogs);
+ // With no item save pending, Sign out keeps the copy's own question and warning.
+ fail=false;control.accept=true;await pressSignOut(page);await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,['confirm: Discard the unsaved changes to this copy and open another item?','beforeunload']);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const choice of ['leaves','stays'])
+test(`an expired session asks once when the collector ${choice} with an unclear ${kind} save at ${width}px`,async t=>{
+ const {page,context,title,dialogs,control,sends}=await pendingSave(t,width,kind,'unclear');
+ let refused=0,finished;const late=new Promise(resolve=>{finished=resolve;});
+ page.on('response',response=>{if(response.status()===401)refused++;});
+ // One read of the same action answers well after the first question was dismissed.
+ let delay=true;await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{
+  if(route.request().method()!=='GET'||!delay||choice==='leaves')return route.fallback();
+  delay=false;const response=await route.fetch();await new Promise(resolve=>setTimeout(resolve,1000));await route.fulfill({response});finished();
+ });
+ await context.clearCookies();
+ control.accept=choice==='leaves';
+ await page.getByRole('button',{name:'Check collection',exact:true}).click();
+ if(choice==='leaves'){await page.waitForURL('**/login');assert.deepEqual(dialogs,['beforeunload']);assert.equal(sends(),1);return;}
+ await late;await page.waitForTimeout(500);
+ assert.ok(refused>=2,`only ${refused} refused reads`);
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);
+ assert.equal(await page.locator('#find-title').inputValue(),title);
+ // Something new that is refused may ask again, once.
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.waitForTimeout(500);
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);
+ await page.getByRole('link',{name:'RelicRat',exact:true}).click();
+ await assertUnclear(page,title);
+ await page.waitForTimeout(500);
+ assert.ok(dialogs.length<=1);dialogs.length=0;
+ control.accept=true;await page.locator('.item-intake').getByRole('button',{name:'Check collection',exact:true}).click();
+ await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,['beforeunload']);assert.equal(sends(),1);
+});
+test('a custom 409 does not prove that nothing was saved, so it stays unclear',async t=>{
+ const {page,context}=await setup(t);const collection=await customCollection(context,'conflict');let sends=0;
+ await page.route(`**/api/v1/custom-collections/${collection.id}/copies`,route=>{sends++;return route.fulfill({status:409,json:{detail:'Synthetic identifier conflict'}});});
+ await page.reload();await add(page,'custom:'+collection.id);
+ await page.locator('#find-title').fill('Conflicting figure');
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ await assertUnclear(page,'Conflicting figure');
+ assert.equal(await page.getByRole('button',{name:'Reload field controls',exact:true}).count(),0);
+ assert.equal(sends,1);
+});
+test('a field removed from a changed definition is explained and left out of the next save',async t=>{
+ const {page,context}=await setup(t);
+ const field=(id,label)=>({id,label,input:'text',max_length:40});
+ const collection=await customCollection(context,'removed',[field('finish','Finish'),field('stand','Stand')]);
+ const sent=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith(`/custom-collections/${collection.id}/copies`))sent.push(r.postDataJSON());});
+ await page.reload();await add(page,'custom:'+collection.id);
+ await page.locator('#find-title').fill('Revised figure');
+ await page.getByLabel('Finish (optional)',{exact:true}).fill('Matte');
+ await page.getByLabel('Stand (optional)',{exact:true}).fill('Clear stand');
+ const definition=structuredClone(collection.proposal.type_definition);
+ definition.optional_fields=definition.optional_fields.filter(f=>f.id!=='stand');
+ const revised=await context.request.post(base+`/api/v1/custom-collections/${collection.id}/definition`,{data:{expected_revision:collection.type_revision,definition},headers:{Origin:base}});
+ assert.equal(revised.status(),200,await revised.text());
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ const intake=page.locator('.item-intake');
+ await intake.getByRole('alert').filter({hasText:'Item not saved. The fields in this collection changed. Reload them, then review your draft.'}).waitFor();
+ assert.equal(await intake.getByText(unclearMessage,{exact:false}).count(),0);
+ const shots=process.env.RELICRAT_TEST_ARTIFACTS;
+ async function shot(name){if(!shots)return;await mkdir(shots,{recursive:true});for(const width of [390,1440]){await page.setViewportSize({width,height:1100});await page.screenshot({path:`${shots}/${name}-${width}.png`,fullPage:true});}}
+ await shot('definition-changed');
+ await intake.getByRole('button',{name:'Reload field controls',exact:true}).click();
+ await intake.getByText('Stand is no longer in this collection, so “Clear stand” will not be saved. Add it to Notes to keep it.',{exact:true}).waitFor();
+ await shot('definition-reloaded');
+ assert.equal(await page.locator('#find-title').inputValue(),'Revised figure');
+ assert.equal(await page.getByLabel('Finish (optional)',{exact:true}).inputValue(),'Matte');
+ assert.equal(sent.length,1);
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ await page.getByRole('heading',{name:'Revised figure added.',exact:true}).waitFor();
+ assert.equal(sent.length,2);
+ assert.deepEqual(sent[1].custom_details,{finish:'Matte'});
+ const copies=await(await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json();
+ assert.equal(copies.length,1);
+});
 test('opted-in artwork is only sent with final Save, while a failed write retains the choice',async t=>{const {page}=await setup(t);const result=structuredClone(data);result.candidates[0].cover_url='/api/v1/barcode-lookups/record/00000000-0000-0000-0000-000000000001/cover';await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill({json:result}));await page.route('**/api/v1/barcode-lookups/record/*/cover',r=>r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64')}));let payload=null;await page.route('**/api/v1/inventory',async r=>{if(r.request().method()!=='POST')return r.continue();payload=r.request().postDataJSON();await r.fulfill({status:422,json:{detail:'Synthetic artwork import rejected; no copy created'}})});await add(page,'record');await code(page);await page.getByRole('button',{name:/Synthetic Album.*Review this match/}).click();const checkbox=page.getByRole('checkbox',{name:/Include catalog cover/});assert.equal(await checkbox.isChecked(),false);assert.equal(payload,null);await checkbox.check();await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByText('Synthetic artwork import rejected; no copy created',{exact:true}).waitFor();assert.deepEqual(payload.catalog_cover,{provider:'musicbrainz',candidate_id:data.candidates[0].id});assert.equal(await checkbox.isChecked(),true);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic Album');assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);});
 test('leaving a delayed custom definition does not keep built-in intake disabled',async t=>{const {page,context}=await setup(t);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='slow-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='slow-'+suffix;raw.collection.name='Synthetic slow '+suffix;const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(response.status(),200,await response.text());const collection=await response.json();await page.reload();let release;const gate=new Promise(resolve=>{release=resolve;setTimeout(resolve,15000)});await page.route(`**/api/v1/custom-collections/${collection.id}`,async route=>{await gate;try{await route.continue()}catch{}});await add(page,'custom:'+collection.id);await page.getByText('Loading collection fields…',{exact:true}).waitFor();await chooseCollection(page,'movie');await page.getByRole('button',{name:'Add an item',exact:true}).click();await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();await page.locator('#find-title').fill('After delayed custom');assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);release();});
 test('a changed custom definition can reload without losing entered values or creating a stale copy',async t=>{const {page,context}=await setup(t);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='revision-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='revision-'+suffix;raw.collection.name='Synthetic revised '+suffix;const created=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(created.status(),200,await created.text());const collection=await created.json();await page.reload();await add(page,'custom:'+collection.id);await page.locator('#find-title').fill('Retained revision draft');const definition=structuredClone(collection.proposal.type_definition);definition.title.label='Revised figure name';const revised=await context.request.post(base+`/api/v1/custom-collections/${collection.id}/definition`,{data:{expected_revision:collection.type_revision,definition},headers:{Origin:base}});assert.equal(revised.status(),200,await revised.text());const rejected=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===`/api/v1/custom-collections/${collection.id}/copies`);await page.getByRole('button',{name:'Save item',exact:true}).click();const rejection=await rejected;assert.equal(rejection.status(),412,await rejection.text());await page.locator('.item-intake').getByRole('button',{name:'Reload field controls',exact:true}).waitFor();assert.equal((await(await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json()).length,0);await page.locator('.item-intake').getByRole('button',{name:'Reload field controls',exact:true}).click();await page.getByLabel('Revised figure name',{exact:true}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),'Retained revision draft');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Retained revision draft added.',exact:true}).waitFor();assert.equal((await(await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json()).length,1);});

@@ -658,3 +658,15 @@ location-name reads say they are loading; failed reads offer Reload copy and
 state that the name could not be loaded. All record path displays wrap unbroken
 names. Duplicate paths use the first eight identifier characters, matching copy
 codes. Save boundaries remain unchanged; deployment is pending.
+
+### One next step after an unclear Add an item save · December 26, 2026
+
+Status: implemented for review, not deployed. Source: owner-commissioned UX audit,
+finding F09 (RAT-15).
+
+Built-in and custom collections now show the same message and Check collection
+action; Retry same save is gone. The draft stays locked wherever Add an item is
+reopened from, until the owner confirms Clear inspected draft. This supersedes the
+same-save retry in the November 4 intake concept. The behavior contract is in
+[item intake](../item-intake.md#save-outcomes). Drafts still do not survive a page
+reload.
