@@ -631,6 +631,11 @@ h3 {
 .collection-setup label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .collection-setup input[type=checkbox] { accent-color: var(--accent); width: 20px; min-height: 20px; height: 20px; flex: 0 0 20px; margin: 0; }
 .setup-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.collection-setup .setup-actions button { margin-top:0; }
+.setup-offer { padding:20px; margin-bottom:28px; background:var(--soft); border:1px solid var(--rule); border-radius:var(--panel-radius); }
+.setup-offer h2 { font-size:1.2rem; margin:0 0 6px; }
+.setup-offer p { margin:0; }
+.setup-offer .setup-actions { margin-top:16px; }
 .setup-preview { padding: 16px; border: 1px solid var(--rule); border-radius: var(--radius); }
 
 /* Appearance values inherit into both the app and the isolated sample. */

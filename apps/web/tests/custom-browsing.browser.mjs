@@ -1,11 +1,11 @@
-import {chooseCollection,showIntake,showTools,editCopy} from './journey-test-helpers.mjs';
+import {chooseCollection,showIntake,showTools,editCopy,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile,mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 const template=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));
-async function setup(){const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME});const context=await browser.newContext({viewport:{width:1440,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);return {browser,context,page:await context.newPage()};}
+async function setup(){const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME});const context=await browser.newContext({viewport:{width:1440,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);return {browser,context,page:await context.newPage()};}
 
 test('custom collections browse with types, filters, progress and draft-preserving entry navigation',async()=>{
  const {browser,context,page}=await setup();try{

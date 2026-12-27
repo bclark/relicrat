@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, devices} from 'playwright';
-import {chooseCollection, openDisclosure, showIntake, showTools} from './journey-test-helpers.mjs';
+import {chooseCollection, openDisclosure, showIntake, showTools, skipSetup} from './journey-test-helpers.mjs';
 
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1', 'Use only the disposable install runner');
 const origin = process.env.RELICRAT_TEST_WEB_URL ?? 'http://127.0.0.1:3000';
@@ -28,6 +28,8 @@ for (const [layout, profile] of [
     await page.getByLabel('Owner password').fill(password);
     await page.getByRole('button', {name: 'Sign in', exact: true}).click();
     await page.waitForURL(origin + '/');
+    await skipSetup(page.request, origin);
+    await page.reload();
 
     const title = `Synthetic Linux copy for ${layout}${suffix}`;
     const box = `Synthetic Linux box for ${layout}${suffix}`;
@@ -127,6 +129,8 @@ test('video game release and physical contents survive reload', {skip: process.e
   await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.waitForURL(origin + '/');
+  await skipSetup(page.request, origin);
+  await page.reload();
   const title = 'Synthetic Orbital Racer';
   const release = 'Example 64 · Japan · Launch';
   await chooseCollection(page, 'game');
@@ -221,6 +225,8 @@ test('game barcode offers existing copy or a separate copy on phone', {
   await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.waitForURL(origin + '/');
+  await skipSetup(page.request, origin);
+  await page.reload();
 
   const barcode = '012345678912';
   const title = 'Synthetic Stored Game';

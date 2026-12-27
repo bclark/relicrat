@@ -1,4 +1,4 @@
-import {chooseCollection,showIntake,showTools} from './journey-test-helpers.mjs';
+import {chooseCollection,showIntake,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 const template=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));
 async function setup(){
- const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME});try{const context=await browser.newContext({viewport:{width:1440,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);
+ const browser=await chromium.launch({headless:true,executablePath:process.env.RELICRAT_TEST_CHROME});try{const context=await browser.newContext({viewport:{width:1440,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);
  const suffix=crypto.randomUUID().slice(0,8),raw=structuredClone(template);raw.type_definition.id='intake-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='goal-'+suffix;raw.collection.name='Synthetic checklist intake '+suffix;
  const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(response.status(),200);const collection=await response.json();const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await showTools(page);await chooseCollection(page,'custom:'+collection.id);const main=page.locator('.collection'),progress=main.getByRole('region',{name:'Checklist progress',exact:true});await progress.getByText('0 of 10 collected',{exact:true}).waitFor();await progress.getByText('View checklist and missing entries',{exact:true}).click();

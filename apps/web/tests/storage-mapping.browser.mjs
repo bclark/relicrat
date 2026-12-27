@@ -1,4 +1,4 @@
-import {openDisclosure,showTools} from './journey-test-helpers.mjs';
+import {openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -12,7 +12,7 @@ after(async()=>{await browser?.close();});
 async function setup(t,number){
  number=`${number}-${runId}`;
  const context=await browser.newContext({viewport:{width:1440,height:1050}});t.after(()=>context.close());
- assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);
+ assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);
  const json=async(path,body)=>{const r=await context.request.post(base+'/api/v1/'+path,{data:body,headers:{Origin:base}});assert.ok(r.ok(),await r.text());return r.json();};
  const raw=['Series,Issue,Publisher,Quantity,Collection Status,Core ComicID,Storage Box',`Synthetic mapping ${number},1,Test Press,25,In Collection,shared,Trial Box`,...Array.from({length:22},(_,i)=>`Synthetic mapping ${number},${i+2},Test Press,1,In Collection,shared,Label ${i.toString().padStart(2,'0')}`)].join('\r\n');
  const upload=async(path)=>{const r=await context.request.post(base+'/api/v1/imports/'+path,{data:raw,headers:{Origin:base,'Content-Type':'text/csv'}});assert.ok(r.ok(),await r.text());return r.json();};

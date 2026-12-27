@@ -2,9 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {skipSetup} from './journey-test-helpers.mjs';
 import {chromium} from 'playwright';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
-async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);return {page,context};}
+async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);return {page,context};}
 async function manage(page){const button=page.getByRole('button',{name:'Manage collections',exact:true});if(!await button.isVisible())await page.getByRole('button',{name:'Menu',exact:true}).click();await button.click();await page.getByRole('heading',{name:'Manage collections',exact:true}).waitFor();await page.locator('.management-list').getByRole('heading',{name:'Albums',exact:true}).waitFor();await page.getByRole('status').filter({hasText:'Loading collection choices…'}).waitFor({state:'hidden'});}
 function row(page,name){return page.locator('.management-list>li').filter({has:page.getByRole('heading',{name,exact:true})});}
 test('management: panel and authoring transitions hand keyboard focus to the revealed task',async t=>{

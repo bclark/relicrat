@@ -30,6 +30,8 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const moveSelectButton=useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'appearance' | 'collection' | null>(null);
+  const [firstRun,setFirstRun]=useState(false);
+  const [setupNotice,setSetupNotice]=useState('');
   const [intakeVisible,setIntakeVisible]=useState(false);
   const [phone,setPhone]=useState(false);
   const [phoneHome,setPhoneHome]=useState(!initialLocationId);
@@ -90,7 +92,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
       choice?.scrollIntoView({block:'nearest'});
     });
   }
-  function startIntake(target=browseCollection,entryId?:string){if(!intakeGuard.current())return;if(!intakeVisible)browseScroll.current=window.scrollY;if(target&&target!==browseCollection){setBrowseCollection(target);setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setPage(0);}setIntakeStart(old=>({target,scope:target,name:target===browseCollection?(target?browseTitle:'All items'):'collection',entryId,sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);}
+  function startIntake(target=browseCollection,entryId?:string){if(!intakeGuard.current())return;setSetupNotice('');if(!intakeVisible)browseScroll.current=window.scrollY;if(target&&target!==browseCollection){setBrowseCollection(target);setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setPage(0);}setIntakeStart(old=>({target,scope:target,name:target===browseCollection?(target?browseTitle:'All items'):'collection',entryId,sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);}
   function closeIntake(){setIntakeVisible(false);requestAnimationFrame(()=>{(phone&&phoneHome?phoneAdd.current:collectionHeading.current)?.focus({preventScroll:true});window.scrollTo({top:browseScroll.current});});}
   const toolsPanel=useRef<HTMLDetailsElement>(null);
   const [importsOpen,setImportsOpen]=useState(false);
@@ -107,8 +109,14 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   useEffect(() => {
     if (settingsPanel === 'appearance') document.querySelector<HTMLElement>('#appearance-editor h2')?.focus();
   }, [settingsPanel]);
-  function closeSettings() {
+  useEffect(()=>{if(settingsPanel!=='collection')setFirstRun(false);else setSetupNotice('');},[settingsPanel]);
+  function closeSettings(message='') {
     setSettingsPanel(null);
+    if(firstRun){
+      setSetupNotice(message);
+      requestAnimationFrame(()=>(document.getElementById('collection-home-title')||collectionHeading.current)?.focus({preventScroll:true}));
+      return;
+    }
     const control = phone ? menuButton.current : document.getElementById(`${settingsPanel}-control`);
     control?.focus();
   }
@@ -137,7 +145,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   function beginFigure(entryId?:string){startIntake(browseCollection,entryId);}
   function chooseCollection(value:string,batchId=''){
     if(busy)return;
-    setSelecting(false);setMoveNotice('');
+    setSelecting(false);setMoveNotice('');setSetupNotice('');
     if(batchId!==importBatchId){setLoading(true);setPage(0);}
     if(locationBrowse)setLoading(true);
     setLocationBrowse(null);
@@ -160,7 +168,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   }
   function browseLocations(path:Location[]=[],unassigned=false){
     if(busy)return;
-    setSelecting(false);setMoveNotice('');
+    setSelecting(false);setMoveNotice('');setSetupNotice('');
     setLocationBrowse({path,unassigned});
     setLocationEditor(null);
     setAuditLocationId('');
@@ -182,6 +190,27 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [refresh, setRefresh] = useState(0);
+  // Which types hold saved copies while setup is unfinished: undefined = not read yet, null = could not tell.
+  const [heldTypes,setHeldTypes]=useState<CollectionTypeId[]|null|undefined>();
+  const setupPending=settings?.status==='not_started';
+  const listedTypes=setupPending&&heldTypes?heldTypes:null;
+  useEffect(()=>{
+    if(!setupPending)return;
+    const controller=new AbortController();
+    api<{collection_type:CollectionTypeId}[]>('collection-groups?limit=100',{signal:controller.signal})
+      .then(groups=>{if(!controller.signal.aborted)setHeldTypes(groups.map(group=>group.collection_type));})
+      .catch(()=>{if(!controller.signal.aborted)setHeldTypes(null);});
+    return()=>controller.abort();
+  },[setupPending,refresh]);
+  // Offer setup once per visit, from the first answer only, and never over something already started.
+  const setupDecided=useRef(!!initialLocationId);
+  useEffect(()=>{
+    if(setupDecided.current||!setupPending||heldTypes===undefined)return;
+    setupDecided.current=true;
+    if(heldTypes===null||heldTypes.length||!types?.record||!types.comic||!types.movie)return;
+    if(busy||settingsPanel||menuOpen||intakeVisible||detailOpen||locationBrowse||browseCollection||toolsPanel.current?.open||draftQuery||query||(phone&&!phoneHome))return;
+    setFirstRun(true);setSettingsPanel('collection');
+  },[setupPending,heldTypes]);
   const [items, setItems] = useState<InventoryCopy[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -276,7 +305,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
       </header>
       <main className="collection-main">
         <Appearance applied={setAppearanceStyles} open={settingsPanel === 'appearance'} />
-        <CollectionManager open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{changed();setCollectionVersion(v=>v+1);}} browse={value=>{chooseCollection(value);setSettingsPanel(null);}}/>
+        <CollectionManager firstRun={firstRun} listed={listedTypes} open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{changed();setCollectionVersion(v=>v+1);}} browse={value=>{chooseCollection(value);setSettingsPanel(null);}} browseLocations={()=>{browseLocations();setSettingsPanel(null);}}/>
         {settingsError && <p className="error" role="alert">{settingsError} Collection preferences are unavailable. <button disabled={busy} onClick={()=>setSettingsVersion(value=>value+1)}>Reload settings</button> <button disabled={busy} onClick={()=>{if(!detailGuard.current()||!intakeGuard.current())return;setTypes(old=>old||({other:{schema_version:1,id:'other',label:'Other',plural_label:'Other finds',title:{key:'title',label:'Title',max_length:500,placeholder:'',suggested:true},fields:[{key:'notes',label:'Notes',max_length:10000,placeholder:'',suggested:true}],entry_order:['title','notes'],grouping:null}} as CollectionTypes));setSettings({status:'skipped',default_type:'other',records_enabled:false,record_fields:[],revision:0});setBrowseCollection('other');setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setIntakeStart(old=>({target:'other',scope:'other',name:'Other finds',sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);}}>Use generic entry</button></p>}
         {!settings && !settingsError && <p role="status">Loading collection settings…</p>}
         <details className="collection-tools" ref={toolsPanel} onToggle={event=>{if(!event.currentTarget.open)setImportsOpen(false);}} hidden={settingsPanel==='collection'}><summary>Collection tools and imports</summary><CsvImport open={importsOpen} setOpen={setImportsOpen} runSave={runSave} locked={busy} changed={changed} openCopy={openCopy} browse={(type,batchId)=>{
@@ -284,10 +313,11 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
           setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setPage(0);chooseCollection(type,batchId);
           requestAnimationFrame(()=>collectionHeading.current?.focus());
         }}/></details>
+        {setupNotice&&!settingsPanel&&<p role="status">{setupNotice}</p>}
         {openingLocation&&<p role="status">Opening storage location…</p>}
         {locationError&&<p role="alert" className="error">Could not open this location. {locationError} <a href={locationLink(initialLocationId)}>Try again</a> <a href="/">Open RelicRat</a></p>}
         <div hidden={settingsPanel==='collection'||openingLocation||!!locationError} data-phone-home={showingPhoneHome} className={`workspace${detailOpen ? ' detail-open' : ''}${selected ? ' has-selection' : ''}`}>
-          <aside className="collection-sidebar"><CollectionFilter browseLocations={()=>browseLocations()} homeHeadingId={phone?"collection-home-title":undefined} value={locationBrowse?'locations':browseCollection} change={chooseCollection} types={types} busy={busy} refresh={collectionVersion} />
+          <aside className="collection-sidebar"><CollectionFilter browseLocations={()=>browseLocations()} homeHeadingId={phone?"collection-home-title":undefined} value={locationBrowse?'locations':browseCollection} change={chooseCollection} types={types} listed={listedTypes} busy={busy} refresh={collectionVersion} />
             {phone&&showingPhoneHome&&!importsOpen&&<button className="quiet phone-import-shortcut" type="button" disabled={busy||!types} aria-controls="csv-task" onClick={()=>{
               if(toolsPanel.current)toolsPanel.current.open=true;
               setImportsOpen(true);
@@ -363,7 +393,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
             </div>}
             {moveNotice&&<p role="status">{moveNotice}</p>}
             {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);}}>Select copies to move</button>}
-            {grouped?<GroupedCollection key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
+            {grouped?<GroupedCollection key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage||typeFilter)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
             <div role="status" className="result-status">{loading ? 'Loading copies…' : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? 'copy' : 'copies'}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
             {listError ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={reloadInventory}>Try again</button></p>
               : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
