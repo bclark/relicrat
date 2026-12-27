@@ -411,3 +411,22 @@ test('note edits accept only a same-origin POST for one copy, up to the longest 
     assert.equal((await forwardApi(request(refused,post(body)),refused.split('/'))).status,404,refused);
   assert.equal(observed.length,count);
 });
+
+for (const [kind, path] of [['barcode lookup', 'barcode-lookups/record'], ['title lookup', 'title-lookups/game'], ['save', 'inventory'], ['custom save', `custom-collections/${id}/copies`], ['read', 'collection-groups']])
+test(`an API that never answers a ${kind} is described as what it was`, async t => {
+  // The API accepts the request and stays silent. Only this test shortens the proxy's limit.
+  let received = 0;
+  const silent = createServer(() => { received++; });
+  await new Promise(resolve => silent.listen(0, '127.0.0.1', resolve));
+  const limits = [], real = AbortSignal.timeout.bind(AbortSignal);
+  AbortSignal.timeout = limit => { limits.push(limit); return real(200); };
+  process.env.RELICRAT_API_URL = `http://127.0.0.1:${silent.address().port}`;
+  t.after(() => { AbortSignal.timeout = real; process.env.RELICRAT_API_URL = apiOrigin; silent.closeAllConnections(); silent.close(); });
+  const response = await forwardApi(request(path, kind === 'read' ? {} : post()), path.split('/'));
+  assert.equal(response.status, 502);
+  assert.deepEqual(limits, [30_000]);
+  assert.equal(received, 1);
+  assert.deepEqual(await response.json(), { detail: kind.endsWith('lookup') ? 'The lookup service did not answer. Try again or enter details manually.'
+    : kind === 'read' ? 'Cannot reach the inventory API. Check the API service and try again.'
+      : 'Save could not be confirmed. Refresh the inventory before retrying.' });
+});

@@ -953,6 +953,8 @@ h3 {
 .location-add .hint { flex-basis:100%; margin:0; }
 :is(.intake-place,.location-add) button,.item-intake>.text-button,.intake-place-note { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:start; }
 :is(.intake-actions,.edit-actions) button[type=submit] { margin-top:0; }
+.intake-source { margin:0; }
+.intake-source a { display:inline-flex; align-items:center; min-height:44px; overflow-wrap:anywhere; }
 .intake-cover { display:flex; align-items:flex-start; gap:20px; margin:20px 0; }
 .intake-cover img { object-fit:contain; }
 .intake-cover label { margin:0; }

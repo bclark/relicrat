@@ -72,7 +72,7 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 | Date | Area | Decision or evidence | Source and next step |
 | --- | --- | --- | --- |
-| 2026-12-27 | Editing a copy's notes | Implemented for review: Notes on the copy page has its own form and save, offered also when there is no note. One of Notes and Edit details is open at a time. Copy edit history records the note before and after. Signing out or following the brand link with an unsaved copy draft now asks once, not twice, for both editors. | RAT-25 / F12; [item editing](../item-editing.md#notes). Migration 0023 and one API route; no theme change and no deployment. Validation remains in the task report. |
+| 2026-12-27 | Editing a copy's notes | Implemented for review: Notes on the copy page has its own form and save, offered also when there is no note. One of Notes and Edit details is open at a time. Copy edit history records the note before and after. Signing out or following the brand link with an unsaved copy draft now asks once, not twice, for both editors. A copy save that is running or needs review comes before every leave question, including the one for an unfinished item. | RAT-25 / F12; [item editing](../item-editing.md#notes). Migration 0023 and one API route; no theme change and no deployment. Validation remains in the task report. |
 | 2026-12-27 | After saving, and adding at a location | Implemented for review: the saved confirmation names the copy and leads to its existing photo and Storage controls. A location page offers Add a copy to {location name}, saved first and placed second by its own button, and Move existing copies here. The phone's + Add follows the same path on a location page and stays general elsewhere. Back from the copy still returns to the collection. | RAT-18 / F08, F15; [item intake](../item-intake.md) and [bulk moves](../bulk-copy-moves.md). No API, theme or migration change, and no deployment; validation remains in the task report. |
 | 2026-12-27 | Appearance panel | Implemented for review: Appearance is its own panel, so no Appearance message can appear on another screen. Preview and Apply stay separate. An Apply that finishes while it is closed is reported when it is opened again. | RAT-22 / F19; [surface contract](../../.impeccable/surfaces/appearance.md). No migration or deployment; validation remains in the task report. |
 | 2026-12-27 | Import panel | Implemented for review: Import takes the browser's place like Add an item, and only one panel shows at a time. The covered screen keeps its state, including an open move review. Phone home's Start a CSV import shortcut (November 10) is removed; Menu and Collection tools are the one way in. The All items group list always uses the list layout. | RAT-21 / F17, F22; [surface contract](../../.impeccable/surfaces/csv-import.md). No migration or deployment; validation remains in the task report. |
@@ -706,3 +706,18 @@ The general collection is named Other finds throughout the current interface,
 including setup, entry preferences and the generic-entry fallback. Both bundled
 display labels use that name; the stored `other` ID, import parsing and ownership
 remain unchanged. No migration is needed. Remaining work: integration and deployment.
+
+### Add an item: lookups, sources, unsaved drafts and late settings · December 27, 2026
+
+Status: implemented for review, not deployed. The behavior contract is in
+[item intake](../item-intake.md). Remaining work: integration and deployment.
+
+- RAT-26: a failed lookup, also on the copy page, says what failed, that nothing was saved and that the
+  draft is kept. Unclear saves keep their own message.
+- RAT-27: every reviewed match with a source shows View release on the provider,
+  with or without a cover.
+- RAT-28: Sign out, reload, closing the tab, browser Back and the RelicRat link ask
+  once before an unfinished item is lost. This replaces the rule that ordinary drafts
+  have no leave warning. Drafts are still not stored.
+- RAT-29: late settings, types and custom fields no longer take focus from the form.
+  Loading custom fields holds back Save item, not typing.

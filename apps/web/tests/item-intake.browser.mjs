@@ -360,12 +360,13 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});
  assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(),true);
 
- // After Clear inspected draft, neither an ordinary draft nor a normal save warns.
+ // After Clear inspected draft, an ordinary draft asks its own single question and a normal save asks nothing.
  accept=true;await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();
  await page.locator('.item-intake').getByRole('alert').waitFor({state:'detached'});
  assert.equal(dialogs.splice(0).length,1);
  await page.locator('#find-title').fill('Ordinary draft');
  await brand.click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
+ assert.deepEqual(dialogs.splice(0),['confirm: Your unfinished item in Add an item is not saved. Choose OK to leave this page and lose it, along with any other unsaved changes. Choose Cancel to stay and keep it.']);
  drop=false;await mark();await add(page,target);
  await page.locator('#find-title').fill(title+' saved');await page.getByRole('button',{name:'Save item',exact:true}).click();
  await page.getByRole('heading',{name:title+' saved added.',exact:true}).waitFor();
@@ -433,7 +434,9 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
  }else{
   if(outcome==='confirmed')await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
   else{await page.locator('.item-intake').getByRole('alert').filter({hasText:'Synthetic rejection'}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);}
-  assert.equal(await page.evaluate(()=>window.warnedAtResult),false);
+  // A rejected save leaves an ordinary unfinished draft, which is asked about until it is emptied.
+  assert.equal(await page.evaluate(()=>window.warnedAtResult),outcome==='rejected');
+  if(outcome==='rejected'){await tryReload();assert.equal(await page.locator('#find-title').inputValue(),title);await page.locator('#find-title').fill('');}
   await page.reload();
  }
  assert.deepEqual(dialogs,[]);assert.equal(sends,1);

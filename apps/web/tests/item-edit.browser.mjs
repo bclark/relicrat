@@ -4,6 +4,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
 import {chooseCollection,chooseLocation,openDisclosure,skipSetup} from './journey-test-helpers.mjs';
+import {add,assertUnclear} from './item-intake-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.collection-sidebar [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
 async function create(context,data){const r=await context.request.post(base+'/api/v1/inventory',{data,headers:{Origin:base}});assert.equal(r.status(),201,await r.text());return r.json();}
@@ -289,3 +290,135 @@ for(const width of [1440,390]){
   assert.deepEqual(await saved(context,copy),copy);
  });
 }
+
+// Leaving with something open on the copy page, in Add an item, or in both.
+const refusal='alert: A save needs review. Reload this copy and inspect the saved record before opening another item.';
+const itemQuestion=way=>`confirm: Your unfinished item in Add an item is not saved. Choose OK to ${way} and lose it, along with any other unsaved changes. Choose Cancel to stay and keep it.`;
+const copyQuestion='confirm: Discard the unsaved changes to this copy and open another item?';
+const unclearQuestion='confirm: Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?';
+const leaving={
+ 'Sign out':async page=>{if(!await button(page,'Sign out').isVisible())await button(page,'Menu').click();await button(page,'Sign out').click();},
+ RelicRat:page=>page.getByRole('link',{name:'RelicRat',exact:true}).click(),
+ reload:page=>page.evaluate(()=>{setTimeout(()=>location.reload(),0);}),
+};
+// Every dialog that one way out opens, answered the same way.
+async function leave(page,way,expected,{accept=false}={}){
+ const asked=[],listen=async dialog=>{asked.push(dialog.type()+(dialog.type()==='beforeunload'?'':': '+dialog.message()));await(accept?dialog.accept():dialog.dismiss());};
+ page.on('dialog',listen);await leaving[way](page);
+ for(let i=0;i<30&&asked.length<expected.length;i++)await page.waitForTimeout(100);
+ await page.waitForTimeout(150);page.off('dialog',listen);assert.deepEqual(asked,expected,way);
+}
+// On a phone, Sign out leaves the menu open over the page.
+async function closeMenu(page){const menu=button(page,'Menu');if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='true')await menu.click();}
+const mark=page=>page.evaluate(()=>{window.samePage=true;}),samePage=page=>page.evaluate(()=>window.samePage===true);
+const isSave=route=>route.request().method()==='POST';
+// Holds one kind of save until it is released, or answers that the copy changed elsewhere.
+async function stopSave(t,page,path,state){
+ let release;const held=new Promise(resolve=>{release=resolve;}),sent=[];t.after(()=>release());
+ await page.route(path,async route=>{
+  if(!isSave(route))return route.continue();
+  sent.push(route.request().url());
+  if(state==='review')return route.fulfill({status:409,json:{detail:'Synthetic conflict'}});
+  await held;return route.continue().catch(()=>{});
+ });
+ return {sent,release};
+}
+for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'],...['notes','details'].flatMap(editor=>['a draft','a running save','a save to review'].map(state=>[state,editor]))])for(const itemState of ['nothing','a draft','an unclear save'])
+ test(`leaving at ${width}: ${copyState} in ${editor} and ${itemState} in Add an item`,async t=>{
+  const {page,context}=await setup(t,width);
+  const title=unique('Leaving pair'),copy=await create(context,{title,description:'Saved'}),item=unique('Unfinished');
+  if(itemState!=='nothing'){
+   await add(page,'other');await page.locator('#find-title').fill(item);
+   if(itemState==='an unclear save'){
+    await page.route('**/api/v1/inventory',route=>isSave(route)?route.abort('failed'):route.continue());
+    await button(page,'Save item').click();await assertUnclear(page,item);
+   }
+  }
+  await open(page,'other',title);
+  const box=editor==='notes'?noteBox(page):page.locator('#copy-title'),held=/save/.test(copyState);
+  if(copyState!=='nothing'){if(editor==='notes')await openNotes(page);else await editDetails(page);await box.fill('Copy draft');}
+  const stopped=held&&await stopSave(t,page,`**/api/v1/inventory/${copy.id}/${editor}`,copyState==='a running save'?'running':'review');
+  if(held){
+   await button(page,editor==='notes'?'Save notes':'Save changes').click();
+   if(copyState==='a save to review')await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
+   else for(let i=0;i<50&&!stopped.sent.length;i++)await page.waitForTimeout(50);
+   assert.equal(stopped.sent.length,1);
+  }
+  await mark(page);
+  const intact=async()=>{
+   assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),itemState==='nothing'?'':item);
+   if(copyState!=='nothing')assert.equal(await box.inputValue(),'Copy draft');
+  };
+  const expected=way=>held?[refusal]:itemState==='an unclear save'?way==='Sign out'?[unclearQuestion]:[]
+   :itemState==='a draft'?[itemQuestion(way==='Sign out'?'sign out':'leave this page')]:copyState==='a draft'?[copyQuestion]:[];
+  const unsaved=copyState!=='nothing'||itemState!=='nothing';
+  const warned=()=>leave(page,'reload',['beforeunload']);
+  await page.route('**/api/v1/auth/logout',route=>route.fulfill({status:502,json:{detail:'Unavailable'}}));
+  if(unsaved){
+   // Staying, each way. Every warning still applies afterwards.
+   await leave(page,'Sign out',expected('Sign out'));await intact();await warned();
+   await leave(page,'RelicRat',expected('RelicRat'));await intact();
+   if(!held&&itemState==='an unclear save'){
+    // The link goes to the unclear item instead of leaving, and the copy's draft is still there.
+    assert.equal(await page.locator('.item-intake').isVisible(),true);await chooseCollection(page,'other');await page.locator('#query').fill(title);await button(page,'Search').click();await button(page,`Open ${title}`).click();
+   }
+   await warned();await intact();
+  }
+  // An accepted sign-out that fails protects everything again. A held save is never left at all.
+  await leave(page,'Sign out',expected('Sign out'),{accept:true});
+  if(!held)await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
+  await intact();if(unsaved)await warned();
+  await page.unroute('**/api/v1/auth/logout');
+  await closeMenu(page);
+  // Settle a held save. Only what is in Add an item is then left to ask about.
+  if(copyState==='a running save'){stopped.release();await page.getByRole('status').filter({hasText:editor==='notes'?'Note saved.':'Changes saved.'}).waitFor();}
+  if(copyState==='a save to review'){const question=answer(page);await button(page,'Reload copy').click();await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor({state:'detached'});question.stop();assert.deepEqual(question.asked,['confirm']);}
+  const last=held?itemState==='a draft'?way=>[itemQuestion(way==='Sign out'?'sign out':'leave this page')]:itemState==='nothing'?()=>[]:()=>[unclearQuestion]:expected;
+  const way=itemState==='an unclear save'||width<760?'Sign out':'RelicRat';
+  await leave(page,way,last(way),{accept:true});
+  await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
+  if(way==='Sign out')await page.waitForURL(base+'/login');
+  if(stopped)assert.equal(stopped.sent.length,1);
+ });
+
+for(const width of [1440,390])for(const kind of ['location','photo','catalog'])test(`leaving at ${width}: a ${kind} save that is running or needs review comes before an unfinished item`,async t=>{
+ const {page,context}=await setup(t,width),title=unique('Held '+kind),copy=await create(context,{title});
+ const post=async(path,data)=>{const response=await api(context,path,data);assert.ok(response.ok(),await response.text());return response.json();};
+ const place=kind==='location'&&await post('storage-locations',{name:unique('Held box'),parent_id:null});
+ const matches={};if(kind==='catalog'){const category=await post('catalog/categories',{name:unique('Held category')});for(const state of ['running','review'])matches[state]=await post('catalog/items',{category_id:category.id,canonical_name:unique('Held collectible')});}
+ for(const state of ['running','review']){
+  if(state==='running'){await add(page,'other');await page.locator('#find-title').fill('Unfinished item');}
+  await open(page,'other',title);
+  const path=`**/api/v1/inventory/${copy.id}/${{location:'location',photo:'photos',catalog:'reconcile'}[kind]}`;
+  await page.unroute(path);const stopped=await stopSave(t,page,path,state);
+  if(kind==='location')await chooseLocation(page.locator('#copy-location'),state==='running'?place.id:'','locations');
+  else if(kind==='photo'){await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
+  else{
+   if(!await page.locator('#catalog-search').isVisible())await page.getByText('Advanced: catalog matching',{exact:true}).click();
+   await page.locator('#catalog-search').fill(matches[state].canonical_name);await button(page,'Search collectibles').click();
+   await page.getByRole('radio',{name:matches[state].canonical_name}).check();await button(page,'Save catalog match').click();
+  }
+  for(let i=0;i<50&&!stopped.sent.length;i++)await page.waitForTimeout(50);
+  if(state==='review')await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
+  await mark(page);
+  await leave(page,'Sign out',[refusal]);await leave(page,'RelicRat',[refusal]);await leave(page,'reload',['beforeunload']);
+  assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Unfinished item');assert.equal(stopped.sent.length,1);
+  if(state==='running'){const done=page.waitForResponse(response=>response.url().includes(copy.id)&&response.request().method()==='POST');stopped.release();assert.ok((await done).ok());await page.waitForFunction(()=>!document.querySelector('#copy-edit')?.disabled);await closeMenu(page);}
+ }
+});
+
+for(const width of [1440,390])test(`leaving at ${width}: an accepted sign-out does not silence a copy save started while it runs`,async t=>{
+ const {page,context}=await setup(t,width),title=unique('Late save'),copy=await create(context,{title,description:'Saved'});
+ let answerSignOut;const waiting=new Promise(resolve=>{answerSignOut=resolve;});t.after(()=>answerSignOut());
+ await page.route('**/api/v1/auth/logout',async route=>{await waiting;await route.fulfill({status:502,json:{detail:'Unavailable'}}).catch(()=>{});});
+ await add(page,'other');await page.locator('#find-title').fill('Unfinished item');
+ await open(page,'other',title);await openNotes(page);await noteBox(page).fill('Started late');await mark(page);
+ const stopped=await stopSave(t,page,`**/api/v1/inventory/${copy.id}/notes`,'running');
+ await leave(page,'Sign out',[itemQuestion('sign out')],{accept:true});await button(page,'Signing out…').waitFor();
+ await noteBox(page).press('Tab');await page.keyboard.press('Enter');await button(page,'Saving…').waitFor();
+ await leave(page,'reload',['beforeunload']);assert.equal(await samePage(page),true);
+ answerSignOut();await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
+ await leave(page,'Sign out',[refusal]);
+ stopped.release();await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();
+ await leave(page,'reload',['beforeunload']);assert.equal((await saved(context,copy)).description,'Started late');
+});

@@ -105,6 +105,8 @@ export async function forwardApi(request, segments) {
       'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     } });
   } catch {
+    // Lookups are POSTs that save nothing, so they never borrow the words of an unconfirmed save.
+    if (barcodeLookup.test(path) || path === 'title-lookups/game') return error(502, 'The lookup service did not answer. Try again or enter details manually.');
     return error(502, request.method === 'POST'
       ? 'Save could not be confirmed. Refresh the inventory before retrying.'
       : 'Cannot reach the inventory API. Check the API service and try again.');

@@ -69,17 +69,23 @@ export type CollectionType = { title_lookup?:{provider:string}|null; lookup?:Bar
 export type CollectionTypes = Record<CollectionTypeId, CollectionType>;
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public unreadable = false) { super(message); }
   get uncertain() { return this.status === 0 || this.status >= 500; }
 }
 
 // Reads sent together all fail when a session ends. Ask to leave once; after a stay, the next action may ask again.
 let openingLogin = false;
-const allowLogin = () => { openingLogin = false; };
+const actions = ['click', 'input', 'submit'];
+// Going back to the text after a stay is not a new action: suggestions read while typing must not ask again.
+function allowLogin(event: Event) {
+  if (event.type !== 'submit' && event.target instanceof Element && event.target.closest('input,textarea,label')) return;
+  openingLogin = false;
+  for (const type of actions) window.removeEventListener(type, allowLogin, true);
+}
 function openLogin() {
   if (openingLogin) return;
   openingLogin = true;
-  for (const type of ['click', 'input', 'submit']) window.addEventListener(type, allowLogin, { capture: true, once: true });
+  for (const type of actions) window.addEventListener(type, allowLogin, true);
   window.location.replace('/login');
 }
 
@@ -96,7 +102,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (response.status === 401) { openLogin(); throw new ApiError('Session ended. Sign in again.', 401); }
   let body;
   try { body = await response.json(); }
-  catch { throw new ApiError('The service returned an unreadable response. Reload before trying again.', response.ok ? 502 : response.status); }
+  catch { throw new ApiError('The service returned an unreadable response. Reload before trying again.', response.ok ? 502 : response.status, true); }
   if (!response.ok) {
     const detail = typeof body?.detail === 'string' ? body.detail : `The request was rejected (${response.status}). Check the fields and try again.`;
     throw new ApiError(detail, response.status);
@@ -118,6 +124,12 @@ export async function readLocationPath(target: string, signal: AbortSignal): Pro
   return path;
 }
 export const jsonSave = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+// A lookup saves nothing, so it never borrows the words of an unconfirmed save or advises a reload that loses the draft.
+export function lookupErrorText(error: unknown) {
+  const reason = !(error instanceof ApiError) || error.status === 0 ? 'Cannot reach the lookup service. Try again or enter details manually.'
+    : error.unreadable ? 'The lookup service sent an answer that could not be read. Try again or enter details manually.' : error.message;
+  return `${reason} Nothing was saved. Your draft is still here.`;
+}
 export const errorText = (error: unknown) => error instanceof Error ? error.message : 'The request failed. Reload and try again.';
 
 // A short code is shown only when two copies on screen would otherwise read the same.

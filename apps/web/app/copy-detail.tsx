@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type MutableRefObject, type RefObject } from 'react';
 import { api, ApiError, copyName, locationNames, errorText, jsonSave, type InventoryCopy, type Location, type Photo, type Movement, type RecordField, type ComicField, type MovieField, type CollectionTypes, type RunSave } from '../lib/inventory-client';
 
 import { GameContentsSummary } from './game-contents';
@@ -10,10 +10,10 @@ import ChecklistMatch from './checklist-match';
 import CopyNotes, { noteText } from './copy-notes';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
-export default function CopyDetail({ types, copyId, runSave, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
+export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
   const [editing,setEditing]=useState(false);
   const [detailsDirty,setDetailsDirty]=useState(false);
   const [detailsReview,setDetailsReview]=useState(false);
@@ -32,6 +32,8 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   const saveRecovery=useRef<HTMLElement>(null);
   const detailsChanged=useCallback((dirty:boolean,uncertain:boolean)=>{detailsState.current={dirty,uncertain};setDetailsDirty(dirty);setDetailsReview(uncertain);},[]);
   const [copy, setCopy] = useState<InventoryCopy | null>(null);
+  const [saving,setSaving]=useState(false);
+  const runSave:RunSave=useCallback(action=>runAnySave(async()=>{setSaving(true);try{return await action();}finally{setSaving(false);}}),[runAnySave]);
   const notesOpen=noteDraft!==null;
   // While a save needs review neither button works, so do not suggest them.
   const noteHint=(rest:string)=>`Save or cancel your note to ${rest}.`;
@@ -136,6 +138,9 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     control.focus();
   }, [copy?.id, loading]);
 
+  // One of this copy's own saves is running or needs review. Nothing may leave the page over it.
+  const held=saving||review||detailsReview;
+  useLayoutEffect(()=>{if(saveHeld)saveHeld.current=held;return()=>{if(saveHeld)saveHeld.current=false;};},[held]);
   const leaveAccepted=useRef(false),leavingNow=useRef(false);
   const alreadyAsked=()=>leaveAccepted.current&&(leavingNow.current||!!document.querySelector('.owner-controls button:disabled'));
   const unsaved=()=>!!(detailsState.current.dirty||detailsState.current.uncertain||notesDirty||noteReview||otherDirty||file||name||parent);
@@ -151,7 +156,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     return true;
   }
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
-  useEffect(()=>{function warn(e:BeforeUnloadEvent){if(unsaved()&&!alreadyAsked()){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[notesDirty,noteReview,otherDirty,file,name,parent]);
+  useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
   function failed(problem: unknown) {
     if (problem instanceof ApiError && (problem.uncertain || problem.status === 409)) setReview(true);
     setError(problem instanceof ApiError && problem.status === 409

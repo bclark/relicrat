@@ -43,6 +43,21 @@ conflict or an unconfirmed save follows the recovery path below. It adds the
 draft note beside the saved note after Inspect saved details. Copy edit history
 lists each note change; entries for other edits say nothing about notes.
 
+## Leaving with unsaved changes
+
+Implemented for review, December 27, 2026 (RAT-25). This covers the RelicRat link,
+Sign out, reload, closing the tab and links that leave the app.
+
+- A save on the copy page that is running or needs review comes first: details,
+  note, location, photo or catalog match. The RelicRat link and Sign out say once
+  that a save needs review and do not leave, whatever else is unfinished. Reload
+  and closing the tab use the browser's own warning.
+- With only drafts, on the copy page, in [Add an item](item-intake.md#leaving-with-an-unfinished-item)
+  or both, one question covers all of them. Staying keeps every draft.
+- An answer covers that one exit. If signing out fails, or the collector presses
+  something else first, the warnings apply again.
+- Opening the RelicRat link in another tab does not ask.
+
 ## Recovery
 
 This section covers both editors.
