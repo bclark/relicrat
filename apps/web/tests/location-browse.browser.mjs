@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
+import {mkdir} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
 import {BinaryBitmap,DecodeHintType,HybridBinarizer,QRCodeReader,RGBLuminanceSource} from '@zxing/library';
 
@@ -8,6 +10,157 @@ assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='5674
 let browser;
 before(async()=>{browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});});
 after(async()=>{await browser?.close();});
+
+for(const width of [1440,390]){
+  test(`direct counts stay honest, refresh and wrap at ${width}`,async t=>{
+    const context=await browser.newContext({viewport:{width,height:1050}});
+    t.after(()=>context.close());
+    const api=base+'/api/v1/';
+    const post=async(path,data,headers={})=>{
+      const response=await context.request.post(api+path,{headers:{Origin:base,...headers},data});
+      assert.ok(response.ok(),await response.text());return response.json();
+    };
+    const get=async path=>{const response=await context.request.get(api+path);assert.ok(response.ok(),await response.text());return response.json();};
+    await post('auth/login',{password:'synthetic-only-owner-password'});
+    const name=`${width===1440?'D':'M'}${'x'.repeat(118)}`;
+    assert.equal(name.length,119);
+    const root=await post('storage-locations',{name});
+    const empty=await post('storage-locations',{name:`Count empty shelf ${width}`});
+    const children=[];
+    for(let i=0;i<22;i++)children.push(await post('storage-locations',{name:`Count nested ${width} box ${i}`,parent_id:root.id}));
+    const makeCopy=async(title,location)=>{
+      const copy=await post('inventory',{title,collection_type:'other'});
+      return location?post(`inventory/${copy.id}/location`,{storage_location_id:location.id,expected_storage_revision:0}):copy;
+    };
+    const direct=await makeCopy(`Count direct ${width}`,root);
+    await makeCopy(`Count nested one ${width}`,children[0]);
+    await makeCopy(`Count nested two ${width}`,children[0]);
+    await makeCopy(`Count loose ${width}`);
+    const expectedUnassigned=(await get('storage-locations/copy-counts?include_unassigned=true')).unassigned;
+    const page=await context.newPage();
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));t.after(()=>assert.deepEqual(errors,[]));
+    let release;
+    const held=new Promise(resolve=>{release=resolve;});
+    let countMode='held';
+    const countRequests=[];
+    await page.route('**/api/v1/storage-locations/copy-counts?**',async route=>{
+      countRequests.push(new URL(route.request().url()).searchParams.getAll('location_id'));
+      if(countMode==='held')await held;
+      if(countMode==='failed')return route.fulfill({status:503,json:{detail:'Synthetic count read failure'}});
+      if(countMode==='malformed')return route.fulfill({status:200,json:{locations:{},unassigned:null}});
+      return route.continue();
+    });
+    await page.goto(base);
+    await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+    const roots=page.getByRole('region',{name:'Top-level locations',exact:true});
+    const rootButton=roots.getByRole('button',{name,exact:true});
+    const emptyButton=roots.getByRole('button',{name:empty.name,exact:true});
+    await rootButton.waitFor();
+    await rootButton.getByText('Loading count…',{exact:true}).waitFor();
+    assert.equal(await rootButton.isEnabled(),true);
+    assert.equal(await rootButton.getByText('No copies',{exact:true}).count(),0);
+    countMode='failed';release();
+    await rootButton.getByText('Count unavailable',{exact:true}).waitFor();
+    assert.equal(await rootButton.isEnabled(),true);
+    const unassignedRetry=page.getByRole('button',{name:'Retry unassigned count',exact:true});
+    await unassignedRetry.waitFor();
+    assert.equal(await roots.getByText('Counts show copies stored directly in each location.',{exact:true}).count(),0);
+    const retryBox=await unassignedRetry.boundingBox();
+    const addBox=await page.getByRole('button',{name:'Add location',exact:true}).boundingBox();
+    assert.ok(addBox.y-(retryBox.y+retryBox.height)>=8,'Count Retry has space before Add location');
+    countMode='malformed';
+    const countRetry=roots.getByRole('button',{name:'Retry copy counts',exact:true});
+    await countRetry.focus();await countRetry.press('Enter');
+    await rootButton.getByText('Count unavailable',{exact:true}).waitFor();
+    assert.ok(await roots.getByRole('heading',{name:'Top-level locations',exact:true}).evaluate(node=>node===document.activeElement),'Count Retry retains useful keyboard focus');
+    assert.equal(await rootButton.isEnabled(),true);
+    countMode='success';
+    await roots.getByRole('button',{name:'Retry copy counts',exact:true}).click();
+    await rootButton.getByText('1 copy',{exact:true}).waitFor();
+    await emptyButton.getByText('No copies',{exact:true}).waitFor();
+    await unassignedRetry.focus();await unassignedRetry.press('Enter');
+    const unassigned=page.getByRole('button',{name:'Unassigned copies',exact:true});
+    await unassigned.getByText(`${expectedUnassigned} ${expectedUnassigned===1?'copy':'copies'}`,{exact:true}).waitFor();
+    assert.ok(await unassigned.evaluate(node=>node===document.activeElement),'Unassigned Retry returns focus to its location button');
+    assert.equal(await unassigned.locator('.location-copy-count').evaluate(node=>getComputedStyle(node).textDecorationLine),'none');
+    assert.equal(await rootButton.getAttribute('aria-label'),name);
+    assert.equal(await rootButton.locator('span').first().innerText(),name);
+    assert.match(await rootButton.getAttribute('aria-description'),/1 copy stored directly here/);
+    assert.ok(await rootButton.evaluate(node=>node.scrollWidth<=node.clientWidth));
+    if(width===390){
+      assert.ok(await rootButton.locator('span').first().evaluate(node=>node.getBoundingClientRect().height>parseFloat(getComputedStyle(node).lineHeight)),'The full unbroken name wraps');
+      for(const button of [rootButton,emptyButton,unassigned])assert.ok(await button.evaluate(node=>{
+        const name=node.querySelector('span').getBoundingClientRect();
+        return node.querySelector('.location-copy-count').getBoundingClientRect().top>=name.bottom;
+      }),'Phone counts consistently follow the name');
+    }
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if(process.env.RELICRAT_SCREENSHOTS){
+      await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});
+      await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/locations-${width}.png`,fullPage:true});
+    }
+    await rootButton.click();
+    const nested=page.getByRole('region',{name:'Nested locations',exact:true});
+    await nested.getByRole('button',{name:children[0].name,exact:true}).getByText('2 copies',{exact:true}).waitFor();
+    await page.locator(`#copy-row-${direct.id}`).waitFor();
+    await nested.getByRole('button',{name:'Next locations',exact:true}).click();
+    await nested.getByRole('button',{name:children[21].name,exact:true}).getByText('No copies',{exact:true}).waitFor();
+    assert.ok(countRequests.some(ids=>ids.length===20),'A single count request serves the directory page');
+    assert.ok(countRequests.every(ids=>ids.length<=20));
+    await nested.getByRole('button',{name:'Previous locations',exact:true}).click();
+    await nested.getByRole('button',{name:children[0].name,exact:true}).waitFor();
+
+    // Return to Locations after adding, moving and bulk-moving copies.
+    const added=await makeCopy(`Count added ${width}`,root);
+    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await rootButton.getByText('2 copies',{exact:true}).waitFor();
+    await rootButton.click();
+    await post(`inventory/${added.id}/location`,{storage_location_id:empty.id,expected_storage_revision:1});
+    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await rootButton.getByText('1 copy',{exact:true}).waitFor();
+    await emptyButton.getByText('1 copy',{exact:true}).waitFor();
+    await rootButton.click();
+    await post(`storage-locations/${empty.id}/move-copies`,{expected_path:[{id:empty.id,name:empty.name}],copies:[{id:direct.id,expected_storage_revision:1}]});
+    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await rootButton.getByText('No copies',{exact:true}).waitFor();
+    await emptyButton.getByText('2 copies',{exact:true}).waitFor();
+
+    // Use the existing reviewed duplicate-removal API, rather than a test-only delete.
+    const imported=[];
+    for(const edition of ['First','Second']){
+      const csv=`Series,Issue,Publisher,Quantity,Collection Status,Core ComicID,Variant Description\nCount removed ${width},1,Synthetic,1,In Collection,count-${width},${edition}`;
+      const hash=createHash('sha256').update(csv).digest('hex');
+      const {batch}=await post(`imports/commit?source=clz&reviewed_sha256=${hash}`,csv,{'Content-Type':'text/csv'});
+      const rows=await get(`imports/${batch.id}/rows`);
+      imported.push({batch,copy:await get(`inventory/${rows[0].copy_id}`)});
+    }
+    const removed=await post(`inventory/${imported[0].copy.id}/location`,{storage_location_id:empty.id,expected_storage_revision:0});
+    await emptyButton.click();
+    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await emptyButton.getByText('3 copies',{exact:true}).waitFor();
+    await emptyButton.click();
+    await post(`imports/${imported[1].batch.id}/duplicate-decisions`,{
+      request_id:randomUUID(),first_id:removed.id,second_id:imported[1].copy.id,
+      first_updated_at:removed.updated_at,second_updated_at:imported[1].copy.updated_at,archive_id:removed.id,
+    });
+    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await emptyButton.getByText('2 copies',{exact:true}).waitFor();
+    await emptyButton.click();
+    await page.locator(`#copy-row-${direct.id}`).waitFor();
+    await page.locator(`#copy-row-${added.id}`).waitFor();
+    assert.equal(await page.locator(`#copy-row-${removed.id}`).count(),0);
+
+    // A failed directory-name read still has its existing Retry path.
+    await page.route('**/api/v1/storage-locations?root_only=true&**',route=>route.fulfill({status:503,json:{detail:'Synthetic directory read failure'}}),{times:1});
+    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await roots.getByRole('button',{name:'Retry locations',exact:true}).waitFor();
+    assert.equal(await roots.getByText('Counts show copies stored directly in each location.',{exact:true}).count(),0);
+    assert.equal(await roots.getByRole('button',{name:'Retry copy counts',exact:true}).count(),0);
+    await roots.getByRole('button',{name:'Retry locations',exact:true}).click();
+    await rootButton.getByText('No copies',{exact:true}).waitFor();
+    assert.ok(await roots.getByRole('heading',{name:'Top-level locations',exact:true}).evaluate(node=>node===document.activeElement));
+  });
+}
 
 for(const [layout,viewport] of [
   ['desktop',{width:1440,height:1050}],
@@ -321,11 +474,11 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
 
   await scanPage.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).click();
   await scanPage.getByRole('button',{name:'All locations',exact:true}).click();
-  await scanPage.getByText('Unresolved audit findings',{exact:true}).click();
-  const openList=scanPage.getByRole('region',{name:'Locations with unresolved findings',exact:true});
+  await scanPage.locator('summary').filter({hasText:/^Copies that need a look$/}).click();
+  const openList=scanPage.getByRole('region',{name:'Copies that need a look',exact:true});
   const listedBox=openList.getByRole('link',{name:renamed,exact:true});
   assert.equal(await listedBox.getAttribute('href'),`/?location=${box.id}`);
-  await listedBox.locator('..').getByText('2 unresolved',{exact:false}).waitFor();
+  await listedBox.locator('..').getByText('2 missing or extra copies to review',{exact:false}).waitFor();
   await scanPage.goto(scanned);
   await scanPage.getByRole('button',{name:'Check contents',exact:true}).click();
   const history=audit.getByText('Audit history',{exact:true});
@@ -409,11 +562,56 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   assert.equal((await openAfter.json()).some(row=>row.id===box.id),false);
   await scanPage.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).click();
   await scanPage.getByRole('button',{name:'All locations',exact:true}).click();
-  await scanPage.getByText('Unresolved audit findings',{exact:true}).click();
-  await scanPage.getByText('No locations with unresolved findings on this page.',{exact:true}).waitFor();
+  await scanPage.locator('summary').filter({hasText:/^Copies that need a look$/}).click();
+  await scanPage.getByText('No copies need a look.',{exact:true}).waitFor();
 
   await scanPage.goto(base+'/login?location='+encodeURIComponent('https://example.invalid'));
   assert.equal(scanPage.url(),base+'/');
+});
+
+test('one contents check counts its missing and extra copies, including repeated copies across checks',async t=>{
+  const context=await browser.newContext({viewport:{width:1440,height:1050}});
+  t.after(()=>context.close());
+  const api=base+'/api/v1/';
+  const post=async(path,data)=>{const response=await context.request.post(api+path,{headers:{Origin:base},data});assert.ok(response.ok(),await response.text());return response.json();};
+  const get=async path=>{const response=await context.request.get(api+path);assert.ok(response.ok(),await response.text());return response.json();};
+  await post('auth/login',{password:'synthetic-only-owner-password'});
+  const pair=await post('storage-locations',{name:'Synthetic counted missing and extra'});
+  const single=await post('storage-locations',{name:'Synthetic counted missing only'});
+  const check=async(location,extras)=>{
+    const {snapshot}=await get(`storage-locations/${location.id}/audits`);
+    return post(`storage-locations/${location.id}/audits`,{request_id:randomUUID(),snapshot,found_ids:[],extras});
+  };
+  for(const location of [pair,single]){
+    const copy=await post('inventory',{title:`Missing from ${location.name}`});
+    await post(`inventory/${copy.id}/location`,{storage_location_id:location.id,expected_storage_revision:0});
+    const saved=await check(location,location===pair?['Synthetic typed extra']:[]);
+    assert.equal(saved.copies.filter(copy=>!copy.found).length,1);
+  }
+  assert.equal((await get(`storage-locations/${pair.id}/audits/history`)).length,1,'Only one check produced both the missing and extra copy');
+  const page=await context.newPage();
+  const open=async()=>{
+    await page.goto(base);
+    await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+    await page.locator('summary').filter({hasText:/^Copies that need a look$/}).click();
+  };
+  await open();
+  const attention=page.getByRole('region',{name:'Copies that need a look',exact:true});
+  const pairRow=attention.getByRole('link',{name:pair.name,exact:true}).locator('..');
+  await pairRow.getByText('2 missing or extra copies to review',{exact:false}).waitFor();
+  await attention.getByRole('link',{name:single.name,exact:true}).locator('..').getByText('1 missing or extra copy to review',{exact:false}).waitFor();
+  await attention.getByText('Counts missing and extra copies still to review from every saved contents check. The same copy can be counted more than once if it came up in more than one check.',{exact:true}).waitFor();
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:1050});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if(process.env.RELICRAT_SCREENSHOTS){
+      await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});
+      await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/missing-extra-${width}.png`,fullPage:true});
+    }
+  }
+  await check(pair,[]);
+  await open();
+  await pairRow.getByText('3 missing or extra copies to review',{exact:false}).waitFor();
 });
 
 test('audit resolutions validate the observed copies and replay new copy creation safely',async t=>{

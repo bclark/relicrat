@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -72,6 +72,31 @@ def list_locations(
     return list(db.scalars(
         locations.order_by(StorageLocation.created_at, StorageLocation.id).limit(limit).offset(offset)
     ).all())
+
+
+class CopyCounts(BaseModel):
+    locations: dict[UUID, int]
+    unassigned: int | None
+
+
+@router.get("/copy-counts", response_model=CopyCounts)
+def copy_counts(
+    location_id: Annotated[list[UUID], Query(max_length=100)] = [],
+    include_unassigned: bool = False,
+    db: Session = Depends(get_db),
+):
+    """One bounded aggregate for a directory page; descendants are not included."""
+    placement = OwnedCopy.storage_location_id
+    counts = dict(db.execute(
+        select(placement, func.count()).where(
+            OwnedCopy.deleted_at.is_(None),
+            or_(placement.in_(location_id), placement.is_(None) if include_unassigned else False),
+        ).group_by(placement)
+    ).all())
+    return CopyCounts(
+        locations={ident: counts.get(ident, 0) for ident in location_id},
+        unassigned=counts.get(None, 0) if include_unassigned else None,
+    )
 
 
 @router.get("/{location_id}", response_model=LocationInfo)

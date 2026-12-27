@@ -81,6 +81,23 @@ test('only fixed inventory/storage routes and their methods can reach the API', 
   }
 });
 
+test('location copy counts allow only the exact signed-in GET route', async () => {
+  const path='storage-locations/copy-counts';
+  const query=`location_id=${id}&include_unassigned=true`;
+  assert.equal((await forwardApi(request(`${path}?${query}`),path.split('/'))).status,200);
+  assert.equal(observed.at(-1).url,`/api/v1/${path}?${query}`);
+  const count=observed.length;
+  for(const method of ['POST','PUT','PATCH','DELETE','HEAD','OPTIONS']){
+    assert.equal((await forwardApi(request(path,{method,headers:{origin}}),path.split('/'))).status,405);
+  }
+  for(const near of [`${path}/extra`,`${path}s`,'storage-locations/copy-count','storage-locations/COPY-COUNTS',`storage-locations/${id}/copy-counts`]){
+    assert.equal((await forwardApi(request(near),near.split('/'))).status,404);
+  }
+  const anonymous=new Request(`${origin}/api/v1/${path}`,{headers:{host:new URL(origin).host}});
+  assert.equal((await forwardApi(anonymous,path.split('/'))).status,401);
+  assert.equal(observed.length,count);
+});
+
 test('same-origin JSON saves preserve body and upstream validation failures', async () => {
   const body = JSON.stringify({ title: 'Synthetic find' });
   assert.equal((await forwardApi(request('inventory', post(body)), ['inventory'])).status, 201);
