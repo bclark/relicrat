@@ -45,8 +45,17 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   assert.equal(await page.getByRole('searchbox').getAttribute('placeholder'),'Title, artist, studio or barcode');
   for(const label of await page.locator('label[for="query"]').all())assert.equal(await label.isVisible(),true);
   await page.getByRole('searchbox',{name:'Find a copy by title, artist, studio or barcode',exact:true}).fill(prefix);
+  for(const name of ['Search','List','Covers','Filters']){
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement?.textContent),name);
+  }
   await page.getByRole('button',{name:'Search',exact:true}).tap();
   await page.getByRole('button',{name:'Filters',exact:true}).tap();
+  await page.getByRole('button',{name:'Filters',exact:true}).focus();
+  for(const id of ['collection-storage-filter','collection-browse-view','copy-sort']){
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),id);
+  }
   await page.getByLabel('Sort copies').selectOption('title');
   await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
   const rows=page.locator('.collection .copy-row');
