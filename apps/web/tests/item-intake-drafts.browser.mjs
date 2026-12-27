@@ -217,3 +217,62 @@ for(const width of widths)test(`RAT-28: a running or unclear save keeps its own 
  if(!await button(page,'Sign out').isVisible())await button(page,'Menu').click();await button(page,'Sign out').click();assert.equal(dialogs.length,1);assert.match(dialogs.pop(),/^confirm: Your last Add an item save is not confirmed\./);
  await tryLeave(page);assert.deepEqual(dialogs,['beforeunload']);assert.equal(await same(page),true);
 });
+
+// Settings, types or custom fields that answer while the collector is typing.
+for(const width of widths)for(const target of ['','record','game','custom'])for(const late of ['settings','types','settings after a failure'])
+if(late!=='types'||!target||target==='custom')test(`RAT-29: late ${late} leave typing alone in ${target||'All items'} at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),collection=target==='custom'?await customCollection(context,'late-typing',[{id:'finish',label:'Finish',input:'text',max_length:40}]):null;
+ const settings={...await(await context.request.get(base+'/api/v1/collection-settings')).json(),status:'configured',default_type:'game'},types=await(await context.request.get(base+'/api/v1/collection-settings/types')).json();
+ let phase=late==='settings after a failure'?'failed':'held',release,openFields;const gate=new Promise(r=>{release=r;}),fields=new Promise(r=>{openFields=r;});t.after(()=>{release();openFields();});
+ await page.route('**/api/v1/collection-settings',async r=>{if(phase==='failed')return r.fulfill({status:503,json:{detail:'Synthetic settings failure'}});if(late!=='types')await gate;return r.fulfill({json:settings});});
+ await page.route('**/api/v1/collection-settings/types',async r=>{if(late==='types')await gate;return r.fulfill({json:types});});
+ if(collection)await page.route(`**/api/v1/custom-collections/${collection.id}`,async r=>{await fields;return r.continue();});
+ await page.reload();
+ // The rail lists every type once settings fail or take too long; Add an item itself never waits.
+ if(target)await chooseCollection(page,collection?'custom:'+collection.id:target);
+ await button(page,'Add an item').click();const title=page.locator('#find-title');await title.waitFor();
+ if(phase==='failed'){await button(page,'Reload settings').waitFor();phase='held';await button(page,'Reload settings').click();}
+ await title.focus();await page.keyboard.type('Typing ed');await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');
+ await title.evaluate(e=>{window.sameField=e;window.lost=0;e.addEventListener('blur',()=>{window.lost++;});});
+ const answered=page.waitForResponse(r=>r.ok()&&new URL(r.url()).pathname===`/api/v1/collection-settings${late==='types'?'/types':''}`);
+ const word='while the answer arriv';for(const [at,letter] of [...word].entries()){if(at===6)release();if(at===14)openFields();await page.keyboard.type(letter);await page.waitForTimeout(25);}
+ await answered;const label=collection?'Figure name':target?types[target].title.label:'Title';
+ await intakeOf(page).locator(`label[for="find-title"]:text-is("${label}")`).waitFor();await settled(page);await settled(page);await page.keyboard.type('!');
+ assert.equal(await title.inputValue(),'Typing '+word+'!ed');
+ assert.deepEqual(await title.evaluate(e=>[e===window.sameField,e===document.activeElement,window.lost,e.selectionStart]),[true,true,0,('Typing '+word+'!').length]);
+ // Late settings never choose a collection for a title already being typed.
+ if(!target)assert.equal(await page.locator('#intake-destination').inputValue(),'');else assert.equal(await page.locator('#intake-destination').count(),0);
+ await shot(page,`late-${late.replaceAll(' ','-')}-${target||'all'}-${width}`);
+});
+for(const width of widths)for(const choice of ['record','game'])test(`RAT-29: a late default of ${choice} is chosen without moving the cursor out of an empty Title at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());
+ await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:{...settings,status:'configured',default_type:choice}});});
+ await page.reload();await button(page,'Add an item').click();const title=page.locator('#find-title');await title.focus();release();await page.waitForFunction(value=>document.querySelector('#intake-destination').value===value,choice);await settled(page);
+ await page.keyboard.type('Typed after');assert.equal(await title.inputValue(),'Typed after');assert.equal(await title.evaluate(e=>e===document.activeElement),true);
+});
+for(const width of widths)test(`RAT-29: a field that late settings hide stays while it is being used at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());
+ await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:{...settings,comic_fields:['notes']}});});
+ await page.reload();await button(page,'Add an item').click();await page.locator('#intake-destination').selectOption('comic');const issue=page.locator('#find-issue_number');await issue.focus();
+ release();await page.locator('#find-publisher').waitFor({state:'detached'});await settled(page);assert.equal(await issue.evaluate(e=>e===document.activeElement),true);
+ await page.keyboard.type('1');await page.keyboard.press('Backspace');await page.keyboard.type('300');assert.equal(await issue.inputValue(),'300');
+});
+for(const width of widths)test(`RAT-29: a custom collection can be typed in while its fields load, but not saved, at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),collection=await customCollection(context,'late-typing',[{id:'finish',label:'Finish',input:'text',max_length:40}]),sent=posts(page);await page.reload();
+ let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());await page.route(`**/api/v1/custom-collections/${collection.id}`,async r=>{await gate;return r.continue();});
+ await add(page,'');await page.locator('#intake-destination').focus();await page.locator('#intake-destination').selectOption('custom:'+collection.id);
+ assert.equal(await page.locator('#intake-destination').evaluate(e=>e===document.activeElement&&!e.disabled),true);
+ await page.getByText('Loading collection fields…',{exact:true}).waitFor();await page.locator('#find-title').focus();await page.keyboard.type('Early');await page.keyboard.press('Enter');
+ assert.equal(await button(page,'Save item').isDisabled(),true);assert.equal(sent.some(path=>path.endsWith('/copies')),false);
+ release();await page.getByLabel('Figure name',{exact:true}).waitFor();await page.keyboard.type(' figure');assert.equal(await page.locator('#find-title').inputValue(),'Early figure');assert.equal(await button(page,'Save item').isEnabled(),true);
+});
+for(const width of widths)test(`RAT-29: opening Add an item still starts at its heading, also when settings are late, at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();const onHeading=()=>page.waitForFunction(()=>document.activeElement?.id==='add-find');
+ await add(page,'comic');await onHeading();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:settings});});
+ await page.reload();await button(page,'Add an item').click();await page.locator('#find-title').waitFor();release();await onHeading();
+});
+for(const width of widths)test(`RAT-29: late settings do not move keyboard focus off the Collection choice at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());
+ await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:settings});});await page.reload();await button(page,'Add an item').click();const picker=page.locator('#intake-destination');await page.waitForFunction(()=>!document.querySelector('#intake-destination').disabled);
+ await picker.focus();const answered=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');release();await answered;await settled(page);await settled(page);await page.keyboard.press('Tab');assert.equal(await page.locator('#find-title').evaluate(e=>e===document.activeElement),true);
+});

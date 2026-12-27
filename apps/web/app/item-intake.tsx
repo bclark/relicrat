@@ -45,9 +45,11 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   setOwnedError(false);
  }
  const [definitionVersion,setDefinitionVersion]=useState(0),[loading,setLoading]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[error,setError]=useState(''),[lookupError,setLookupError]=useState(''),[uncertain,setUncertain]=useState(false),[saving,setSaving]=useState(false),[completed,setCompleted]=useState<InventoryCopy|null>(null);
- const heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLDivElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
+ const task=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null),unclear=useRef<HTMLDivElement>(null),fieldLabels=useRef<Record<string,string>>({}),lookupRequest=useRef<AbortController|null>(null),lastStart=useRef(0),destinationChosen=useRef(false),submitting=useRef(false);
  // A checklist entry fills the title once per opening. A field recheck also needs to know what was saved or loaded since it started.
  const entryUsed=useRef(0),savedItems=useRef(0),loadedRevision=useRef(0),refusedRevision=useRef(0);
+ // Fields used in this draft stay on screen when late settings would hide them.
+ const [usedFields,setUsedFields]=useState<string[]>([]);
  const customId=target.startsWith('custom:')?target.slice(7):'';
  const definition=customId?null:types?.[target as CollectionTypeId];
  const name=customId?custom?.name||'Selected collection':definition?.plural_label||'Selected collection';
@@ -83,7 +85,7 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   function warn(e:BeforeUnloadEvent){if(unclearSave.current||itemDraft.current){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
  },[held,unfinished]);
- function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerReading(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');}
+ function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerReading(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');setUsedFields([]);}
  useEffect(()=>{
   if(!visible||!start.sequence||lastStart.current===start.sequence||((!types||!settings)&&!(start.target&&target)))return;
   lastStart.current=start.sequence;
@@ -95,7 +97,8 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   if(next!==target){if(target)clear();setTarget(next);}
   if(start.target&&!pickedDuringStart&&next!==target)destinationChosen.current=false;
   setScope(pickedDuringStart?'':start.scope);setScopeName(start.name);setCompleted(null);setPlaceProblem('');setPlaceError('');
-  requestAnimationFrame(()=>(unclear.current||heading.current)?.focus());
+  // Late settings run this after the collector may have started, so never take focus from the form.
+  requestAnimationFrame(()=>{if(!task.current?.contains(document.activeElement))(unclear.current||heading.current)?.focus();});
  },[start.sequence,visible,settings,types]);
  useEffect(()=>{
   if(uncertain){setLoading(false);return;}
@@ -222,10 +225,11 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   </>;
  }
  function input(key:string){
-  if(key==='title')return <Fragment key={key}><label htmlFor="find-title">{customId?custom?.proposal.type_definition.title.label||'Title':definition?.title.label||'Title'}</label>{definition?.id==='game'?<ObservationInput id="find-title" required field={definition.title} suggestionsPath="collection-settings/game-suggestions/title" value={values.title||''} change={value=>edit('title',value)}/>:<input id="find-title" required maxLength={custom?.proposal.type_definition.title.max_length||definition?.title.max_length||500} value={values.title||''} onChange={e=>edit('title',e.target.value)}/>}{definition?.title_lookup&&<><button type="button" disabled={locked||lookupBusy||checkingOwned||ownedMatches.length>0||(values.title||'').trim().length<2} onClick={()=>void lookup(values.title.trim())}>Search online by title</button><p className="hint">Sends the title you entered to the game catalog.</p></>}{result?.byTitle&&matches(result)}{suggestion(key)}</Fragment>;
+  // One control for every type, so the title field is never replaced under the cursor.
+  if(key==='title')return <Fragment key={key}><label htmlFor="find-title">{customId?custom?.proposal.type_definition.title.label||'Title':definition?.title.label||'Title'}</label><ObservationInput id="find-title" required field={definition?.id==='game'?definition.title:{max_length:custom?.proposal.type_definition.title.max_length||definition?.title.max_length||500,placeholder:''}} suggestionsPath={definition?.id==='game'?'collection-settings/game-suggestions/title':undefined} value={values.title||''} change={value=>edit('title',value)}/>{definition?.title_lookup&&<><button type="button" disabled={locked||lookupBusy||checkingOwned||ownedMatches.length>0||(values.title||'').trim().length<2} onClick={()=>void lookup(values.title.trim())}>Search online by title</button><p className="hint">Sends the title you entered to the game catalog.</p></>}{result?.byTitle&&matches(result)}{suggestion(key)}</Fragment>;
   const field=definition?.fields.find(f=>f.key===key);if(!field)return null;
   const visibleFields=definition!.id==='record'?settings?.record_fields:definition!.id==='comic'?settings?.comic_fields:definition!.id==='movie'?settings?.movie_fields:undefined;
-  if(visibleFields&&!visibleFields.includes(key as never)&&!values[key]&&!candidate?.fields[key])return null;
+  if(visibleFields&&!visibleFields.includes(key as never)&&!values[key]&&!candidate?.fields[key]&&!usedFields.includes(`find-${key}`))return null;
   return <Fragment key={key}><label htmlFor={`find-${key}`}>{field.label} (optional)</label>{key==='notes'?<textarea id="find-notes" rows={3} maxLength={field.max_length} value={values.notes||''} onChange={e=>edit('notes',e.target.value)}/>:<ObservationInput id={`find-${key}`} field={field} value={values[key]||''} change={value=>edit(key,value)}/ >}{suggestion(key)}</Fragment>;
  }
  function matches(result:Result){
@@ -252,16 +256,18 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   </section>;
  }
  function suggestion(key:string){return candidate?.fields[key]?<label className="lookup-field"><input type="checkbox" checked={chosen.includes(key)} onChange={e=>toggleField(key,e.target.checked)}/><span>Use catalog suggestion: {candidate.fields[key]}</span></label>:null;}
- return <section className="item-intake" hidden={!visible} aria-labelledby="add-find">
+ return <section ref={task} className="item-intake" hidden={!visible} aria-labelledby="add-find">
  <button type="button" className="text-button" disabled={busy} onClick={close}>Back to {scope&&scope===target?name:scopeName}</button>
  <h2 id="add-find" ref={heading} tabIndex={-1}>{completed?`${copyName(completed)} added.`:scope?`Add to ${name}`:'Add an item'}</h2>
  {completed?confirmation(completed):<>
  <p>{scope?'Start with a title. Everything else is optional.':'Choose a collection and start with a title. Everything else is optional.'}</p>
  {place&&<p className="intake-place-note">After you save, you can place this copy in <strong>{place.name}</strong>. Saving does not store it there.</p>}
- {visible&&!scope&&<div className="intake-destination"><CollectionFilter compact value={target} change={changeTarget} types={types} busy={locked} refresh={start.sequence}/></div>}
+ {visible&&!scope&&<div className="intake-destination"><CollectionFilter compact value={target} change={changeTarget} types={types} busy={busy||uncertain} refresh={start.sequence}/></div>}
  {!target&&<p id="intake-collection-needed" className="hint">Choose a collection before saving this item.</p>}
  {loading&&<p role="status">Loading collection fields…</p>}{target&&types&&!customId&&!definition&&<p role="alert">Collection fields are unavailable. Reload settings or choose {types.other.plural_label} to use generic entry.</p>}
- <form aria-label="Add an item" onSubmit={e=>{e.preventDefault();void submit();}}><fieldset disabled={locked}>
+ <form aria-label="Add an item" onFocus={e=>{const {id}=e.target;if(id)setUsedFields(old=>old.includes(id)?old:[...old,id]);}} onSubmit={e=>{e.preventDefault();void submit();}}>
+ {/* Loading fields holds back Save item, not typing: a disabled field drops the cursor. */}
+ <fieldset disabled={busy||uncertain}>
  {input('title')}
  {definition&&!!definition.barcode_formats?.length&&<details className="intake-barcode-options" open={barcodeOpen} onToggle={e=>{if(!e.currentTarget.open&&scannerAttention)e.currentTarget.open=true;setBarcodeOpen(e.currentTarget.open);}}>
  <summary>Scan or type a barcode (optional)</summary>
@@ -287,7 +293,7 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
  {candidate?.source_url&&<p className="intake-source"><a href={candidate.source_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">View release on {candidate.provider_label}</a></p>}
  {candidate?.cover_url&&definition?.lookup?.cover_art&&<div className="intake-cover"><img src={candidate.cover_url} alt={`Catalog cover for ${candidate.title}`} width={112} height={112} onLoad={()=>setCoverReady(true)} onError={()=>{setCoverReady(false);setIncludeCover(false);setCoverFailed(true);}}/><label className="lookup-field"><input type="checkbox" disabled={locked||!coverReady} checked={includeCover} onChange={e=>setIncludeCover(e.target.checked)}/><span>Include catalog cover{coverFailed&&<small>Cover preview unavailable. You can save without artwork.</small>}<small>Optional artwork, not a photo of your physical copy.</small></span></label></div>}
  {customId?<>{customFields.map(field=><CustomField key={field.id} field={field} value={customValues[field.id]} change={value=>setCustomValues(old=>replaceCustomValue(old,field.id,value))}/>)}{removedFields.map(id=><p role="status" key={id}>{fieldLabels.current[id]||'A removed field'} is no longer in this collection, so “{customValueText(enteredCustom[id])}” will not be saved. Add it to Notes to keep it.</p>)}<label htmlFor="custom-intake-notes">Notes (optional)</label><textarea id="custom-intake-notes" maxLength={10000} rows={3} value={values.notes||''} onChange={e=>edit('notes',e.target.value)}/></>:<>{definition?.entry_order.filter(key=>key!=='title'&&key!=='notes'&&key!=='edition').map(input)}{definition&&<details><summary>More details (optional)</summary>{definition.id==='game'&&<GameContentsFields value={gameContents} change={setGameContents}/>}{definition.entry_order.filter(key=>key==='notes'||key==='edition').map(input)}</details>}</>}
- <div className="intake-actions"><button className="primary" type="submit" disabled={!values.title?.trim()||checkingOwned||ownedMatches.length>0}>{busy?'Saving…':'Save item'}</button></div><p className="hint">Photos and storage can be added after saving.</p></fieldset></form>
+ <div className="intake-actions"><button className="primary" type="submit" disabled={loading||!values.title?.trim()||checkingOwned||ownedMatches.length>0}>{busy?'Saving…':'Save item'}</button></div><p className="hint">Photos and storage can be added after saving.</p></fieldset></form>
  {uncertain&&<div ref={unclear} tabIndex={-1} role="alert" className="error">Saving needs confirmation. Inspect the collection before creating another copy.<div className="intake-actions"><button type="button" disabled={busy} onClick={()=>check(target)}>Check collection</button><button type="button" disabled={busy} onClick={()=>{if(window.confirm('Only clear this draft after inspecting the collection for the original save. Clear the inspected draft?')){setUncertain(false);clear();requestAnimationFrame(()=>heading.current?.focus());}}}>Clear inspected draft</button></div></div>}
  </>}{error&&<p role="alert" className="error">{error}{customId&&!uncertain&&error!==reviewChangedFields&&<button type="button" ref={reloadFields} disabled={busy||loading} onClick={()=>setDefinitionVersion(v=>v+1)}>Reload field controls</button>}</p>}
  </section>;

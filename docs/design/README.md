@@ -718,3 +718,5 @@ Status: implemented for review, not deployed. The behavior contract is in
 - RAT-28: Sign out, reload, closing the tab, browser Back and the RelicRat link ask
   once before an unfinished item is lost. This replaces the rule that ordinary drafts
   have no leave warning. Drafts are still not stored.
+- RAT-29: late settings, types and custom fields no longer take focus from the form.
+  Loading custom fields holds back Save item, not typing.
