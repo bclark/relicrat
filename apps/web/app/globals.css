@@ -823,6 +823,13 @@ h3 {
 .location-directory-link { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px; width:100%; text-align:left; overflow-wrap:anywhere; }
 .location-directory-link>span:first-child { min-width:0; flex:1 1 12rem; }
 .location-copy-count { color:var(--muted); font-size:.875rem; font-weight:400; font-variant-numeric:tabular-nums; }
+.location-count-entry { display:grid; gap:8px; justify-items:start; margin-bottom:12px; }
+.location-count-entry>.text-button { text-decoration:none; }
+.location-count-entry>.text-button>span:first-child { text-decoration:underline; }
+@media (max-width:759px) {
+ .location-directory-link { flex-direction:column; align-items:stretch; }
+ .location-directory-link>span:first-child { flex-basis:auto; }
+}
 .locations-needing-look { overflow-wrap:anywhere; }
 .mobile-collection-choice { display:none; }
 .collection-choice-pages { display:grid; gap:8px; margin-top:16px; }

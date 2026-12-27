@@ -21,10 +21,10 @@ export default function OpenAuditLocations(){
 
   return <section className="locations-needing-look" aria-label="Copies that need a look">
     <h2>Copies that need a look</h2>
-    <p className="hint">Counts show copy checks to review. A copy can need attention in more than one check.</p>
+    <p className="hint">Counts missing and extra copies still to review from every saved contents check. The same copy can be counted more than once if it came up in more than one check.</p>
     {error?<p role="alert">Could not load copies that need a look.</p>:!rows?<p role="status">Loading copies that need a look…</p>
       :rows.length?<ul>{rows.slice(0,PAGE).map(row=><li key={row.id}>
-        <a href={locationLink(row.id)}>{row.name}</a> · {row.unresolved} {row.unresolved===1?'copy check':'copy checks'} to review
+        <a href={locationLink(row.id)}>{row.name}</a> · {row.unresolved} missing or extra {row.unresolved===1?'copy':'copies'} to review
       </li>)}</ul>:<p>No copies need a look{page>0?' on this page':''}.</p>}
     {(page>0||(rows?.length??0)>PAGE)&&<nav aria-label="Copies that need a look pages" className="pagination">
       <button type="button" disabled={page===0} onClick={()=>navigate(page-1)}>Previous</button>

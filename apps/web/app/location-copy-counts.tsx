@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {api} from '../lib/inventory-client';
 
 type Counts={locations:Record<string,number>;unassigned:number|null};
@@ -32,12 +32,13 @@ export function useLocationCopyCounts(query:string|null,refresh:number){
 }
 
 export function UnassignedLocationButton({busy,refresh,open}:{busy:boolean;refresh:number;open:()=>void}){
+  const button=useRef<HTMLButtonElement>(null);
   const read=useLocationCopyCounts('include_unassigned=true',refresh);
   const text=read.counts?copyCountText(read.counts.unassigned):read.failed?'Count unavailable':'Loading count…';
   return <div className="location-count-entry">
-    <button className="text-button location-directory-link" type="button" disabled={busy} onClick={open} aria-label="Unassigned copies" aria-description={text}>
+    <button ref={button} className="text-button location-directory-link" type="button" disabled={busy} onClick={open} aria-label="Unassigned copies" aria-description={text}>
       <span>Unassigned copies</span><span className="location-copy-count" aria-hidden="true">{text}</span>
     </button>
-    {read.failed&&<button type="button" disabled={busy} onClick={read.retry}>Retry unassigned count</button>}
+    {read.failed&&<button type="button" disabled={busy} onClick={()=>{button.current?.focus();read.retry();}}>Retry unassigned count</button>}
   </div>;
 }

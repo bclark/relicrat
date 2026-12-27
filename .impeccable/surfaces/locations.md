@@ -19,8 +19,12 @@ have their own read retry. Names remain usable while counts are unavailable.
 Directory buttons retain the location name as their accessible name, with the
 count in their accessible description, including when reused in place pickers.
 
-Copies that need a look links to locations with copy checks to review. The
-number counts checks, rather than distinct copies across historical checks.
+Copies that need a look links to locations with missing or extra copies to
+review. The number sums missing and extra copies still to review from every
+saved contents check. A copy can be counted more than once across checks.
+Count retries focus the directory heading or the Unassigned copies button;
+failed reads hide the count hint. Phone counts sit below every location name,
+and the Unassigned count stays plain text with space before Add location.
 Existing location create/edit/nesting, paging, separate saves, theme tokens,
 44px targets and the 760px phone breakpoint remain in place. No new assets,
 dependencies, migration or deployment are included.
