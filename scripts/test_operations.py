@@ -381,5 +381,107 @@ class WorkerProbeTests(unittest.TestCase):
             self.assertEqual(self.injected(b'[' * 200000), ['unknown'] * 3)
 
 
+class WorkerVmTests(unittest.TestCase):
+    """Synthetic `docker inspect` output only; the patched run() never starts Docker."""
+
+    def setUp(self):
+        self.ports = {'22/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '2222'}]}
+        self.config = {'nas_vm': {'container': 'synthetic-vm', 'image': 'sha256:' + '1' * 64, 'port_bindings': self.ports}}
+
+    def item(self):
+        return {
+            'Image': 'sha256:' + '1' * 64,
+            'State': {'Status': 'running', 'Running': True, 'Paused': False, 'Restarting': False},
+            'HostConfig': {'PortBindings': json.loads(json.dumps(self.ports)),
+                           'RestartPolicy': {'Name': 'unless-stopped', 'MaximumRetryCount': 0}},
+        }
+
+    def state(self, stdout=b'', **run):
+        run = run or {'return_value': subprocess.CompletedProcess([], 0, stdout)}
+        with patch.object(ops.subprocess, 'run', **run) as docker:
+            checks = ops.collect(self.config)['checks']
+        self.assertEqual([call.args[0] for call in docker.call_args_list], [['docker', 'inspect', 'synthetic-vm']])
+        self.assertEqual([(c['id'], c['label']) for c in checks], [('worker-vm', 'Isolated worker VM')])
+        return checks[0]['state']
+
+    def changed(self, fault):
+        item = self.item()
+        fault(item)
+        return self.state(json.dumps([item]).encode())
+
+    def test_running_vm_with_expected_configuration_is_ok(self):
+        self.assertEqual(self.changed(lambda i: None), 'ok')
+        # Docker reports no published ports as {} or null; the config must say the same.
+        for ports in ({}, None):
+            with self.subTest(ports=ports):
+                self.ports = self.config['nas_vm']['port_bindings'] = ports
+                self.assertEqual(self.changed(lambda i: None), 'ok')
+
+    def test_every_other_docker_state_needs_action(self):
+        # Docker keeps Running true while a container is paused or crash-looping.
+        for status, running, paused, restarting in [
+                ('paused', True, True, False), ('restarting', True, False, True),
+                ('exited', False, False, False), ('created', False, False, False),
+                ('removing', False, False, False), ('dead', False, False, False)]:
+            with self.subTest(status):
+                self.assertEqual(self.changed(lambda i: i['State'].update(
+                    Status=status, Running=running, Paused=paused, Restarting=restarting)), 'action')
+
+    def test_changed_configuration_needs_action(self):
+        faults = {
+            'image': lambda i: i.update(Image='sha256:' + '9' * 64),
+            'always policy': lambda i: i['HostConfig']['RestartPolicy'].update(Name='always'),
+            'no policy': lambda i: i['HostConfig']['RestartPolicy'].update(Name='no'),
+            'public port': lambda i: i['HostConfig']['PortBindings']['22/tcp'][0].update(HostIp='0.0.0.0'),
+            'extra port': lambda i: i['HostConfig']['PortBindings'].update({'80/tcp': [{'HostIp': '', 'HostPort': '80'}]}),
+            'no ports': lambda i: i['HostConfig'].update(PortBindings={}),
+            'null ports': lambda i: i['HostConfig'].update(PortBindings=None),
+        }
+        for label, fault in faults.items():
+            with self.subTest(label):
+                self.assertEqual(self.changed(fault), 'action')
+
+    def test_docker_failure_is_unknown(self):
+        for error in (FileNotFoundError('docker'), PermissionError('docker'),
+                      subprocess.CalledProcessError(1, 'docker'), subprocess.TimeoutExpired('docker', 15)):
+            with self.subTest(type(error).__name__):
+                self.assertEqual(self.state(side_effect=error), 'unknown')
+
+    def test_malformed_docker_output_is_unknown(self):
+        good = json.dumps([self.item()]).encode()
+        for stdout in (b'', b'[]', b'null', b'{}', b'1', b'"text"', b'[null]', b'[1]', b'["text"]', b'[[]]', b'[{}]',
+                       good[:-1], good + good, b'\xff', json.dumps(self.item()).encode(),
+                       json.dumps([self.item(), self.item()]).encode()):
+            with self.subTest(stdout=stdout[:40], size=len(stdout)):
+                self.assertEqual(self.state(stdout), 'unknown')
+        with self.subTest('deeply nested JSON'):
+            self.assertEqual(self.state(b'[' * 200000), 'unknown')
+        paths = [('Image',), ('State',), ('State', 'Status'), ('HostConfig',), ('HostConfig', 'PortBindings'),
+                 ('HostConfig', 'RestartPolicy'), ('HostConfig', 'RestartPolicy', 'Name')]
+
+        def parent(item, path):
+            for key in path[:-1]:
+                item = item[key]
+            return item
+        for path in paths:
+            with self.subTest('.'.join(path) + ' absent'):
+                self.assertEqual(self.changed(lambda i: parent(i, path).pop(path[-1])), 'unknown')
+            for value in (None, True, 1, [], 'text', {}):
+                # These are valid Docker values, covered as matches or mismatches above.
+                if path[-1] == 'PortBindings' and value in (None, {}) or path[-1] in ('Image', 'Name') and value == 'text':
+                    continue
+                with self.subTest('.'.join(path), value=value):
+                    self.assertEqual(self.changed(lambda i: parent(i, path).update({path[-1]: value})), 'unknown')
+        for status in ('', 'Running', 'running '):
+            with self.subTest(status=status):
+                self.assertEqual(self.changed(lambda i: i['State'].update(Status=status)), 'unknown')
+
+    def test_malformed_field_is_not_hidden_by_a_stopped_vm(self):
+        def fault(item):
+            item['State'].update(Status='exited', Running=False)
+            del item['Image']
+        self.assertEqual(self.changed(fault), 'unknown')
+
+
 if __name__ == '__main__':
     unittest.main()
