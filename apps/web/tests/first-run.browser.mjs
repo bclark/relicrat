@@ -105,7 +105,7 @@ for(const width of [1440,390])test(`Other finds names the collection in navigati
   await chooseCollection(page,'');
   await page.getByRole('button',{name:'Add an item',exact:true}).click();
   assert.equal(await page.locator('#intake-destination option[value="other"]').textContent(),'Other finds');
-  assert.equal(await page.locator('#intake-destination').inputValue(),'other');
+  assert.equal(await page.locator('#intake-destination').inputValue(),'');
   await noOldName();await noOverflow(page);await capture(page,`other-finds-intake-${width}`);
 });
 
