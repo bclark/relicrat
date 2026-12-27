@@ -19,13 +19,14 @@ export default function OpenAuditLocations(){
 
   function navigate(next:number){setRows(null);setError('');setPage(next);}
 
-  return <section aria-label="Locations with unresolved findings">
-    <h2>Locations with unresolved findings</h2>
-    {error?<p role="alert">{error}</p>:!rows?<p role="status">Loading unresolved findings…</p>
+  return <section className="locations-needing-look" aria-label="Copies that need a look">
+    <h2>Copies that need a look</h2>
+    <p className="hint">Counts show copy checks to review. A copy can need attention in more than one check.</p>
+    {error?<p role="alert">Could not load copies that need a look.</p>:!rows?<p role="status">Loading copies that need a look…</p>
       :rows.length?<ul>{rows.slice(0,PAGE).map(row=><li key={row.id}>
-        <a href={locationLink(row.id)}>{row.name}</a> · {row.unresolved} unresolved
-      </li>)}</ul>:<p>No locations with unresolved findings on this page.</p>}
-    {(page>0||(rows?.length??0)>PAGE)&&<nav aria-label="Unresolved locations pages" className="pagination">
+        <a href={locationLink(row.id)}>{row.name}</a> · {row.unresolved} {row.unresolved===1?'copy check':'copy checks'} to review
+      </li>)}</ul>:<p>No copies need a look{page>0?' on this page':''}.</p>}
+    {(page>0||(rows?.length??0)>PAGE)&&<nav aria-label="Copies that need a look pages" className="pagination">
       <button type="button" disabled={page===0} onClick={()=>navigate(page-1)}>Previous</button>
       <button type="button" disabled={!rows||rows.length<=PAGE} onClick={()=>navigate(page+1)}>Next</button>
     </nav>}

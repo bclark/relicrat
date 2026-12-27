@@ -1,0 +1,26 @@
+---
+version: 1
+slug: "locations"
+primary_target: "apps/web/app/location-directory.tsx"
+related_targets: ["apps/web/app/location-copy-counts.tsx","apps/web/app/open-audit-locations.tsx"]
+---
+
+# Locations
+
+RAT-20 / F13, implemented for review on 2026-12-27. Show complete wrapping
+location names and counts of copies stored directly there. Nested copies are
+counted only in their own location. Unassigned copies uses the same singular,
+plural and No copies wording. Soft-deleted copies are excluded, matching the
+location contents list; ownership states otherwise remain unchanged.
+
+Counts use one bounded aggregate read per directory page, independently of the
+location-name read. Loading and failed counts remain explicit, and failed counts
+have their own read retry. Names remain usable while counts are unavailable.
+Directory buttons retain the location name as their accessible name, with the
+count in their accessible description, including when reused in place pickers.
+
+Copies that need a look links to locations with copy checks to review. The
+number counts checks, rather than distinct copies across historical checks.
+Existing location create/edit/nesting, paging, separate saves, theme tokens,
+44px targets and the 760px phone breakpoint remain in place. No new assets,
+dependencies, migration or deployment are included.

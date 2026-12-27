@@ -820,6 +820,10 @@ h3 {
 .collection-link { display:block; width:100%; padding:10px 12px; border:0; text-align:left; background:transparent; color:var(--ink); font-weight:400; overflow-wrap:anywhere; }
 .collection-link:hover,.collection-link[aria-current=page] { background:var(--soft); color:var(--ink); }
 .collection-link[aria-current=page] { font-weight:700; outline:1px solid var(--accent); outline-offset:-1px; }
+.location-directory-link { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px; width:100%; text-align:left; overflow-wrap:anywhere; }
+.location-directory-link>span:first-child { min-width:0; flex:1 1 12rem; }
+.location-copy-count { color:var(--muted); font-size:.875rem; font-weight:400; font-variant-numeric:tabular-nums; }
+.locations-needing-look { overflow-wrap:anywhere; }
 .mobile-collection-choice { display:none; }
 .collection-choice-pages { display:grid; gap:8px; margin-top:16px; }
 .collection-tools { margin-top:16px; font-size:.9rem; }
