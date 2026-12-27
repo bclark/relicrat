@@ -395,3 +395,19 @@ test('duplicate decisions and undo require the owner and same-origin JSON writes
     assert.equal((await forwardApi(request(path, post()), segments)).status, 201);
   }
 });
+
+test('note edits accept only a same-origin POST for one copy, up to the longest note',async()=>{
+  const path=`inventory/${id}/notes`;
+  // Ten thousand characters at their largest: escaped control characters, then multi-byte text.
+  for(const description of ['\u0001'.repeat(10000),'\u6f22'.repeat(10000),'\u{1f3b8}'.repeat(10000),'First line\nSecond line']){
+    const body=JSON.stringify({description,expected_details_revision:2147483646,expected_identification_revision:2147483646});
+    assert.equal((await forwardApi(request(path,post(body)),path.split('/'))).status,201);
+    assert.equal(observed.at(-1).body.toString(),body);
+  }
+  const count=observed.length,body=JSON.stringify({description:null,expected_details_revision:0,expected_identification_revision:0});
+  for(const method of ['GET','PUT','DELETE','PATCH'])assert.equal((await forwardApi(request(path,{method}),path.split('/'))).status,405,method);
+  assert.equal((await forwardApi(request(path,post(body,{origin:'https://evil.test'})),path.split('/'))).status,403);
+  for(const refused of [`${path}/extra`,`${path}/${id}`,'inventory/not-an-id/notes',`inventory/${id}x/notes`,`inventory/${id}/note`,'inventory/notes'])
+    assert.equal((await forwardApi(request(refused,post(body)),refused.split('/'))).status,404,refused);
+  assert.equal(observed.length,count);
+});

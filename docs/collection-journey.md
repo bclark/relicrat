@@ -56,7 +56,8 @@ The inspector distinguishes catalog artwork from physical-copy photos. No image
 transformation pipeline, client-specific domain rule, dependency or migration is
 introduced. Existing observations not currently editable by the API, including
 copy notes, remain read-only in the summary; the concept's proposed notes editor
-is not an implemented capability of this increment.
+is not an implemented capability of this increment. A separate notes editor was
+added later; see [item editing](item-editing.md#notes).
 
 The core/API/web repository boundary is recorded in
 [the architecture overview](architecture/overview.md#core-repository-and-client-boundary-approved-november-4-2026).

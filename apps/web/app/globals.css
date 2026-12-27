@@ -436,6 +436,26 @@ h3 {
   max-width:65ch;
   margin:18px 0;
 }
+.copy-notes-form textarea {
+  max-width:65ch;
+  min-height:200px;
+}
+.note-change dl,.note-change dt,.note-change dd {
+  margin:0;
+}
+.note-change dt {
+  color:var(--muted);
+  margin-top:8px;
+}
+.copy-record .movement-history .note-change {
+  border:0;
+  margin:0;
+  padding:0;
+}
+.copy-record .movement-history .note-change summary {
+  min-height:44px;
+  padding:11px 0;
+}
 .photos {
   display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr));
