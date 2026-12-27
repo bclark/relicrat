@@ -9,8 +9,8 @@ import type {SavedCollection} from './custom-collections';
 import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type RunSave} from '../lib/inventory-client';
 
 export type IntakeStart={target:string;scope:string;name:string;entryId?:string;sequence:number};
-// A save whose result the collector does not have yet. signOut is the Sign out button once they agreed to leave it.
-export type UnclearSave={state:''|'saving'|'unclear';signOut:HTMLButtonElement|null};
+// A save whose result the collector does not have yet.
+export type UnclearSave=''|'saving'|'unclear';
 type Candidate={id:string;title:string;description:string;source_url:string;cover_url:string|null;fields:Record<string,string>};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
 type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;openCopy:(id:string)=>void};
@@ -43,11 +43,10 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  function canReplace(){return !uncertain&&!busy&&(!dirty||window.confirm('Discard this unfinished item and start in another collection?'));}
  guard.current=()=>!busy;
  const saveState=uncertain?'unclear':saving?'saving':'',held=!!saveState;
- useLayoutEffect(()=>{unclearSave.current={state:saveState,signOut:saveState?unclearSave.current.signOut:null};},[saveState]);
+ useLayoutEffect(()=>{unclearSave.current=saveState;},[saveState]);
  useEffect(()=>{
   if(!held)return;
-  // Sign out has already asked. Its button is enabled again if signing out fails, which restores this warning.
-  function warn(e:BeforeUnloadEvent){if(unclearSave.current.state&&!unclearSave.current.signOut?.disabled){e.preventDefault();e.returnValue='';}}
+  function warn(e:BeforeUnloadEvent){if(unclearSave.current){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
  },[held]);
  function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualOpen(false);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);}

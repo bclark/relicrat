@@ -18,7 +18,7 @@ import OpenAuditLocations from './open-audit-locations';
 import LocationAudit from './location-audit';
 import {locationLink} from '../lib/location-link';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api, errorText, readLocationPath, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
 import CopyDetail from './copy-detail';
 
@@ -49,7 +49,14 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const [collectionName,setCollectionName]=useState('');
   const [detailOpen,setDetailOpen]=useState(false);
   const [view,setView]=useState<'list'|'bricks'>('list');
-  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>({state:'',signOut:null});
+  const collectionHeading=useRef<HTMLHeadingElement>(null),intakeGuard=useRef<()=>boolean>(()=>true),unclearSave=useRef<UnclearSave>(''),signOutAccepted=useRef<HTMLButtonElement|null>(null);
+  // Browsers run window listeners in the order they were added, so this one goes in before any editor's leave warning.
+  // It never warns; it only quiets them while an accepted sign-out runs. The button is enabled again if that fails.
+  useLayoutEffect(()=>{
+    const quiet=(event:Event)=>{if(signOutAccepted.current?.disabled)event.stopImmediatePropagation();};
+    window.addEventListener('beforeunload',quiet,true);
+    return()=>window.removeEventListener('beforeunload',quiet,true);
+  },[]);
   const [intakeStart,setIntakeStart]=useState<IntakeStart>({target:'',scope:'',name:'All items',sequence:0});
   const [locationBrowse,setLocationBrowse]=useState<{path:Location[];unassigned?:boolean}|null>(null);
   const [locationEditor,setLocationEditor]=useState<'create'|'edit'|null>(null);
@@ -252,7 +259,7 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   return (
     <div className="themed-app collection-journey" style={appearanceStyles} onClickCapture={event=>{const target=(event.target as HTMLElement).closest<HTMLElement>('a.brand,button');
-        const saveState=unclearSave.current.state,signingOut=target?.textContent==='Sign out';
+        const saveState=unclearSave.current,signingOut=target?.textContent==='Sign out';
         // Leaving would drop an unfinished or unclear Add an item save and its lock, so the brand link returns to it.
         if(saveState&&target?.matches('a.brand')){
           event.preventDefault();event.stopPropagation();setSettingsPanel(null);
@@ -260,14 +267,17 @@ export default function InventoryClient({initialLocationId}: {initialLocationId?
           else requestAnimationFrame(()=>{document.getElementById('add-find')?.focus({preventScroll:true});document.querySelector('.item-intake button[type="submit"].primary')?.scrollIntoView({block:'nearest'});});
           return;
         }
-        // The other guards refuse during any save; their unsaved edits still have the browser's leave warning.
-        if(!(saveState==='saving'&&signingOut)&&(target?.matches('a.brand')||signingOut)&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();return;}
+        if(signingOut)signOutAccepted.current=null;
         if(saveState&&signingOut){
+          // One question covers every draft, so the other guards and the browser's leave warnings stay quiet once accepted.
           if(window.confirm(saveState==='saving'
-            ?'Your item is still being saved. If you sign out now, you will not see whether it was saved. Sign out anyway?'
-            :'Your last Add an item save is not confirmed. Signing out discards its draft. Sign out without checking the collection?'))unclearSave.current.signOut=target as HTMLButtonElement;
+            ?'Your item is still being saved. If you sign out now, any unsaved changes are lost, and you will not see whether your item or other unconfirmed changes were saved. Sign out anyway?'
+            :'Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?'))signOutAccepted.current=target as HTMLButtonElement;
           else{event.preventDefault();event.stopPropagation();}
-        }}}>
+          return;
+        }
+        if((target?.matches('a.brand')||signingOut)&&(!detailGuard.current()||!managementGuard.current())){event.preventDefault();event.stopPropagation();}
+        }}>
       <a className="skip-link" href={intakeVisible?"#add-find":detailOpen?"#record-title":phone&&showingPhoneHome?"#collection-home-title":"#collection-title"}>Skip to main content</a>
       <header className="masthead">
         <a className="brand" href="/">RelicRat</a><span className="brand-tagline">Your collection, one copy at a time.</span>

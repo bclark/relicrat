@@ -22,6 +22,10 @@ async function customCollection(context,label,fields=[]){
  assert.equal(response.status(),200,await response.text());
  return response.json();
 }
+const signOutQuestion={
+ saving:'confirm: Your item is still being saved. If you sign out now, any unsaved changes are lost, and you will not see whether your item or other unconfirmed changes were saved. Sign out anyway?',
+ unclear:'confirm: Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?',
+};
 const unclearMessage='Saving needs confirmation. Inspect the collection before creating another copy.';
 async function assertUnclear(page,title){
  const intake=page.locator('.item-intake'),message=intake.getByRole('alert');
@@ -154,7 +158,7 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  assert.equal(await same(),true);await assertUnclear(page,title);
 
  // Sign out asks once, naming the save. Cancel stays signed in.
- const question='confirm: Your last Add an item save is not confirmed. Signing out discards its draft. Sign out without checking the collection?';
+ const question=signOutQuestion.unclear;
  let logouts=0;await page.route('**/api/v1/auth/logout',route=>{logouts++;return logouts===1?route.fulfill({status:503,json:{}}):route.continue();});
  await signOut();
  assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await assertUnclear(page,title);
@@ -223,7 +227,7 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
  await tryReload();
  if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();
  await page.getByRole('button',{name:'Sign out',exact:true}).click();
- assert.deepEqual(dialogs.splice(0),['confirm: Your item is still being saved. If you sign out now, you will not see whether it was saved. Sign out anyway?']);
+ assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
  assert.equal(logouts,0);assert.equal(await saving.isVisible(),true);assert.equal(sends,1);
 
  // Ask for a page exit at the moment the result appears, before any later task can run.
@@ -247,6 +251,100 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
  assert.deepEqual(dialogs,[]);assert.equal(sends,1);
  const rows=await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json();
  assert.equal(rows.filter(row=>row.title===title).length,outcome==='rejected'?0:1);
+});
+// Starts a real save whose response is held (saving) or dropped (unclear).
+async function pendingSave(t,width,kind,state,prepare=async()=>{}){
+ const {page,context}=await setup(t,width);
+ const collection=kind==='custom'?await customCollection(context,'pending'):null;
+ const target=collection?'custom:'+collection.id:'record';
+ const path=collection?`/api/v1/custom-collections/${collection.id}/copies`:'/api/v1/inventory';
+ const title='Pending synthetic '+crypto.randomUUID().slice(0,8),dialogs=[],control={accept:false};
+ let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
+ await page.route(url=>url.pathname===path,async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  sends++;const response=await route.fetch();assert.ok(response.ok());
+  if(state==='unclear')return route.abort('failed');
+  await held;return route.fulfill({response});
+ });
+ await page.reload();await prepare(page,context,title);
+ page.on('dialog',async dialog=>{dialogs.push(dialog.type()+(dialog.type()==='confirm'?': '+dialog.message():''));await(control.accept?dialog.accept():dialog.dismiss());});
+ await add(page,target);await page.locator('#find-title').fill(title);
+ await page.getByRole('button',{name:'Save item',exact:true}).click();
+ if(state==='unclear')await assertUnclear(page,title);else await page.getByRole('button',{name:'Saving…',exact:true}).waitFor();
+ return {page,context,title,dialogs,control,release,sends:()=>sends};
+}
+async function openDirtyCopy(page,context,title){
+ const response=await context.request.post(base+'/api/v1/inventory',{data:{title:title+' other',collection_type:'movie'},headers:{Origin:base}});assert.equal(response.status(),201);
+ await chooseCollection(page,'movie');
+ if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');
+ await page.getByRole('button',{name:new RegExp(title+' other')}).click();
+ await page.getByRole('button',{name:'Edit details',exact:true}).click();
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('.copy-details-form form input'));
+ await page.locator('#copy-title').fill('Unsaved copy edit');
+ await page.getByRole('button',{name:'Back to item',exact:true}).click();
+}
+async function pressSignOut(page){const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await page.getByRole('button',{name:'Menu',exact:true}).click();await button.click();}
+async function stayOnReload(page,dialogs){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);}
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const state of ['saving','unclear'])
+test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at ${width}px`,async t=>{
+ const {page,title,dialogs,control,release,sends}=await pendingSave(t,width,kind,state,openDirtyCopy);
+ const question=signOutQuestion[state];
+ let logouts=0,finish;const held=new Promise(resolve=>{finish=resolve;});
+ await page.route('**/api/v1/auth/logout',async route=>{logouts++;if(logouts===1)return route.fulfill({status:503,json:{}});await held;return route.continue();});
+ const draftsKept=async()=>{assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.locator('#copy-title').inputValue(),'Unsaved copy edit');};
+ await pressSignOut(page);
+ assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await draftsKept();
+ control.accept=true;await pressSignOut(page);
+ await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ assert.deepEqual(dialogs.splice(0),[question]);await draftsKept();
+ control.accept=false;await stayOnReload(page,dialogs);await draftsKept();
+ control.accept=true;await pressSignOut(page);
+ // The item save finishing during an accepted sign-out must not bring the copy's warning back.
+ if(state==='saving'){release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();}
+ finish();await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,[question]);assert.equal(logouts,2);assert.equal(sends(),1);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])
+test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as they were at ${width}px`,async t=>{
+ const {page,title,dialogs,control,release}=await pendingSave(t,width,kind,'saving',openDirtyCopy);
+ let fail=true;await page.route('**/api/v1/auth/logout',route=>fail?route.fulfill({status:503,json:{}}):route.continue());
+ control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
+ release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
+ control.accept=false;await stayOnReload(page,dialogs);
+ // With no item save pending, Sign out keeps the copy's own question and warning.
+ fail=false;control.accept=true;await pressSignOut(page);await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,['confirm: Discard the unsaved changes to this copy and open another item?','beforeunload']);
+});
+for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const choice of ['leaves','stays'])
+test(`an expired session asks once when the collector ${choice} with an unclear ${kind} save at ${width}px`,async t=>{
+ const {page,context,title,dialogs,control,sends}=await pendingSave(t,width,kind,'unclear');
+ let refused=0,finished;const late=new Promise(resolve=>{finished=resolve;});
+ page.on('response',response=>{if(response.status()===401)refused++;});
+ // One read of the same action answers well after the first question was dismissed.
+ let delay=true;await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{
+  if(route.request().method()!=='GET'||!delay||choice==='leaves')return route.fallback();
+  delay=false;const response=await route.fetch();await new Promise(resolve=>setTimeout(resolve,1000));await route.fulfill({response});finished();
+ });
+ await context.clearCookies();
+ control.accept=choice==='leaves';
+ await page.getByRole('button',{name:'Check collection',exact:true}).click();
+ if(choice==='leaves'){await page.waitForURL('**/login');assert.deepEqual(dialogs,['beforeunload']);assert.equal(sends(),1);return;}
+ await late;await page.waitForTimeout(500);
+ assert.ok(refused>=2,`only ${refused} refused reads`);
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);
+ assert.equal(await page.locator('#find-title').inputValue(),title);
+ // Something new that is refused may ask again, once.
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.waitForTimeout(500);
+ assert.deepEqual(dialogs.splice(0),['beforeunload']);
+ await page.getByRole('link',{name:'RelicRat',exact:true}).click();
+ await assertUnclear(page,title);
+ await page.waitForTimeout(500);
+ assert.ok(dialogs.length<=1);dialogs.length=0;
+ control.accept=true;await page.locator('.item-intake').getByRole('button',{name:'Check collection',exact:true}).click();
+ await page.waitForURL('**/login');
+ assert.deepEqual(dialogs,['beforeunload']);assert.equal(sends(),1);
 });
 test('a custom 409 does not prove that nothing was saved, so it stays unclear',async t=>{
  const {page,context}=await setup(t);const collection=await customCollection(context,'conflict');let sends=0;
