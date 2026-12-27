@@ -67,7 +67,7 @@ for(const [layout,viewport] of [
     const rowName=await row.getAttribute('aria-label');
     await row.click();
     await page.getByLabel('Location',{exact:true}).selectOption(boxB.id);
-    await page.getByRole('status').filter({hasText:`Added to ${boxB.name}.`}).waitFor();
+    await page.getByRole('status').filter({hasText:`Added to ${shelf.name} / ${boxB.name}.`}).waitFor();
     await page.getByRole('button',{name:'Back to collection',exact:true}).click();
     await pages.getByText('Page 2',{exact:true}).waitFor();
     await contents.getByRole('status').filter({hasText:'1 copy'}).waitFor();

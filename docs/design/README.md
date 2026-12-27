@@ -627,3 +627,13 @@ identifier under Record information, "Keep this page open" during a save, hints 
 state a consequence, and the header tagline. Save boundaries, revision checks,
 paging and the rule against automatic retries are unchanged. The rules are in
 [Interface wording](../../DESIGN.md#interface-wording).
+
+### Copy record names and locations · December 26, 2026
+
+Implemented for review from RAT-13 (audit findings F10 and F11): the record uses
+the collection list name, including comic issue and album artist. Saved details
+show each remaining fact once, even when intake settings hide that optional
+field. Location labels use the whole known parent path; only identical visible
+paths receive a distinguishing short code. Unknown names and parents are stated
+plainly. Paging and ancestor lookups do not change independent move/create saves.
+Deployment remains pending.
