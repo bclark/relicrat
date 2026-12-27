@@ -182,6 +182,9 @@ class DetailEventInfo(BaseModel):
     after_title: str | None
     before_edition_label: str | None
     after_edition_label: str | None
+    # NULL: this edit recorded nothing about notes. Empty text: the copy had no note.
+    before_description: str | None
+    after_description: str | None
     identification_revision: int
     before_revision: int
     after_revision: int
@@ -203,6 +206,23 @@ def edit_copy_details(copy_id: UUID, payload: EditCopyDetails, db: Session = Dep
                             movie_details=payload.movie_details.model_dump(exclude_none=True) if 'movie_details' in payload.model_fields_set else None,
                             barcode=(payload.barcode.model_dump(exclude_none=True) if payload.barcode else {}) if 'barcode' in payload.model_fields_set else None,
                             catalog_cover=payload.catalog_cover)
+    except DetailError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from None
+
+
+class EditCopyNotes(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    description: str | None = Field(max_length=10000, pattern=r'^[^\x00]*$')
+    expected_details_revision: int = Field(ge=0, le=2147483646, strict=True)
+    expected_identification_revision: int = Field(ge=0, le=2147483646, strict=True)
+
+
+@router.post('/{copy_id}/notes', response_model=InventoryCopy)
+def edit_copy_notes(copy_id: UUID, payload: EditCopyNotes, db: Session = Depends(get_db)) -> OwnedCopy:
+    from relicrat.copy_details import DetailError, save_notes
+    try:
+        return save_notes(db, copy_id, (payload.description or '').strip() or None,
+                          payload.expected_details_revision, payload.expected_identification_revision)
     except DetailError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from None
 

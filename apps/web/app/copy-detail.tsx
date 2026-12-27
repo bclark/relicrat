@@ -1,18 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type MutableRefObject, type RefObject } from 'react';
 import { api, ApiError, copyName, locationNames, errorText, jsonSave, type InventoryCopy, type Location, type Photo, type Movement, type RecordField, type ComicField, type MovieField, type CollectionTypes, type RunSave } from '../lib/inventory-client';
 
 import { GameContentsSummary } from './game-contents';
 import Identification, {releaseName,type Release} from './identification';
 import CopyDetailsForm from './copy-details-form';
 import ChecklistMatch from './checklist-match';
+import CopyNotes, { noteText } from './copy-notes';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
-export default function CopyDetail({ types, copyId, runSave, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
+export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
   const [editing,setEditing]=useState(false);
   const [detailsDirty,setDetailsDirty]=useState(false);
   const [detailsReview,setDetailsReview]=useState(false);
@@ -22,8 +23,21 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
   const [catalogDirty,setCatalogDirty]=useState(false);
   const [checklistDirty,setChecklistDirty]=useState(false);
   const otherDirty=catalogDirty||checklistDirty;
+  // The open note editor's text, or null while it is closed. Only one of Notes and Edit details is open at a time.
+  const [noteDraft,setNoteDraft]=useState<string|null>(null);
+  const [noteSaving,setNoteSaving]=useState(false);
+  const [noteReview,setNoteReview]=useState(false);
+  const [noteError,setNoteError]=useState('');
+  const [noteNotice,setNoteNotice]=useState('');
+  const saveRecovery=useRef<HTMLElement>(null);
   const detailsChanged=useCallback((dirty:boolean,uncertain:boolean)=>{detailsState.current={dirty,uncertain};setDetailsDirty(dirty);setDetailsReview(uncertain);},[]);
   const [copy, setCopy] = useState<InventoryCopy | null>(null);
+  const [saving,setSaving]=useState(false);
+  const runSave:RunSave=useCallback(action=>runAnySave(async()=>{setSaving(true);try{return await action();}finally{setSaving(false);}}),[runAnySave]);
+  const notesOpen=noteDraft!==null;
+  // While a save needs review neither button works, so do not suggest them.
+  const noteHint=(rest:string)=>`Save or cancel your note to ${rest}.`;
+  const notesDirty=notesOpen&&noteText(noteDraft)!==noteText(copy?.description);
   const [gameRelease,setGameRelease] = useState<{id:string;label:string}|null>(null);
   useEffect(() => {
     if (copy?.collection_type!=='game'||!copy.catalog_item_id||!copy.release_id) return;
@@ -94,6 +108,7 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       }
       if (controller.signal.aborted) return;
       setEditing(false); setDetailsDirty(false); setDetailsReview(false); setInspected(null); setInspectedLocation(null);
+      setNoteDraft(null); setNoteReview(false); setNoteError(''); setNoteNotice('');
       setCatalogDirty(false); setChecklistDirty(false); setCatalogRequested(false);
       detailsState.current = { dirty: false, uncertain: false };
       setName(''); setParent(''); setFile(null);
@@ -123,12 +138,25 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     control.focus();
   }, [copy?.id, loading]);
 
+  // One of this copy's own saves is running or needs review. Nothing may leave the page over it.
+  const held=saving||review||detailsReview;
+  useLayoutEffect(()=>{if(saveHeld)saveHeld.current=held;return()=>{if(saveHeld)saveHeld.current=false;};},[held]);
+  const leaveAccepted=useRef(false),leavingNow=useRef(false);
+  const alreadyAsked=()=>leaveAccepted.current&&(leavingNow.current||!!document.querySelector('.owner-controls button:disabled'));
+  const unsaved=()=>!!(detailsState.current.dirty||detailsState.current.uncertain||notesDirty||noteReview||otherDirty||file||name||parent);
   function canLeave(){
     if(busy||blocked||review||readBusy||(loading&&copy)||detailsState.current.uncertain){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
-    return !(detailsState.current.dirty||otherDirty||file||name||parent)||window.confirm('Discard the unsaved changes to this copy and open another item?');
+    if(!unsaved())return true;
+    if(!window.confirm('Discard the unsaved changes to this copy and open another item?'))return false;
+    // The brand link unloads the page at once and Sign out does when it finishes, so the browser need not
+    // ask again. This answer covers nothing else: it ends with this click, a failed sign-out or the next action.
+    leaveAccepted.current=true;leavingNow.current=true;
+    setTimeout(()=>{leavingNow.current=false;});
+    for(const type of ['click','input','keydown'])window.addEventListener(type,()=>{leaveAccepted.current=false;},{capture:true,once:true});
+    return true;
   }
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
-  useEffect(()=>{function warn(e:BeforeUnloadEvent){if(detailsState.current.dirty||detailsState.current.uncertain||otherDirty||file||name||parent){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[otherDirty,file,name,parent]);
+  useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
   function failed(problem: unknown) {
     if (problem instanceof ApiError && (problem.uncertain || problem.status === 409)) setReview(true);
     setError(problem instanceof ApiError && problem.status === 409
@@ -200,6 +228,31 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       failed(problem);
     }
   }
+  // What to do next is shown above the note, which can be a long way up. Go there once, when it appears,
+  // unless the collector moved to something else while the save ran. Only a note save sets noteReview.
+  useLayoutEffect(()=>{
+    const at=document.activeElement;
+    if(!noteReview||!active||(at&&at!==document.body&&!at.matches('.copy-notes-form [type=submit]')))return;
+    saveRecovery.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:'start'});
+  },[noteReview]);
+  function closeNotes() { setNoteDraft(null); setNoteError(''); }
+  async function saveNotes(event: FormEvent) {
+    event.preventDefault();
+    if (!copy || locked || noteDraft === null || !notesDirty) return;
+    const description = noteText(noteDraft) || null;
+    setNoteSaving(true);
+    try {
+      await runSave(async () => {
+        setError(''); setNoteError(''); setNoteNotice('');
+        const record = await api<InventoryCopy>(`inventory/${copyId}/notes`, jsonSave({ description, expected_details_revision: copy.details_revision, expected_identification_revision: copy.identification_revision }));
+        setCopy(record); setNoteNotice(description ? 'Note saved.' : 'Note removed.'); closeNotes(); changed();
+      });
+    } catch (problem) {
+      if (problem instanceof ApiError && (problem.uncertain || problem.status === 409)) {
+        setNoteReview(true); failed(problem);
+      } else setNoteError(errorText(problem));
+    } finally { setNoteSaving(false); }
+  }
   async function createLocation(event: FormEvent) {
     event.preventDefault(); if (!name.trim() || locked) return;
     try {
@@ -242,13 +295,13 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     } catch (problem) { setError(errorText(problem)); }
     finally { readLock.current = false; setReadBusy(false); }
   }
-  function reloadCopy(){if((detailsState.current.dirty||detailsState.current.uncertain||otherDirty||file||name||parent)&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
+  function reloadCopy(){if(unsaved()&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
   return <section className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview?<span role="status">Save needs review</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
+    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {locationReadFailed && <p className="error" role="alert">Some location names could not be loaded. Reload this copy to try again.</p>}
-    {review && <section className="save-inspection" aria-label="Save recovery"><p>Inspect the saved record before replacing your draft.</p>{requestedLocation!==null&&<p>Requested location: <strong>{locationName(requestedLocation)}</strong></p>}{file&&<p>Selected photo: <strong>{file.name}</strong>. Compare it with the saved photos before uploading again.</p>}<button type="button" disabled={busy||readBusy} onClick={inspectSavedCopy}>Inspect saved details</button>{inspected&&<><h3>Saved record — separate from your draft</h3><dl className="copy-summary"><dt>Storage</dt><dd>{locationName(inspectedLocation)}</dd><dt>Title</dt><dd>{copyName(inspected)}</dd><dt>Collection</dt><dd>{inspected.custom_collection_name||types?.[inspected.collection_type]?.label||inspected.collection_type}</dd><dt>Barcode</dt><dd>{inspected.barcode?.value?`${inspected.barcode.value} · ${inspected.barcode.format}${inspected.barcode.supplement?` · ${inspected.barcode.supplement}`:''}`:'Not entered'}</dd><dt>Edition</dt><dd>{inspected.edition_label||'Not entered'}</dd>{Object.entries({...inspected.record_details,...inspected.comic_details,...inspected.movie_details,...inspected.custom_details}).map(([key,value])=><Fragment key={key}><dt>{types&&Object.values(types).flatMap(t=>t.fields).find(f=>f.key===key)?.label||key.replaceAll('_',' ')}</dt><dd>{value===null?'Not recorded':Array.isArray(value)?value.join(', ')||'None selected':typeof value==='boolean'?(value?'Yes':'No'):value||'Not entered'}</dd></Fragment>)}</dl><h4>Saved photos of your copy</h4>
+    {review && <section ref={saveRecovery} tabIndex={-1} className="save-inspection" aria-label="Save recovery"><p>Inspect the saved record before replacing your draft.</p>{requestedLocation!==null&&<p>Requested location: <strong>{locationName(requestedLocation)}</strong></p>}{file&&<p>Selected photo: <strong>{file.name}</strong>. Compare it with the saved photos before uploading again.</p>}<button type="button" disabled={busy||readBusy} onClick={inspectSavedCopy}>Inspect saved details</button>{inspected&&<>{notesDirty&&<><h3>Your draft note</h3><p className="copy-notes">{noteText(noteDraft)||'No note'}</p></>}<h3>Saved record — separate from your draft</h3><dl className="copy-summary"><dt>Storage</dt><dd>{locationName(inspectedLocation)}</dd><dt>Title</dt><dd>{copyName(inspected)}</dd><dt>Collection</dt><dd>{inspected.custom_collection_name||types?.[inspected.collection_type]?.label||inspected.collection_type}</dd><dt>Barcode</dt><dd>{inspected.barcode?.value?`${inspected.barcode.value} · ${inspected.barcode.format}${inspected.barcode.supplement?` · ${inspected.barcode.supplement}`:''}`:'Not entered'}</dd><dt>Edition</dt><dd>{inspected.edition_label||'Not entered'}</dd><dt>Notes</dt><dd className="copy-notes">{noteText(inspected.description)||'No note'}</dd>{Object.entries({...inspected.record_details,...inspected.comic_details,...inspected.movie_details,...inspected.custom_details}).map(([key,value])=><Fragment key={key}><dt>{types&&Object.values(types).flatMap(t=>t.fields).find(f=>f.key===key)?.label||key.replaceAll('_',' ')}</dt><dd>{value===null?'Not recorded':Array.isArray(value)?value.join(', ')||'None selected':typeof value==='boolean'?(value?'Yes':'No'):value||'Not entered'}</dd></Fragment>)}</dl><h4>Saved photos of your copy</h4>
     <CopyPhotos images={inspectionPhotos} copy={inspected} />
     <p>Saved catalog covers: {inspectionPhotos.filter(photo=>photo.role==='catalog_cover').length}</p>{inspectionPhotos.filter(photo=>photo.role==='catalog_cover').map(photo=><figure key={photo.id} className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt="Saved catalog artwork"/><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>)}<p className="hint">Your draft is still preserved. Use Reload copy above only after inspection; it replaces the local draft with the saved record.</p></>}</section>}
     <p className="notice" role="status">{notice}</p>
@@ -261,7 +314,8 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         <p>Release: {copy.release_id ? (gameRelease?.id===copy.release_id ? gameRelease.label : 'Loading release…') : 'Unspecified'}</p>
         <GameContentsSummary value={copy.game_contents||{}}/>
       </>}
-      {!editing&&<button className="primary" type="button" id="copy-edit" disabled={locked} onClick={()=>{setNotice('');setEditing(true);requestAnimationFrame(()=>(document.querySelector('.copy-details-form form input') as HTMLInputElement|null)?.focus());}}>{detailsDirty?'Continue editing':'Edit details'}</button>}
+      {!editing&&<button className="primary" type="button" id="copy-edit" disabled={locked||notesOpen} aria-describedby={notesOpen&&!review?'copy-edit-blocked':undefined} onClick={()=>{setNotice('');setNoteNotice('');setEditing(true);requestAnimationFrame(()=>(document.querySelector('.copy-details-form form input') as HTMLInputElement|null)?.focus());}}>{detailsDirty?'Continue editing':'Edit details'}</button>}
+      {notesOpen&&!review&&<p className="hint" id="copy-edit-blocked">{noteHint('edit details')}</p>}
       </div>{!editing&&copy.custom_collection_id&&<ChecklistMatch key={loadedVersion} collectionId={copy.custom_collection_id} copyId={copy.id} locked={locked} runSave={runSave} changed={()=>{setChecklistDirty(false);changed();}} />}
       <CopyDetailsForm key={loadedVersion} active={active} editing={editing} cancel={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}} stateChanged={detailsChanged} types={types} fields={recordFields} movieFields={movieFields} comicFields={comicFields} copy={copy} runSave={runSave} locked={locked} saved={(record,artwork) => { setCopy(record);setEditing(false);detailsState.current={dirty:false,uncertain:false};setDetailsReview(false);setInspected(null);setNotice('Changes saved.');requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus()); changed(); if(artwork)void api<Photo[]>(`inventory/${copyId}/photos`).then(setPhotos).catch(()=>setError('Details saved, but artwork could not reload. Reload this copy.')); }} failed={failed} />
       <div className="copy-operations" hidden={editing}>{photos.some(photo=>photo.role==='catalog_cover')&&<details aria-label="Catalog artwork"><summary>Artwork source</summary><p className="hint">Imported artwork, not photographs of your physical copy.</p><div className="photos catalog-sources">{photos.filter(photo=>photo.role==='catalog_cover').map(photo=><div key={photo.id}><a href={`/api/v1/inventory/${copyId}/photos/${photo.id}`} target="_blank" rel="noreferrer"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt={`Catalog cover for ${copyName(copy)}`} loading="lazy"/></a><p>{photo.source_url&&<a href={photo.source_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Source: {photo.source_provider}</a>}</p></div>)}</div></details>}
@@ -290,13 +344,18 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
         <p className="notice" role="status">{photoNotice}</p>
       </form>
       </section><section className="item-section"><h3>Storage</h3><p className="saved-location">Current location: {locationName(copy.storage_location_id)}</p>
-      <fieldset disabled={locked||detailsDirty} aria-label="Assign storage"><label htmlFor="copy-location">Location</label><select id="copy-location" value={copy.storage_location_id || ''} onChange={e => { void assign(e.target.value); }} aria-describedby="storage-help"><option value="">Unassigned</option>{copy.storage_location_id&&!locations.some(place=>place.id===copy.storage_location_id)&&<option value={copy.storage_location_id}>{locationName(copy.storage_location_id)}</option>}{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select></fieldset>
-      <p className="hint" id="storage-help">Choosing a location saves it immediately.</p>
+      <fieldset disabled={locked||detailsDirty||notesOpen} aria-label="Assign storage"><label htmlFor="copy-location">Location</label><select id="copy-location" value={copy.storage_location_id || ''} onChange={e => { void assign(e.target.value); }} aria-describedby="storage-help"><option value="">Unassigned</option>{copy.storage_location_id&&!locations.some(place=>place.id===copy.storage_location_id)&&<option value={copy.storage_location_id}>{locationName(copy.storage_location_id)}</option>}{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select></fieldset>
+      <p className="hint" id="storage-help">{notesOpen&&!review?noteHint('change the location'):'Choosing a location saves it immediately.'}</p>
       <p className="notice" role="status">{storageResult ? storageResult.created ? `${locationName(storageResult.id)} created. Choose it under Location to move this copy there.` : `Added to ${locationName(storageResult.id)}.` : storageNotice}</p>
       {moreLocations && <button className="quiet" disabled={busy || readBusy || loading} onClick={() => loadMore('locations')}>Load more locations</button>}
       <details className="new-location"><summary ref={createPlace}>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
-      </section></div>{copy.description&&<section className="item-section"><h3>Notes</h3><p className="copy-notes">{copy.description}</p></section>}<details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
-      <details key={loadedVersion} className="new-location" onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}><summary>{copy.collection_type==='game'?'Game release and catalog match':'Advanced: catalog matching'}</summary>{catalogRequested && <Identification copy={copy} runSave={runSave} locked={locked||detailsDirty} saved={record => {setCatalogDirty(false);setCopy(record);changed();}} failed={failed} />}</details>
+      </section></div>
+      <CopyNotes note={copy.description} draft={noteDraft} locked={locked} saving={noteSaving} review={noteReview} detailsDraft={detailsDirty} error={noteError} notice={noteNotice}
+        change={value=>{setNoteDraft(value);setNoteError('');}}
+        open={()=>{setNotice('');setNoteNotice('');setNoteError('');setNoteDraft(copy.description||'');requestAnimationFrame(()=>document.getElementById('copy-note')?.focus());}}
+        cancel={()=>{if(!notesDirty||window.confirm('Discard the unsaved note for this copy?'))closeNotes();}} save={saveNotes}/>
+      <details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
+      <details key={loadedVersion} className="new-location" onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}><summary>{copy.collection_type==='game'?'Game release and catalog match':'Advanced: catalog matching'}</summary>{notesOpen&&!review&&<p className="hint">{noteHint('change the catalog match')}</p>}{catalogRequested && <Identification copy={copy} runSave={runSave} locked={locked||detailsDirty||notesOpen} saved={record => {setCatalogDirty(false);setCopy(record);changed();}} failed={failed} />}</details>
       <details className="copy-meta"><summary>Record information</summary><dl><dt>Physical copy ID</dt><dd>{copy.id}</dd><dt>Added</dt><dd>{new Date(copy.created_at).toLocaleString()}</dd><dt>Ownership</dt><dd>{copy.ownership_status[0].toUpperCase()+copy.ownership_status.slice(1)}</dd><dt>Identification</dt><dd>{identificationLabels[copy.identification_status]||copy.identification_status}</dd>{copy.catalog_item_id && <><dt>Catalog reference</dt><dd>{copy.catalog_item_id}</dd></>}</dl></details>
       </div>
     </>}

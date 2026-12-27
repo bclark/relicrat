@@ -286,6 +286,45 @@ photos, storage, disposition and prior histories are retained. Failed transactio
 roll back both labels and history. An uncertain response must be reloaded and
 reviewed; clients never automatically retry a POST.
 
+## Edit a copy's note
+
+`POST /api/v1/inventory/{copy_id}/notes` changes only `description`.
+
+```json
+{
+  "description": "Crease on the sleeve.\nBought with the poster.",
+  "expected_details_revision": 1,
+  "expected_identification_revision": 0
+}
+```
+
+All three fields are required. Text is trimmed at both ends, keeps its line
+breaks, is limited to 10,000 characters before trimming, and rejects NUL with
+422. Null or blank means no note. It shares `details_revision` with copy-detail
+edits: a stale details or catalog-match revision returns 409, and an unchanged
+note writes no event, revision or timestamp. Missing and deleted copies return
+404. Clearing the note returns 422 when the copy has no title, catalog match or
+photo. No other column changes except the revision and `updated_at`.
+
+Each change adds one `detail-history` event with `before_description` and
+`after_description`. In both fields, empty text means the copy had no note, and
+null means the edit recorded nothing about notes. Every event from before
+migration `0023_note_history`, and every `/details` edit after it, has null in
+both. The database rejects an event with only one of them set. The other
+before/after pairs in a note event repeat the current values unchanged.
+
+Migration 0023 rewrites no row. It also makes the database's recognizable-content
+guard lock the copy that lost a photo, by deletion or reassignment, so removing
+the last photo and the note at the same moment cannot both succeed. Its downgrade
+refuses while any note change is recorded. See the
+[rollback steps](../../docs/linux-compose-install.md#roll-back-note-editing).
+
+No feature moves a photo between copies. Any future one must first lock both
+copies in ID order, as every batch does; otherwise it can deadlock with a batch
+that holds both, and PostgreSQL cancels one of the two.
+
+## Copy label migration
+
 Migration 0005 adds the nullable label, a default-zero revision and an audit table.
 Existing rows retain their old values and timestamps. Upgrade before starting the
 new API/web pair. Downgrade intentionally drops the new edition labels and copy

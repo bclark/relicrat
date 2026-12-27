@@ -1,10 +1,11 @@
 -- Synthetic v0.1.0 upgrade fixture only. Ignore the three additive Games
--- columns (migration 0020) and the additive games_enabled setting (migration
--- 0022); compare all pre-existing domain fields exactly.
+-- columns (migration 0020), the additive games_enabled setting (migration 0022)
+-- and the two additive note-history columns on copy_detail_events (migration
+-- 0023). The note itself, owned_copies.description, is still compared. Compare all pre-existing domain fields exactly.
 -- Sessions/login rate limits change during browser checks and are not inventory.
 WITH rows AS (
     SELECT 'owned_copies' AS name, to_jsonb(t) - 'game_contents' AS data FROM owned_copies t
-    UNION ALL SELECT 'copy_detail_events', to_jsonb(t) - ARRAY['before_game_contents', 'after_game_contents'] FROM copy_detail_events t
+    UNION ALL SELECT 'copy_detail_events', to_jsonb(t) - ARRAY['before_game_contents', 'after_game_contents', 'before_description', 'after_description'] FROM copy_detail_events t
     UNION ALL SELECT 'catalog_items', to_jsonb(t) FROM catalog_items t
     UNION ALL SELECT 'categories', to_jsonb(t) FROM categories t
     UNION ALL SELECT 'releases', to_jsonb(t) FROM releases t

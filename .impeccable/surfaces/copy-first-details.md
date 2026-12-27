@@ -14,7 +14,8 @@ system typography, cobalt actions, native controls and desktop/mobile layout.
 
 The primary form appears before photos and storage in the selected record.
 Personal edition labels are explicit when a shared release is also linked.
-Copy edit history is a lazy, paginated disclosure. Catalog matching is closed
+Notes sit after storage with their own Edit notes form, Save notes and Cancel;
+only one of the two editors is open at a time. Copy edit history is a lazy, paginated disclosure. Catalog matching is closed
 under Advanced and starts reading only after first opening; closing it keeps any
 in-flight work mounted. Its separate Save catalog match action cannot silently
 edit personal labels or create ownership.

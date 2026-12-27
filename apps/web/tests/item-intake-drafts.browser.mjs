@@ -82,7 +82,7 @@ test(`RAT-26: a ${kind} lookup the API never answers shows the proxy's own looku
   await add(page,kind==='title'?'game':'record');await page.locator('#find-title').fill(title);if(kind==='title')await button(page,'Search online by title').click();else await useBarcode(page);
  }
  const alert=scope.getByRole('alert');await alert.waitFor();
- assert.equal(await alert.innerText(),'The lookup service did not answer. Try again or enter details manually.'+(kind==='copy page'?'':' Nothing was saved.')+' Your draft is still here.');
+ assert.equal(await alert.innerText(),'The lookup service did not answer. Try again or enter details manually. Nothing was saved. Your draft is still here.');
  assert.equal(received,1);assert.equal(await page.locator(kind==='copy page'?'#copy-title':'#find-title').inputValue(),title);await alert.scrollIntoViewIfNeeded();await shot(page,`lookup-silent-${kind.replace(' ','-')}-${width}`);
 });
 

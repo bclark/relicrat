@@ -505,7 +505,7 @@ test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as t
  control.accept=false;await stayOnReload(page,dialogs);
  // With no item save pending, Sign out keeps the copy's own question and warning.
  fail=false;control.accept=true;await pressSignOut(page);await page.waitForURL('**/login');
- assert.deepEqual(dialogs,['confirm: Discard the unsaved changes to this copy and open another item?','beforeunload']);
+ assert.deepEqual(dialogs,['confirm: Discard the unsaved changes to this copy and open another item?']);
 });
 for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const choice of ['leaves','stays'])
 test(`an expired session asks once when the collector ${choice} with an unclear ${kind} save at ${width}px`,async t=>{
