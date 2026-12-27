@@ -314,10 +314,14 @@ both. The database rejects an event with only one of them set. The other
 before/after pairs in a note event repeat the current values unchanged.
 
 Migration 0023 rewrites no row. It also makes the database's recognizable-content
-guard lock the copy when a photo is removed or reassigned, so removing the last
-photo and the note at the same moment cannot both succeed. Its downgrade refuses
-while any note change is recorded. See the
+guard lock the copy that lost a photo, by deletion or reassignment, so removing
+the last photo and the note at the same moment cannot both succeed. Its downgrade
+refuses while any note change is recorded. See the
 [rollback steps](../../docs/linux-compose-install.md#roll-back-note-editing).
+
+No feature moves a photo between copies. Any future one must first lock both
+copies in ID order, as every batch does; otherwise it can deadlock with a batch
+that holds both, and PostgreSQL cancels one of the two.
 
 ## Copy label migration
 

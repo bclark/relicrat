@@ -125,6 +125,58 @@ for(const width of [1440,390]){
   await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();assert.equal((await saved(context,copy)).description,'Reviewed');
  });
 
+ test(`notes at ${width}: a failed save moves focus to its recovery once`,async t=>{
+  const {page,context}=await setup(t,width);
+  const title=unique('Focus once'),copy=await create(context,{title,description:'Before'});
+  await onNoteSave(page,copy,route=>route.fulfill({status:409,json:{detail:'Synthetic conflict'}}));
+  await open(page,'other',title);
+  const focused=()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'));
+  const conflict=page.getByRole('alert').filter({hasText:'This copy changed elsewhere.'});
+  answer(page);
+  // The second round proves that a later failed save moves focus again.
+  for(let round=0;round<2;round++){
+   await openNotes(page);await noteBox(page).fill('After');await button(page,'Save notes').click();await conflict.waitFor();
+   assert.equal(await focused(),'Save recovery');
+   const top=(await page.locator('#record-title').boundingBox()).y;assert.ok(top>=0&&top<300,`the heading is in view, at ${top}`);
+   // Reading the saved record renders the page again, several times, without taking focus back.
+   await button(page,'Inspect saved details').focus();await page.keyboard.press('Enter');
+   await page.getByRole('heading',{name:'Your draft note',exact:true}).waitFor();
+   assert.notEqual(await focused(),'Save recovery');
+   await noteBox(page).focus();const scrolled=await page.evaluate(()=>scrollY);
+   await page.waitForTimeout(200);
+   assert.equal(await page.evaluate(()=>document.activeElement?.id),'copy-note');assert.equal(await page.evaluate(()=>scrollY),scrolled);
+   await button(page,'Reload copy').click();await button(page,'Edit notes').waitFor();
+   await page.waitForFunction(()=>document.activeElement?.id==='record-title');
+  }
+ });
+
+ test(`notes at ${width}: a failed save leaves a collector who moved on where they are`,async t=>{
+  const {page,context}=await setup(t,width);
+  const title=unique('Moved on'),copy=await create(context,{title,description:'Before'});
+  let release;const held=new Promise(resolve=>{release=resolve;});t.after(()=>release());
+  await onNoteSave(page,copy,async route=>{await held;await route.fulfill({status:409,json:{detail:'Synthetic conflict'}});});
+  await open(page,'other',title);await openNotes(page);await noteBox(page).fill('After');await button(page,'Save notes').click();
+  await button(page,'Saving…').waitFor();
+  const history=page.locator('details.movement-history').filter({hasText:'Copy edit history'}).locator('summary');
+  await history.focus();const top=(await history.boundingBox()).y;
+  release();await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();await page.waitForTimeout(200);
+  assert.equal(await history.evaluate(summary=>document.activeElement===summary),true);
+  assert.ok(Math.abs((await history.boundingBox()).y-top)<400,'the page did not jump to the top');
+ });
+
+ for(const save of ['location','photo','details'])test(`notes at ${width}: a failed ${save} save does not move focus to the recovery`,async t=>{
+  const {page,context}=await setup(t,width);
+  const title=unique('Other save'),copy=await create(context,{title,description:'Before'});
+  const place=await(await api(context,'storage-locations',{name:unique('Focus box'),parent_id:null})).json();
+  await page.route(`**/api/v1/inventory/${copy.id}/${save==='photo'?'photos':save}`,route=>route.request().method()==='POST'?route.fulfill({status:409,json:{detail:'Synthetic conflict'}}):route.continue());
+  await open(page,'other',title);
+  if(save==='location')await chooseLocation(page.locator('#copy-location'),place.id);
+  else if(save==='photo'){await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
+  else{await editDetails(page);await page.locator('#copy-title').fill(title+' two');await button(page,'Save changes').click();}
+  await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();await page.waitForTimeout(200);
+  assert.notEqual(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Save recovery');
+ });
+
  for(const reached of [true,false])test(`notes at ${width}: a lost answer is not sent again (${reached?'saved':'not saved'})`,async t=>{
   const {page,context}=await setup(t,width);
   const title=unique('Lost answer'),copy=await create(context,{title,description:'Before'}),other=await create(context,{title:title+' neighbour'});
@@ -133,6 +185,7 @@ for(const width of [1440,390]){
   await openNotes(page);await noteBox(page).fill('After');await button(page,'Save notes').click();
   await page.getByRole('status').filter({hasText:'Save needs review'}).waitFor();
   await page.getByRole('alert').filter({hasText:'Save could not be confirmed.'}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Save recovery');
   await noteForm(page).getByRole('alert').filter({hasText:'Your draft is still here. Check what was saved before trying again.'}).waitFor();
   assert.equal(await noteBox(page).inputValue(),'After');assert.equal(await button(page,'Save notes').isDisabled(),true);assert.equal(await button(page,'Cancel').isDisabled(),true);
   await capture(page,`notes-lost-${width}`);

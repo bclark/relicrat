@@ -4,9 +4,14 @@ The upgrade rewrites no row. Existing events keep NULL in both new columns,
 which means nothing was recorded about notes; an empty string means there was
 no note. Downgrade refuses while any note change is recorded.
 
-The guard that keeps every copy recognizable now locks the copy before checking
-it after a photo is removed or reassigned. Without that lock, removing the note
-and the last photo at the same moment could each see the other still in place.
+The guards that keep every copy recognizable now lock the copy that lost a photo,
+by deletion or reassignment, before checking it. Without that lock, removing the
+note and the last photo at the same moment could each see the other still in place.
+The copy that gains a photo cannot become empty, so it is not locked.
+
+Nothing in the application moves a photo between copies. Any future feature that
+does must first lock both copies in ID order, as every batch does. Otherwise it can
+deadlock with a batch that holds both; PostgreSQL then cancels one of the two.
 """
 from alembic import op
 import sqlalchemy as sa
@@ -22,7 +27,7 @@ NOTE_CHANGE = OLD_CHANGE + ' OR before_description IS DISTINCT FROM after_descri
 # A separate statement, so the check after it reads whatever the wait let commit.
 # NO KEY UPDATE does not block new photos or history rows for the same copy.
 LOCK_COPY = """
-            IF TG_TABLE_NAME = 'media_assets' THEN
+            IF TG_TABLE_NAME = 'media_assets' AND TG_OP = 'DELETE' THEN
                 PERFORM 1 FROM owned_copies WHERE id = copy_id FOR NO KEY UPDATE;
             END IF;"""
 LOCK_PREVIOUS = """

@@ -308,6 +308,59 @@ def test_clearing_through_the_api_never_races_a_photo_away(context, statement):
     assert note(api, copy, None).status_code == 422
 
 
+def photo_owners(api, *copies):
+    return [[photo['id'] for photo in api.get(f"{BASE}/{copy['id']}/photos").json()] for copy in copies]
+
+
+def test_photos_that_swap_copies_at_the_same_moment_both_move(context):
+    """Each guard locks only the copy that lost a photo, so neither waits for the other."""
+    api, engine, create = context
+    one, two = create(), create()
+    first, second = add_photo(api, one)['id'], add_photo(api, two)['id']
+    move = text('UPDATE media_assets SET owned_copy_id=:copy WHERE id=:photo')
+    with engine.connect() as left, engine.connect() as right:
+        for connection in (left, right):
+            connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        left.execute(move, {'photo': first, 'copy': two['id']})
+        right.execute(move, {'photo': second, 'copy': one['id']})
+        # Both moves are made and both guards run before either commits.
+        for connection in (left, right):
+            connection.execute(text('SET CONSTRAINTS ALL IMMEDIATE'))
+        left.commit()
+        right.commit()
+    assert photo_owners(api, one, two) == [[second], [first]]
+
+
+@pytest.mark.parametrize('batch_first', [True, False])
+@pytest.mark.parametrize('downward', [True, False])
+def test_moving_a_photo_after_locking_both_copies_in_order_never_deadlocks(context, batch_first, downward):
+    """The rule for any future feature that moves photos: lock both copies in ID order first, as batches do."""
+    api, engine, create = context
+    copies = sorted([create(), create()], key=lambda copy: UUID(copy['id']))
+    source, target = reversed(copies) if downward else copies
+    photo = add_photo(api, source)['id']
+    values = {'one': source['id'], 'two': target['id'], 'photo': photo}
+
+    def locked(connection, sql):
+        connection.execute(text('SELECT id FROM owned_copies WHERE id IN (:one, :two) ORDER BY id FOR UPDATE'), values)
+        connection.execute(text(sql), values)
+
+    def later(sql):
+        with engine.begin() as connection:
+            locked(connection, sql)
+    batch = "UPDATE owned_copies SET description='Batch' WHERE id IN (:one, :two)"
+    move = 'UPDATE media_assets SET owned_copy_id=:two WHERE id=:photo'
+    first, second = (batch, move) if batch_first else (move, batch)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with engine.begin() as connection:
+            locked(connection, first)
+            result = pool.submit(later, second)
+            wait_until_blocked(engine)
+        result.result(timeout=10)
+    assert photo_owners(api, source, target) == [[], [photo]]
+    assert [read(engine, copy)['description'] for copy in copies] == ['Batch', 'Batch']
+
+
 def test_last_note_and_title_removed_through_the_api_at_once(context):
     api, engine, create = context
     copy, gate = create(description='The note'), Barrier(2)

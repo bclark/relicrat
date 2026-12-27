@@ -223,6 +223,13 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
       failed(problem);
     }
   }
+  // What to do next is shown above the note, which can be a long way up. Go there once, when it appears,
+  // unless the collector moved to something else while the save ran. Only a note save sets noteReview.
+  useLayoutEffect(()=>{
+    const at=document.activeElement;
+    if(!noteReview||!active||(at&&at!==document.body&&!at.matches('.copy-notes-form [type=submit]')))return;
+    saveRecovery.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:'start'});
+  },[noteReview]);
   function closeNotes() { setNoteDraft(null); setNoteError(''); }
   async function saveNotes(event: FormEvent) {
     event.preventDefault();
@@ -238,8 +245,6 @@ export default function CopyDetail({ types, copyId, runSave, busy, blocked, chan
     } catch (problem) {
       if (problem instanceof ApiError && (problem.uncertain || problem.status === 409)) {
         setNoteReview(true); failed(problem);
-        // What to do next is shown above the note, which can be a long way up.
-        requestAnimationFrame(()=>{saveRecovery.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:'start'});});
       } else setNoteError(errorText(problem));
     } finally { setNoteSaving(false); }
   }
