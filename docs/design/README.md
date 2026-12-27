@@ -705,3 +705,11 @@ The general collection is named Other finds throughout the current interface,
 including setup, entry preferences and the generic-entry fallback. Both bundled
 display labels use that name; the stored `other` ID, import parsing and ownership
 remain unchanged. No migration is needed. Remaining work: integration and deployment.
+
+### Add an item: lookups, sources, unsaved drafts and late settings · December 27, 2026
+
+Status: implemented for review, not deployed. The behavior contract is in
+[item intake](../item-intake.md). Remaining work: integration and deployment.
+
+- RAT-26: a failed lookup says what failed, that nothing was saved and that the
+  draft is kept. Unclear saves keep their own message.

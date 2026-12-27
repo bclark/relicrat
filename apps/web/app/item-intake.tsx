@@ -6,7 +6,7 @@ import ObservationInput from './observation-input';
 import BarcodeScanner from './barcode-scanner';
 import CustomField,{normalizeCustomValues,replaceCustomValue,customValueText,type CustomValues} from './custom-field';
 import type {SavedCollection} from './custom-collections';
-import {api,ApiError,copyName,errorText,jsonSave,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type Location,type RunSave} from '../lib/inventory-client';
+import {api,ApiError,copyName,errorText,jsonSave,lookupErrorText,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type Location,type RunSave} from '../lib/inventory-client';
 
 // `place` is the location page intake was opened from. It is only ever offered after saving.
 export type IntakeStart={target:string;scope:string;name:string;entryId?:string;place?:Location;sequence:number};
@@ -121,9 +121,9 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   const byTitle=typeof value==='string';searchingTitle.current=byTitle;
   try{
    const response=await api<Result>(byTitle?'title-lookups/game':`barcode-lookups/${definition!.id}`,
-    {...jsonSave(byTitle?{title:value}:value),signal:c.signal});
+    {...jsonSave(byTitle?{title:value}:value),signal:AbortSignal.any([c.signal,AbortSignal.timeout(35000)])});
    if(!c.signal.aborted)setResult({...response,byTitle});
-  }catch(e){if(!c.signal.aborted)setLookupError(errorText(e)+' Your draft is still here; enter details manually or try again.');}finally{if(!c.signal.aborted){searchingTitle.current=false;setLookupBusy(false);}}
+  }catch(e){if(!c.signal.aborted)setLookupError(lookupErrorText(e));}finally{if(!c.signal.aborted){searchingTitle.current=false;setLookupBusy(false);}}
  }
  async function observe(value:BarcodeReading){
   lookupRequest.current?.abort();

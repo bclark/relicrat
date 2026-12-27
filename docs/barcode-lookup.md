@@ -130,8 +130,9 @@ throttling remain intact. There are no automatic retries.
 
 Search timeouts return 504; upstream throttling returns 429; other unavailable
 responses remain 503. The browser shows the sanitized API explanation and keeps
-the draft/manual-entry/retry controls available. Transport failures do not say a
-lookup was an unconfirmed inventory save. Diagnostic logs contain only failure
+the draft/manual-entry/retry controls available. Transport failures and unreadable
+answers do not say a lookup was an unconfirmed inventory save. In Add an item, every
+failed barcode or title lookup also says nothing was saved. Diagnostic logs contain only failure
 category/status, never barcode, URL, provider response body or owner data.
 
 ## Swap with an operator-owned config mount
