@@ -54,10 +54,10 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  },[held]);
  function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);}
  useEffect(()=>{
-  if(!types||!settings||!visible||!start.sequence||lastStart.current===start.sequence)return;
+  if(!visible||!start.sequence||lastStart.current===start.sequence||((!types||!settings)&&!(start.target&&target)))return;
   lastStart.current=start.sequence;
   const pickedDuringStart=pickerSequence.current===start.sequence;
-  const next=pickedDuringStart?target:start.target||(!dirty&&!destinationChosen.current?(settings.status==='configured'&&types[settings.default_type]?settings.default_type:''):target);
+  const next=pickedDuringStart?target:start.target||(!dirty&&!destinationChosen.current?(settings?.status==='configured'&&types?.[settings.default_type]?settings.default_type:''):target);
   // An unclear save keeps its own draft and collection, wherever intake was reopened from.
   if(next!==target&&uncertain){setScope('');setScopeName(start.name);requestAnimationFrame(()=>unclear.current?.focus());return;}
   if(next!==target&&target&&!canReplace()){close();return;}
@@ -68,16 +68,22 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  },[start.sequence,visible,settings,types]);
  useEffect(()=>{
   if(uncertain){setLoading(false);return;}
-  setCustom(null);setLoading(false);if(!customId)return;
-  const c=new AbortController();setLoading(true);setError('');
-  api<SavedCollection>(`custom-collections/${customId}`,{signal:c.signal}).then(value=>{if(c.signal.aborted)return;for(const field of value.proposal.type_definition.optional_fields)fieldLabels.current[field.id]=field.label;setCustom(value);if(start.entryId&&start.target===target){const entry=value.proposal.collection.checklist.find(e=>e.id===start.entryId);if(entry&&entry.title.length<=value.proposal.type_definition.title.max_length)setValues(old=>({...old,title:old.title||entry.title}));else setError('The checklist entry is unavailable or its title is too long. Enter a title and review the checklist after saving.');}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
- // Ordinary Back/reopen must not refetch and disable an already loaded custom draft.
- },[customId,start.entryId?start.sequence:0,definitionVersion]);
+  if(!customId){setCustom(null);setLoading(false);return;}
+  // Recheck on reopening, but keep a loaded draft usable while the read is pending or fails.
+  const loaded=custom?.id===customId;
+  if(!loaded)setCustom(null);
+  const c=new AbortController();setLoading(!loaded);setError('');
+  api<SavedCollection>(`custom-collections/${customId}`,{signal:c.signal}).then(value=>{if(c.signal.aborted||unclearSave.current==='unclear')return;for(const field of value.proposal.type_definition.optional_fields)fieldLabels.current[field.id]=field.label;setCustom(value);if(start.entryId&&start.target===target){const entry=value.proposal.collection.checklist.find(e=>e.id===start.entryId);if(entry&&entry.title.length<=value.proposal.type_definition.title.max_length)setValues(old=>({...old,title:old.title||entry.title}));else setError('The checklist entry is unavailable or its title is too long. Enter a title and review the checklist after saving.');}}).catch(e=>{if(!c.signal.aborted&&unclearSave.current!=='unclear')setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();
+ },[customId,start.sequence,definitionVersion,uncertain]);
  useEffect(()=>{if(!visible){lookupRequest.current?.abort();setLookupBusy(false);}return()=>lookupRequest.current?.abort();},[visible]);
  useEffect(()=>()=>ownedRequest.current?.abort(),[]);
  function changeTarget(next:string){if(next!==target&&target&&!canReplace())return;destinationChosen.current=true;pickerSequence.current=start.sequence;if(next===target)return;if(target)clear();setTarget(next);}
- useLayoutEffect(()=>{if(reading&&visible)keptBarcode.current?.focus();},[reading,visible]);
- useLayoutEffect(()=>{if(reading&&visible&&(ownedMatches.length||result&&!result.byTitle||lookupError||ownedError))barcodeOutcome.current?.focus();},[ownedMatches,result,lookupError,ownedError,reading,visible]);
+ useLayoutEffect(()=>{if(reading&&visible)keptBarcode.current?.focus();},[reading]);
+ useLayoutEffect(()=>{
+  const active=document.activeElement;
+  if(reading&&visible&&(ownedMatches.length||result&&!result.byTitle||lookupError||ownedError)&&(!active||active===document.body||active===keptBarcode.current||active===barcodeOutcome.current))barcodeOutcome.current?.focus();
+ },[ownedMatches,result,lookupError,ownedError,reading,visible]);
+ const hasBarcodeResults=!!reading&&(checkingOwned||ownedError||ownedMatches.length>0||lookupBusy||!!lookupError||!!(result&&!result.byTitle));
  function edit(key:string,value:string){
   if(key==='title'){
    if(result?.byTitle)setResult(null);
@@ -187,7 +193,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  <BarcodeScanner key={`${target}:${scannerVersion}`} disabled={locked||!visible||!barcodeOpen} formats={definition.barcode_formats} onUse={observe} onLookup={definition.lookup?observe:undefined} onAttentionChange={setScannerAttention}/><button type="button" className="text-button" disabled={locked} onClick={()=>setManualOpen(v=>!v)}>Type a barcode instead</button>
  {manualOpen&&<div aria-label="Type barcode"><label htmlFor="typed-barcode">Barcode</label><input id="typed-barcode" inputMode="numeric" maxLength={14} value={manual} onChange={e=>{setManual(e.target.value);setManualError('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat)useManualBarcode();}}}/><label htmlFor="typed-barcode-format">Barcode format</label><select id="typed-barcode-format" value={format} onChange={e=>setFormat(e.target.value)}>{definition.barcode_formats.map(v=><option key={v} value={v}>{v.replaceAll('_','-')}</option>)}</select><button disabled={locked} type="button" onKeyDown={e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();}} onClick={useManualBarcode}>Use barcode</button>{manualError&&<p role="alert" className="error">{manualError}</p>}</div>}</details>}
  {reading&&<div className="intake-barcode" ref={keptBarcode} tabIndex={-1} role="region" aria-label="Kept barcode"><p>Barcode {reading.value} · {reading.format.replaceAll('_','-')}{reading.supplement?` · Supplement ${reading.supplement}`:''}</p><p className="hint">A barcode does not confirm the edition.</p><button type="button" disabled={locked} onClick={()=>{lookupRequest.current?.abort();setReading(null);resetOwnedCheck();searchingTitle.current=false;setCandidate(null);setIncludeCover(false);setResult(null);setLookupError('');setLookupBusy(false);}}>Remove barcode from draft</button>{!definition?.lookup&&<p className="hint">Barcode kept. There is no online lookup for this type. Enter the details below.</p>}{definition?.lookup&&!ownedMatches.length&&<button type="button" disabled={locked||lookupBusy||checkingOwned} onClick={()=>void lookup(reading)}>{definition.lookup.action_label}</button>}</div>}
- <div ref={barcodeOutcome} tabIndex={-1} role="region" aria-label="Barcode results" aria-live="polite">
+ <div ref={barcodeOutcome} tabIndex={hasBarcodeResults?-1:undefined} role={hasBarcodeResults?'region':undefined} aria-label={hasBarcodeResults?'Barcode results':undefined} aria-live="polite">
  {checkingOwned&&<p role="status">Checking your collection for this barcode…</p>}
  {ownedError&&<p role="status">Couldn’t check your collection for this barcode.</p>}
  {!!ownedMatches.length&&<section className="intake-barcode" aria-labelledby="owned-barcode-title">
