@@ -15,12 +15,13 @@ export type UnclearSave=''|'saving'|'unclear'|'placing';
 export type CopyStart='photo'|'storage';
 type Candidate={id:string;title:string;description:string;source_url:string;cover_url:string|null;fields:Record<string,string>};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
-type Props={start:IntakeStart;visible:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
+// `visible` stays true behind Manage collections, which leaves a lookup running; `covered` is true for every panel.
+type Props={start:IntakeStart;visible:boolean;covered:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
 
 const fieldsChanged='Item not saved. The fields in this collection changed. ';
 const reloadChangedFields=fieldsChanged+'Reload them, then review your draft.',reviewChangedFields=fieldsChanged+'Review your draft, then save it.';
 
-export default function ItemIntake({start,visible,types,settings,busy,runSave,guard,unclearSave,close,check,saved,changed,openCopy}:Props){
+export default function ItemIntake({start,visible,covered,types,settings,busy,runSave,guard,unclearSave,close,check,saved,changed,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
  const [target,setTarget]=useState(''),[scope,setScope]=useState(''),[scopeName,setScopeName]=useState('All items');
  const [barcodeOpen,setBarcodeOpen]=useState(false),[scannerAttention,setScannerAttention]=useState(false);
@@ -54,15 +55,23 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
  guard.current=()=>!busy;
  const [placing,setPlacing]=useState(false),[placeProblem,setPlaceProblem]=useState<''|'refused'|'check'>(''),[placeError,setPlaceError]=useState('');
  const placeAlert=useRef<HTMLParagraphElement>(null),place=start.place;
- // The place name as read after the move, and the copy whose confirmation a panel has covered since.
- const [placedIn,setPlacedIn]=useState<{id:string;name:string}|null>(null),[coveredCopy,setCoveredCopy]=useState('');
+ // The placed copy's current location name, and the confirmation a panel has covered since it was made.
+ const [placedIn,setPlacedIn]=useState(''),[coveredCopy,setCoveredCopy]=useState<InventoryCopy|null>(null),shown=visible&&!covered;
  useEffect(()=>{if(placeError)placeAlert.current?.focus();},[placeError]);
  // Closing a panel shows the same confirmation again, so stop stating what may have changed meanwhile.
  useEffect(()=>{
-  if(visible||!completed||placing)return;
-  setCoveredCopy(completed.id);setPlacedIn(null);
+  if(shown||!completed)return;
+  setCoveredCopy(completed);
   if(place&&placeProblem==='refused'){setPlaceProblem('check');setPlaceError(`This copy was not placed in ${place.name}. Check where it is before placing it again.`);}
- },[visible,completed,placing,placedIn,placeProblem,place]);
+ },[shown,completed,placeProblem,place]);
+ // The remembered name may be old, so read it once for the confirmation on screen. The move is already saved:
+ // a failed read only leaves the name out, and hiding or replacing the confirmation ends the read.
+ useEffect(()=>{
+  if(!shown||!completed?.storage_location_id||coveredCopy===completed)return;
+  const c=new AbortController();
+  api<Location>(`storage-locations/${completed.storage_location_id}`,{signal:c.signal}).then(now=>{if(!c.signal.aborted)setPlacedIn(now.name);},()=>{});
+  return()=>{c.abort();setPlacedIn('');};
+ },[shown,completed,coveredCopy]);
  const saveState=uncertain?'unclear':saving?'saving':placing?'placing':'',held=!!saveState;
  useLayoutEffect(()=>{unclearSave.current=saveState;},[saveState]);
  useEffect(()=>{
@@ -175,10 +184,7 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   await runSave(async()=>{
    setPlacing(true);
    try{
-    const moved=await api<InventoryCopy>(`inventory/${completed.id}/location`,jsonSave({storage_location_id:place.id,expected_storage_revision:completed.storage_revision}));
-    setCompleted(moved);
-    // The remembered name may be old. The move is already saved, so a failed read only leaves the name out.
-    void api<Location>(`storage-locations/${place.id}`).then(now=>setPlacedIn({id:moved.id,name:now.name}),()=>{});
+    setCompleted(await api<InventoryCopy>(`inventory/${completed.id}/location`,jsonSave({storage_location_id:place.id,expected_storage_revision:completed.storage_revision})));
     requestAnimationFrame(()=>heading.current?.focus());
    }catch(e){
     if(!(e instanceof ApiError)||e.uncertain){report('check',`Placing this copy in ${place.name} could not be confirmed. Check where it is before placing it again.`);return;}
@@ -191,15 +197,15 @@ export default function ItemIntake({start,visible,types,settings,busy,runSave,gu
   });
  }
  function confirmation(copy:InventoryCopy){
-  const placed=!!copy.storage_location_id,offer=!!place&&!placed&&!placeProblem,covered=coveredCopy===copy.id;
+  const placed=!!copy.storage_location_id,offer=!!place&&!placed&&!placeProblem,wasCovered=coveredCopy===copy;
   const status=placeProblem==='check'?'Its place needs checking.'
    :placeProblem?'This copy is still Unassigned.'
-   :placed?(placedIn?.id===copy.id?`This copy is now in ${placedIn.name}.`:'This copy was placed. View item shows where it is.')
-   :covered?'':'This copy is unassigned and has no photos yet.';
+   :placed?(placedIn?`This copy is now in ${placedIn}.`:'This copy was placed. View item shows where it is.')
+   :wasCovered?'':'This copy is unassigned and has no photos yet.';
   return <>
    <p role="status">Saved in {name}.{status&&` ${status}`}</p>
    {placeError&&<p ref={placeAlert} tabIndex={-1} role="alert" className="error">{placeError}</p>}
-   {offer&&<div className="intake-place"><p>{covered?'This copy is saved.':'This copy is saved and still Unassigned.'} Placing it is a separate save, and you can skip it.</p><button type="button" className="primary" disabled={busy} onClick={()=>void placeCopy()}>{placing?'Placing…':`Place in ${place!.name}`}</button></div>}
+   {offer&&<div className="intake-place"><p>{wasCovered?'This copy is saved.':'This copy is saved and still Unassigned.'} Placing it is a separate save, and you can skip it.</p><button type="button" className="primary" disabled={busy} onClick={()=>void placeCopy()}>{placing?'Placing…':`Place in ${place!.name}`}</button></div>}
    <div className="intake-actions">
     {placeProblem==='check'&&<button type="button" className="primary" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Check this copy</button>}
     {placeProblem==='refused'&&<button type="button" className="primary" disabled={busy} onClick={()=>openCopy(copy.id,'storage')}>Place in a box or shelf</button>}

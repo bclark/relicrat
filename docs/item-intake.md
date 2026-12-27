@@ -28,10 +28,10 @@ Save item creates one physical object using the existing endpoint. A synchronous
 
 A location page offers **Add a copy to {location name}**; the phone's + Add button there does the same. A location is not a collection, so the usual Collection rules apply. While the form is open it says the copy can be placed in that location after saving. After Save item the copy is still Unassigned, and **Place in {location name}** sends one ordinary location move with the copy's storage revision. It never runs by itself and can be skipped.
 
-- Placed: the location's name is read again and the confirmation shows it. If that read fails, it says the copy was placed without naming the location; the move is not repeated. Photos are no longer mentioned, as one may have been added elsewhere. The location's list and count now include the copy.
+- Placed: the location's name is read again and the confirmation shows it. If that read fails or has not answered yet, it says the copy was placed without naming the location; the move is not repeated. Leaving, covering or replacing the confirmation ends the read. Photos are no longer mentioned, as one may have been added elsewhere. The location's list and count now include the copy.
 - Refused, or the location is gone: the copy is read again. If it is still Unassigned, the screen says so and offers Place in a box or shelf. If it was placed elsewhere or cannot be read, Check this copy opens it.
 - Unclear: a lost response or a 5xx says the place needs checking and offers Check this copy, not another try.
-- Shown again after Appearance or Import covered it: the confirmation stops saying where the copy is or that it has no photos.
+- Shown again after Appearance, Import or Manage collections covered it: the confirmation stops saying where the copy is or that it has no photos.
 
 While the move is being saved, the RelicRat link stays on the confirmation, Sign out asks the collector to wait, and leaving the app triggers the browser's warning. Panels, width changes, drafts and unclear item saves keep the location. Going back to browsing or starting Add an item elsewhere, including Unassigned copies and the phone's opening screen, forgets it.
 

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,showTools} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -190,6 +190,41 @@ for(const width of [1440,390]){
   await button(page,'Place in '+place.name).click();await intake.getByRole('alert').waitFor();assert.equal(await status(page),'Saved in Comics. This copy is still Unassigned.');
   await cover();assert.equal(await status(page),'Saved in Comics. Its place needs checking.');assert.doesNotMatch(await intake.innerText(),/unassigned/i);
   await button(page,'Check this copy').waitFor();assert.deepEqual(totals(sent),[2,0,2,0]);
+ });
+
+ // The name read is held with the answer it had when asked, then released once the screen has moved on.
+ for(const next of ['nothing','Appearance','Manage collections','Import CSV','a panel left open','a second copy','a new unplaced copy','Add another item','View item','Sign out'])
+ test(`a late location name after ${next} changes only its own confirmation at ${width}px`,async t=>{
+  const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:`Late box ${next} ${width}`}),intake=page.locator('.item-intake'),generic='Saved in Comics. This copy was placed. View item shows where it is.';
+  await saveAt(page,place,`Synthetic late ${next} ${width}`);
+  let release,asked,finished,first=true;const held=new Promise(r=>{release=r;}),asking=new Promise(r=>{asked=r;}),answered=new Promise(r=>{finished=r;});t.after(()=>release());
+  await page.route('**/api/v1/storage-locations/'+place.id,async r=>{if(!first)return r.continue();first=false;const response=await r.fetch();asked();await held;await r.fulfill({response}).catch(()=>{});finished();});
+  await button(page,'Place in '+place.name).click();await intake.getByText(generic,{exact:true}).waitFor();await asking;await page.waitForFunction(()=>document.activeElement?.id==='add-find');
+  const open=async name=>{if(name==='Import CSV')await showTools(page);else if(!await button(page,name).isVisible())await button(page,'Menu').click();await button(page,name).click();await intake.waitFor({state:'hidden'});};
+  const leave=async()=>{await page.getByRole('button',{name:/^Back to (collection|inventory)$/}).filter({visible:true}).click();await intake.waitFor();};
+  const another=async title=>{await button(page,'Add another item').click();await page.locator('#find-title').fill(title);await button(page,'Save item').click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();};
+  let shown=generic,moves=1;
+  if(['Appearance','Manage collections','Import CSV'].includes(next)){await open(next);await leave();}
+  if(next==='a panel left open')await open('Appearance');
+  if(next==='a second copy'){
+   const renamed=place.name+' renamed';await post(context,'storage-locations/'+place.id,{name:renamed,parent_id:null,expected_name:place.name,expected_parent_id:null});
+   await another(`Synthetic second ${width}`);await button(page,'Place in '+place.name).click();shown=`Saved in Comics. This copy is now in ${renamed}.`;moves=2;await intake.getByText(shown,{exact:true}).waitFor();
+  }
+  if(next==='a new unplaced copy'){await another(`Synthetic unplaced ${width}`);shown='Saved in Comics. '+unassigned;}
+  if(next==='Add another item'){await button(page,next).click();await page.locator('#find-title').fill('Late draft');}
+  if(next==='View item'){await button(page,next).click();await page.waitForFunction(()=>document.activeElement?.id==='record-title');}
+  if(next==='Sign out'){if(!await button(page,next).isVisible())await button(page,'Menu').click();await button(page,next).click();await page.waitForURL('**/login');await page.getByLabel('Owner password').waitFor();}
+  await page.waitForTimeout(200);await page.evaluate(()=>{window.focusBefore=document.activeElement;});
+  release();await answered;await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(()=>document.activeElement===window.focusBefore),true,'Focus stays put');
+  if(next==='a panel left open')await leave();
+  if(next==='nothing')shown=`Saved in Comics. This copy is now in ${place.name}.`;
+  if(next==='Add another item'){assert.equal(await page.locator('#find-title').inputValue(),'Late draft');assert.equal(await intake.getByText(/This copy (is now|was placed)/).count(),0);}
+  else if(next==='View item')assert.equal(await intake.isVisible(),false);
+  else if(next==='Sign out')assert.equal(new URL(page.url()).pathname,'/login');
+  else assert.equal(await status(page),shown);
+  assert.equal(await page.getByRole('alert').filter({hasText:/./,visible:true}).count(),0);
+  assert.equal(sent.move,moves);assert.equal(sent.moves.length,moves);assert.equal(sent.item,next==='a second copy'||next==='a new unplaced copy'?2:1);
  });
 
  for(const problem of ['gone','changed','placed elsewhere','dropped','server error'])
