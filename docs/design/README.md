@@ -36,6 +36,17 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 ## Current agreements and unresolved differences
 
+- **2026-12-27 — approved direction by the owner, for the Android app icon only;
+  implemented for review, not released (RAT-30):** the Android app uses the cream
+  rat head on green from
+  [app-icon-PROPOSED.svg](proposals/brand-kit-v2/assets/app-icon-PROPOSED.svg),
+  shape and colors unchanged, for its launcher icon, themed icon and splash screen.
+  The favicon, wordmark, mascot and other kit art remain proposals. The app's own
+  screens (server address, errors) follow the factory theme and After hours with
+  the phone's light or dark setting. Everything else on screen is the web app.
+  Source: [ADR 0014](../decisions/0014-android-shell.md). Remaining work: owner
+  review, signing and release.
+
 - **2026-12-27 — implemented for review, not deployed (RAT-17):** Add an item uses
   Collection then Title, with a closed optional barcode section. All items asks
   for a collection unless finished setup chose an available default. This

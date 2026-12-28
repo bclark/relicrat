@@ -76,6 +76,11 @@ authentication, offline synchronization, versioned public client contracts and
 experience manifests require separate reviewed designs. Do not introduce a
 plugin framework, native project or speculative transport in this web redesign.
 
+The first Android app is an exception to separate repositories. It is a thin
+WebView shell around this web interface, with no domain rules, so it lives in
+[`apps/android`](../../apps/android/README.md). It is built and tested here but not
+released. See [ADR 0014](../decisions/0014-android-shell.md).
+
 The optional [read-only MCP adapter](../../apps/mcp/README.md) is an agent
 client of the private API. It runs over local stdio and uses an owner-issued,
 revocable credential. The core server remains the authority for inventory,
