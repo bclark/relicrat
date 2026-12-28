@@ -7,4 +7,7 @@
     <color name="muted">#C2C9C1</color>
     <color name="accent">#E9C590</color>
     <color name="accent_text">#18251F</color>
+    <!-- The factory error red, turned around for a dark page. -->
+    <color name="error">#FFB4BC</color>
+    <color name="error_page">#43232A</color>
 </resources>

@@ -41,6 +41,12 @@ const routes = {
     <p><a id="second" href="/second">Second page</a>
     <p><a id="bad-gateway" href="/bad-gateway">Bad gateway</a>
     <img id="broken" src="/missing.png"><img id="foreign" src="https://external.example/x.png">`),
+  // Tries to reach the app from inside a frame, then tells the page around it.
+  '/frame': () => page(`<script>
+    const app = window.relicratApp;
+    for (const message of [{kind: 'file', name: 'relicrat-frame.txt', type: 'text/plain', data: 'eA=='}, {kind: 'print'}]) app?.postMessage(JSON.stringify(message));
+    parent.postMessage({origin: self.origin, sent: Boolean(app)}, '*');
+  </script>`),
   '/second': () => page('<p id="second-page">Second</p><button id="print" onclick="print()">Print</button>'),
 };
 for (const port of [38746, 38756]) {
@@ -54,6 +60,12 @@ for (const port of [38746, 38756]) {
     if (url.pathname === '/api/v1/inventory') return response.writeHead(401, {'content-type': 'application/json'}).end('{"detail":"Sign in to continue"}');
     if (url.pathname === '/away') return response.writeHead(302, {location: 'https://external.example/redirected'}).end();
     if (url.pathname === '/attachment') {
+      // mode=hold: the file starts and stays unfinished until the mode changes.
+      if (mode === 'hold') {
+        response.writeHead(200, {'content-type': 'text/csv', 'content-disposition': 'attachment; filename="relicrat-old.csv"'}).write('old');
+        const wait = setInterval(() => { if (mode !== 'hold') { clearInterval(wait); response.end(); } }, 100);
+        return response.on('close', () => clearInterval(wait));
+      }
       if (!request.headers.cookie?.includes('fixture=1')) return response.writeHead(403).end();
       return response.writeHead(200, {'content-type': 'text/csv', 'content-disposition': 'attachment; filename="My export.csv"'}).end('title\nSynthetic\n');
     }

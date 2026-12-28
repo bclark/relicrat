@@ -223,7 +223,7 @@ class SiteTest : AppTest() {
         waitFor("(r => r.top >= 0 && r.bottom <= visualViewport.offsetTop + visualViewport.height + 1)(document.activeElement.getBoundingClientRect())")
     }
 
-    @Test fun settingsKeepThePageContained() {
+    @Test fun settingsAndDirectRequestsAreLimited() {
         launch(FIXTURE)
         waitFor("document.querySelector('#ready')")
         onActivity {

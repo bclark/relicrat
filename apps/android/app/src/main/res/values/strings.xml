@@ -36,6 +36,9 @@
     <string name="stopped_title">The page stopped working</string>
     <string name="stopped">Anything you had not saved may be lost. Open the page again to see what was saved.</string>
 
+    <string name="old_webview_title">Update Android System WebView</string>
+    <string name="old_webview">RelicRat needs a newer version of the part of Android that shows web pages. Update Android System WebView or Chrome in the Play Store, then try again.</string>
+
     <string name="change_title">Change server?</string>
     <string name="change_message">This signs you out in this app and removes its saved data for the current server. Anything you have not saved is lost. Your collection on the server stays as it is.</string>
     <string name="cancel">Cancel</string>
@@ -57,6 +60,5 @@
     <string name="save_failed">The file wasn’t saved. Try again.</string>
     <string name="save_busy">Finish saving the other file first.</string>
     <string name="save_too_large">This file is too large to save from the app. Use a browser instead.</string>
-    <string name="webview_old">Update Android System WebView in the Play Store, then try again.</string>
     <string name="print_failed">Printing isn’t available on this phone.</string>
 </resources>

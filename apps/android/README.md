@@ -60,6 +60,10 @@ adb -s emulator-5580 install -r app/build/outputs/apk/androidTest/debug/app-debu
 ANDROID_SERIAL=emulator-5580 sh test-support/run-tests.sh
 ```
 
+`OldWebViewTest` needs an Android 10 emulator whose WebView was never updated and is
+skipped elsewhere. On that emulator run only it, `KeyboardTest` and
+`ServerCheckTest`: the app refuses to open the site there.
+
 `RELICRAT_DEBUG_RES` makes that one debug build trust the throwaway certificate.
 Release builds trust only the certificates Android ships with.
 

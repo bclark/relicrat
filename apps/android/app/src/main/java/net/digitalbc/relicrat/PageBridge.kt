@@ -1,6 +1,7 @@
 package net.digitalbc.relicrat
 
 import android.webkit.WebView
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -20,9 +21,9 @@ class PageBridge(
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addWebMessageListener(view, "relicratApp", setOf(origin)) { source, message, sender, isMainFrame, _ ->
-                val text = message.data
-                if (isMainFrame && ServerAddress.originOf(sender.toString()) == origin && text != null && text.length <= MAX_MESSAGE) {
-                    receive(source, text)
+                // The type comes before the data: reading a binary message as text throws.
+                if (isMainFrame && ServerAddress.originOf(sender.toString()) == origin && message.type == WebMessageCompat.TYPE_STRING) {
+                    message.data?.takeIf { it.length <= MAX_MESSAGE }?.let { receive(source, it) }
                 }
             }
             WebViewCompat.addDocumentStartJavaScript(view, SCRIPT, setOf(origin))

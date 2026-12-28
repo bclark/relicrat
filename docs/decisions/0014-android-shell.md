@@ -16,7 +16,8 @@ It shows the web app from the server address the owner enters. It holds **no
 domain logic**: no copy, catalog, storage or import rules, no API client, no
 offline data. It supplies only what a browser would supply: the address, the
 session cookie store, file and camera access, saving, printing, dialogs, Back and
-error screens. Only the configured origin loads inside it.
+error screens. Only pages from the configured origin open inside it, also after a
+redirect.
 
 **Why in this repository.** The [overview](../architecture/overview.md) lets
 native clients live elsewhere. That suits clients with their own screens and API
@@ -38,6 +39,19 @@ the page would show a browser bar and use the browser's own cookies.
 - WebView has no `window.print()` and cannot save `blob:` links. One small script
   passes those two requests to the app, from the main frame of the configured
   origin only. No general JavaScript interface is exposed.
+- Direct requests from a page to other origins are refused too. There is one limit:
+  Android asks the app about the first address of an image, script or `fetch`, not
+  about later ones. If the owner's own server redirects such a request to another
+  origin, WebView follows it. A redirected page is still stopped. Closing this gap
+  in the app would mean relaying all of the site's traffic, which could break
+  uploads and downloads, so the owner's server is trusted here.
+- Before the site opens, the app checks that WebView has `AbortSignal.timeout`,
+  `AbortSignal.any` and the two features the script needs. The site uses the first
+  for signing in and the second for barcode and title lookups. Together they mean
+  about version 116. The app checks the functions, not the number, so it accepts
+  every WebView that works. If the site starts to depend on something newer, extend
+  this check. An outdated phone gets a screen that asks for an update, and Android
+  10 stays supported.
 - HTTPS is required, except for `127.0.0.1` and `localhost`, which the documented
   USB setup uses. The app never continues past a certificate error.
 - The app targets Android 16 (API 36). Targeting API 37 blocks home-network

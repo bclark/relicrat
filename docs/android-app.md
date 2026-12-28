@@ -4,8 +4,8 @@
 > app will work once a release exists.
 
 The app shows your own RelicRat full screen on an Android phone. It has no
-collection of its own: everything stays on your server, and nothing is sent
-anywhere else. There are no accounts, ads or usage statistics.
+collection of its own: everything stays on your server, and the app itself sends
+nothing anywhere else. There are no accounts, ads or usage statistics.
 
 ## What you need
 
@@ -13,7 +13,9 @@ anywhere else. There are no accounts, ads or usage statistics.
 - An address for it that your phone can open. It must start with `https://` and
   have a certificate Android trusts, for example through a private Tailscale
   address. See [private phone access](private-phone-access.md).
-- Android 10 or later, with Android System WebView or Chrome kept up to date.
+- Android 10 or later, with Android System WebView or Chrome kept up to date in the
+  Play Store. If it is too old for RelicRat, the app says so before it opens your
+  server.
 
 For testing over a USB cable, `http://127.0.0.1` and `http://localhost` also work
 with `adb reverse`, as in the [Linux install guide](linux-compose-install.md).
@@ -53,6 +55,7 @@ well, use **Sign out** in RelicRat before you change.
   app's Permissions in Android settings.
 - **Files.** Exports and prompts open Android's save screen, where you choose the
   place. Location labels open Android's print screen.
+- **Changing server during a download** forgets the unfinished file.
 - **Links** to other websites open in your browser.
 - **Unsaved work.** Leaving the app with Back or Home keeps the page as it was.
   Android may close the app in the background when it needs memory. The page then

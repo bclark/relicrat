@@ -43,7 +43,8 @@ Keep canonical inputs here once; link to them from future proposal revisions.
   shape and colors unchanged, for its launcher icon, themed icon and splash screen.
   The favicon, wordmark, mascot and other kit art remain proposals. The app's own
   screens (server address, errors) follow the factory theme and After hours with
-  the phone's light or dark setting. Everything else on screen is the web app.
+  the phone's light or dark setting. The errors have their own dark colors there; on
+  the site the error colors stay fixed. Everything else on screen is the web app.
   Source: [ADR 0014](../decisions/0014-android-shell.md). Remaining work: owner
   review, signing and release.
 

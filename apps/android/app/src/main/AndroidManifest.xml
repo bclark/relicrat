@@ -57,7 +57,7 @@
             tools:ignore="MissingClass"
             tools:node="remove" />
 
-        <!-- WebView talks to the owner's server only: no address checks or statistics sent to Google. -->
+        <!-- WebView sends no address checks or statistics to Google. -->
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
     </application>

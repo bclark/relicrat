@@ -15,6 +15,7 @@ import androidx.test.uiautomator.Until
 import java.io.File
 import java.util.regex.Pattern
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -31,6 +32,9 @@ class FilesTest : AppTest() {
 
     // Saving
 
+    private fun waiting() = File(context.cacheDir, "downloads").listFiles().orEmpty().toList()
+    private fun nothingWaits() = waitUntil(message = "Private copy left behind") { waiting().isEmpty() }
+
     /** Saves through the real system dialog and returns what was written. */
     private fun save(name: String): String {
         val field = find(By.res("android", "title").clazz("android.widget.EditText"), 20_000)
@@ -39,7 +43,7 @@ class FilesTest : AppTest() {
         val path = "/sdcard/Download/$name"
         waitUntil(message = "Not saved: $path") { shell("ls $path").trim() == path && shell("cat $path").isNotEmpty() }
         assertTrue(device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 10_000))
-        waitUntil(message = "Private copy left behind") { !File(context.cacheDir, "downloads/waiting").exists() }
+        nothingWaits()
         return shell("cat $path").also { shell("rm $path") }
     }
 
@@ -133,28 +137,149 @@ class FilesTest : AppTest() {
             js("(l => { l.href = URL.createObjectURL(new Blob(['x'])); l.download = 'relicrat-x.txt'; l.click(); return 1; })(document.createElement('a'))")
             find(By.res("android", "title").clazz("android.widget.EditText"))
             waitUntil(message = "Save dialog stayed open") { device.pressBack(); device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 1500) }
-            waitUntil(message = "Private copy left behind") { !File(context.cacheDir, "downloads/waiting").exists() }
+            nothingWaits()
         }
+    }
+
+    /** Offers a file through the page, as the site's export links do. */
+    private fun offer(name: String, text: String) =
+        js("(l => { l.href = URL.createObjectURL(new Blob(['$text'], {type: 'text/plain'})); l.download = '$name'; l.click(); return 1; })(document.createElement('a'))")
+
+    @Test fun anAnswerThatIsNotAnotherAppsDocumentIsNeverWritten() {
+        launch(FIXTURE)
+        waitFor("document.querySelector('#ready')")
+        val own = context.packageName
+        val private = File(context.filesDir, "sentinel").apply { writeText("keep") }
+        val shared = File(context.cacheDir, "photos/sentinel").apply { parentFile!!.mkdirs(); writeText("keep") }
+        val document = stored("relicrat-cancelled.txt", "text/plain", "keep".toByteArray())
+        for ((code, uri) in listOf(
+            Activity.RESULT_CANCELED to document,
+            Activity.RESULT_OK to Uri.fromFile(private),
+            Activity.RESULT_OK to "content://$own.files/photos/sentinel".toUri(),
+            Activity.RESULT_OK to "content://0@$own.files/photos/sentinel".toUri(),
+        )) {
+            val monitor = answering(Intent.ACTION_CREATE_DOCUMENT, code) { Intent().setData(uri) }
+            offer("relicrat-x.txt", "overwritten")
+            finished(monitor)
+            nothingWaits()
+            Thread.sleep(500)
+            assertEquals("$uri", "keep", private.readText())
+            assertEquals("$uri", "keep", shared.readText())
+            assertEquals("$uri", "keep", context.contentResolver.openInputStream(document)!!.use { it.reader().readText() })
+        }
+        val monitor = answering(Intent.ACTION_CREATE_DOCUMENT) { Intent().setData(document) }
+        offer("relicrat-x.txt", "written")
+        finished(monitor)
+        waitUntil(message = "Not written") { context.contentResolver.openInputStream(document)!!.use { it.reader().readText() } == "written" }
+        context.contentResolver.delete(document, null, null)
+        private.delete()
+    }
+
+    private fun changeServerTo(address: String) {
+        shell("am start -a ${MainActivity.CHANGE_SERVER} -n ${context.packageName}/${MainActivity::class.java.name}")
+        text(R.string.change_title)
+        text(R.string.change_server).click()
+        find(By.res(context.packageName, "connect").enabled(true))
+        view("address").text = address
+        view("connect").click()
+        waitFor("document.querySelector('#owner-password')")
+    }
+
+    @Test fun aDownloadFromTheOldServerIsForgotten() {
+        launch(FIXTURE)
+        waitFor("document.querySelector('#ready')")
+        control("hold")
+        tap("document.querySelector('#attachment')")
+        waitUntil(message = "Download did not start") { waiting().isNotEmpty() }
+        changeServerTo(SITE)
+        // The new server's file is offered while the old one is still on its way, and stays when the old one ends.
+        offer("relicrat-new.txt", "new")
+        find(By.res("android", "title").clazz("android.widget.EditText").text("relicrat-new.txt"))
+        control("normal")
+        Thread.sleep(2000)
+        assertEquals("new", save("relicrat-new.txt"))
+        assertNull(device.wait(Until.findObject(By.res("android", "title").clazz("android.widget.EditText")), 2000))
+    }
+
+    @Test fun anOldDownloadThatEndsAfterTheChangeOpensNothing() {
+        launch(FIXTURE)
+        waitFor("document.querySelector('#ready')")
+        control("hold")
+        tap("document.querySelector('#attachment')")
+        waitUntil(message = "Download did not start") { waiting().isNotEmpty() }
+        changeServerTo(SITE)
+        control("normal")
+        assertNull(device.wait(Until.findObject(By.res("android", "title").clazz("android.widget.EditText")), 4000))
+        nothingWaits()
+        offer("relicrat-new.txt", "new")
+        assertEquals("new", save("relicrat-new.txt"))
+    }
+
+    @Test fun changingServersClosesAnOpenSaveDialog() {
+        launch(FIXTURE)
+        waitFor("document.querySelector('#ready')")
+        offer("relicrat-old.txt", "old")
+        find(By.res("android", "title").clazz("android.widget.EditText").text("relicrat-old.txt"))
+        changeServerTo(SITE)
+        nothingWaits()
+        offer("relicrat-new.txt", "new")
+        assertEquals("new", save("relicrat-new.txt"))
+        assertEquals("", shell("find /sdcard/Download -name relicrat-old*").trim())
+    }
+
+    @Test fun aSaveDialogSurvivesTheActivityBeingRecreated() {
+        launch(FIXTURE)
+        waitFor("document.querySelector('#ready')")
+        offer("relicrat-kept.txt", "kept")
+        find(By.res("android", "title").clazz("android.widget.EditText"))
+        val before = onActivity { it.recreate(); System.identityHashCode(it) }
+        waitUntil(message = "Not recreated") { onActivity { System.identityHashCode(it) } != before }
+        assertEquals("kept", save("relicrat-kept.txt"))
+        waitFor("document.querySelector('#ready')")
+        offer("relicrat-next.txt", "next")
+        assertEquals("next", save("relicrat-next.txt"))
     }
 
     @Test fun messagesFromElsewhereAreIgnored() {
         launch(FIXTURE)
         waitFor("document.querySelector('#ready')")
         js("['', '{}', 'null', '[]', '{\"kind\":\"other\"}', '{\"kind\":3}'].forEach(m => relicratApp.postMessage(m)) || 1")
-        js("(f => { document.body.append(f); window.inner = typeof f.contentWindow.relicratApp; window.innerPrint = f.contentWindow.print === window.print; return 1; })(document.createElement('iframe'))")
-        assertEquals(false, js("window.innerPrint"))
-        js("relicratApp.postMessage(JSON.stringify({kind: 'too-large'})) || 1")
-        Thread.sleep(1000)
+        // One frame of the same server, and one whose origin is not the server's.
+        js("(() => { window.answers = []; addEventListener('message', e => answers.push(e.data)); " +
+            "for (const sandbox of [null, 'allow-scripts']) { const f = document.createElement('iframe'); " +
+            "if (sandbox) f.setAttribute('sandbox', sandbox); f.src = '/frame'; document.body.append(f); } return 1; })()")
+        waitFor("window.answers.length === 2")
+        assertEquals(true, js("answers.some(a => a.origin === location.origin && a.sent)"))
+        assertEquals(true, js("answers.some(a => a.origin === 'null')"))
+        nothingOpened()
+        // The same request from the page itself works, so the frames were refused and not just mistaken.
+        js("relicratApp.postMessage(JSON.stringify({kind: 'file', name: 'relicrat-frame.txt', type: 'text/plain', data: 'eA=='})) || 1")
+        assertEquals("x", save("relicrat-frame.txt"))
+    }
+
+    private fun nothingOpened() {
+        assertFalse(device.wait(Until.hasObject(By.pkg(Pattern.compile("com.android.printspooler|.*documentsui"))), 3000))
+        assertTrue(waiting().isEmpty())
+    }
+
+    @Test fun binaryMessagesAreIgnored() {
+        launch(FIXTURE)
         waitFor("document.querySelector('#ready')")
+        js("window.kept = true")
+        js("relicratApp.postMessage(new ArrayBuffer(8)) || 1")
+        nothingOpened()
+        assertEquals(true, js("window.kept"))
+        offer("relicrat-after.txt", "after")
+        assertEquals("after", save("relicrat-after.txt"))
     }
 
     // Choosing
 
-    private fun answering(action: String, answer: (Intent) -> Intent?): ActivityMonitor = object : ActivityMonitor() {
+    private fun answering(action: String, code: Int = Activity.RESULT_OK, answer: (Intent) -> Intent?): ActivityMonitor = object : ActivityMonitor() {
         override fun onStartActivity(intent: Intent): ActivityResult? {
             if (intent.action != action) return null
             val data = answer(intent)
-            return ActivityResult(if (data == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, data)
+            return ActivityResult(if (data == null) Activity.RESULT_CANCELED else code, data)
         }
     }.also { instrumentation.addMonitor(it) }
 
@@ -273,8 +398,16 @@ class FilesTest : AppTest() {
         launch(FIXTURE)
         waitFor("document.querySelector('#ready')")
         js("(i => { i.type = 'file'; i.id = 'file'; document.body.prepend(i); return 1; })(document.createElement('input'))")
-        for (address in listOf("content://${context.packageName}.files/photos/x.jpg", "file:///data/data/${context.packageName}/shared_prefs/server.xml")) {
-            val monitor = answering(Intent.ACTION_GET_CONTENT) { Intent().setData(address.toUri()) }
+        File(context.cacheDir, "photos").mkdirs()
+        File(context.cacheDir, "photos/x.jpg").writeText("private")
+        val document = stored("relicrat-cancelled.csv", "text/csv", "title".toByteArray())
+        for ((code, address) in listOf(
+            Activity.RESULT_OK to "content://${context.packageName}.files/photos/x.jpg",
+            Activity.RESULT_OK to "content://0@${context.packageName}.files/photos/x.jpg",
+            Activity.RESULT_OK to "file:///data/data/${context.packageName}/shared_prefs/server.xml",
+            Activity.RESULT_CANCELED to "$document",
+        )) {
+            val monitor = answering(Intent.ACTION_GET_CONTENT, code) { Intent().setData(address.toUri()) }
             tap("document.querySelector('#file')")
             finished(monitor)
             Thread.sleep(1500)

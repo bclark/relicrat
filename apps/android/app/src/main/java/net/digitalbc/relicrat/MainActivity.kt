@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         CERTIFICATE(R.string.certificate_title, R.string.certificate),
         SERVER(R.string.server_error_title, R.string.server_error),
         STOPPED(R.string.stopped_title, R.string.stopped),
+        OLD_WEBVIEW(R.string.old_webview_title, R.string.old_webview),
     }
 
     sealed interface Screen {
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
     private var popup: WebView? = null
 
     private val main = Handler(Looper.getMainLooper())
-    private val background = Executors.newSingleThreadExecutor()
+    private val background = Executors.newCachedThreadPool()
     private val downloads by lazy { Downloads(applicationContext) }
     private val photos by lazy { File(cacheDir, "photos") }
     private val settings by lazy { getSharedPreferences("server", MODE_PRIVATE) }
@@ -98,8 +99,7 @@ class MainActivity : ComponentActivity() {
         fail(Problem.TIMEOUT)
     }
 
-    private var saving = false
-    private var saveDialogOpen = false
+    private var save: Save? = null
     private var fileAnswer: ValueCallback<Array<Uri>>? = null
     private var photo: File? = null
     private var cameraAnswer: ((Boolean) -> Unit)? = null
@@ -117,20 +117,15 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val chooseFiles = registerForActivityResult(ChooseFiles()) { chosen ->
-        // Another app must not be able to name this app's own private files.
-        answerFiles(chosen.filter { it.scheme == "content" && it.authority != "$packageName.files" })
+        answerFiles(chosen.filter { it.isFromAnotherApp(packageName) })
     }
-    private val saveFile = registerForActivityResult(SaveFile(), ::saveChosen)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        // A new page has no photos in use, and a file waits only for a save dialog that is still open.
+        // A new page has no photos in use.
         photos.deleteRecursively()
-        saving = savedInstanceState?.getBoolean(SAVING) ?: false
-        saveDialogOpen = saving
-        if (!saving) downloads.discard()
 
         pages = FrameLayout(this)
         cover = FrameLayout(this)
@@ -145,6 +140,7 @@ class MainActivity : ComponentActivity() {
         })
 
         origin = settings.getString(ORIGIN, null)?.let { (ServerAddress.parse(it) as? ServerAddress.Result.Valid)?.origin }
+        resumeSave(savedInstanceState)
         if (origin == null) {
             show(Screen.Setup(savedInstanceState?.getString(TYPED).orEmpty()))
         } else {
@@ -180,13 +176,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(SAVING, saveDialogOpen)
+        save?.takeIf { it.dialogOpen }?.let {
+            outState.putString(SAVE_ID, it.id)
+            outState.putString(SAVE_ORIGIN, it.origin)
+        }
         (screen as? Screen.Setup)?.let { outState.putString(TYPED, it.text) }
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         answerFiles(emptyList())
+        // An open save dialog answers the next activity, which then needs the file.
+        if (isFinishing || save?.dialogOpen != true) dropSave()
         closePopup()
         removeSite()
         background.shutdown()
@@ -354,6 +355,7 @@ class MainActivity : ComponentActivity() {
         settings.edit { remove(ORIGIN) }
         getSystemService(ShortcutManager::class.java)?.removeAllDynamicShortcuts()
         answerFiles(emptyList())
+        dropSave()
         closePopup()
         site?.clearCache(true)
         removeSite()
@@ -382,7 +384,24 @@ class MainActivity : ComponentActivity() {
             site = it
             pages.addView(it, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        if (view.url == null) view.loadUrl("$address/") else view.reload()
+        if (view.url != null) return view.reload()
+        ifCurrent(view) { load(view, address) }
+    }
+
+    private fun load(view: WebView, address: String) = view.loadUrl("$address/")
+
+    /**
+     * The site gives every request a time limit through these two functions. Without the first nobody can sign in,
+     * without the second barcode and title lookups fail. Asking for them, not for a version number, lets every
+     * WebView in that works, whoever built it.
+     */
+    private fun ifCurrent(view: WebView, proceed: () -> Unit) {
+        view.evaluateJavascript("typeof AbortSignal.timeout === 'function' && typeof AbortSignal.any === 'function'") { answer ->
+            if (view !== site) return@evaluateJavascript
+            if (answer == "true" && PageBridge.available()) return@evaluateJavascript proceed()
+            removeSite()
+            fail(Problem.OLD_WEBVIEW)
+        }
     }
 
     private fun opened() {
@@ -412,7 +431,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled") // The owner's own site needs it, and only that origin loads.
+    @SuppressLint("SetJavaScriptEnabled") // The owner's own site needs it, and only its pages open here.
     private fun newWebView(address: String, client: SiteClient): WebView = WebView(this).apply {
         setBackgroundColor(getColor(R.color.page))
         settings.apply {
@@ -434,9 +453,18 @@ class MainActivity : ComponentActivity() {
         webViewClient = client
         webChromeClient = SiteChrome(address)
         setDownloadListener { url, _, _, _, _ -> download(this, url, address) }
-        PageBridge(address, ::printPage, ::offerFile) { tooLarge ->
+        PageBridge(address, ::printPage, { name, type, data -> prepare(address, null) { keep(it, name, type, data) } }) { tooLarge ->
             toast(if (tooLarge) R.string.save_too_large else R.string.save_failed)
         }.install(this)
+        val reveal = Runnable { evaluateJavascript(REVEAL_FIELD, null) }
+        addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val resized = right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop
+            if (resized && ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                removeCallbacks(reveal)
+                // The page takes on its new size a moment later.
+                postDelayed(reveal, 250)
+            }
+        }
     }
 
     private fun removeSite() {
@@ -497,6 +525,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        /** Refuses direct requests to other origins. Android doesn't ask again when the server redirects a part of a page. See ADR 0014. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             if (request.isForMainFrame) opening = url
@@ -694,53 +723,76 @@ class MainActivity : ComponentActivity() {
 
     private fun download(view: WebView, url: String, address: String) {
         if (view === popup && view.visibility != View.VISIBLE) closePopup()
-        when {
-            ServerAddress.originOf(url) == address -> prepare(R.string.downloading) { fetch(url) }
-            url.startsWith("blob:") && !PageBridge.available() -> toast(R.string.webview_old)
-            else -> toast(R.string.save_failed)
-        }
+        if (ServerAddress.originOf(url) == address) prepare(address, R.string.downloading) { fetch(it, url) } else toast(R.string.save_failed)
     }
 
-    private fun offerFile(name: String, type: String, base64: String) = prepare(null) { keep(name, type, base64) }
-
-    private fun prepare(notice: Int?, get: Downloads.() -> Downloads.Offer) {
-        if (saving) return toast(R.string.save_busy)
-        saving = true
+    private fun prepare(address: String, notice: Int?, get: Downloads.(Save) -> Downloads.Offer) {
+        if (address != origin) return
+        if (save != null) return toast(R.string.save_busy)
+        val current = Save(address)
+        save = current
         notice?.let(::toast)
         background.execute {
-            val offer = runCatching { downloads.get() }
+            val offer = runCatching { downloads.get(current) }
+            // Dropping removes the file too, but this thread may have written it after that.
+            if (current.dropped) downloads.discard(current)
             main.post {
-                if (isDestroyed) return@post
+                if (current !== save) return@post
                 offer.onSuccess {
+                    current.dialogOpen = true
                     try {
-                        saveDialogOpen = true
-                        saveFile.launch(it)
+                        saveDialog(current).launch(it)
                     } catch (_: ActivityNotFoundException) {
-                        saveChosen(null)
+                        dropSave()
                         toast(R.string.no_app)
                     }
                 }.onFailure {
-                    saveChosen(null)
+                    dropSave()
                     toast(if (it is Downloads.TooLarge) R.string.save_too_large else R.string.save_failed)
                 }
             }
         }
     }
 
-    private fun saveChosen(destination: Uri?) {
-        saveDialogOpen = false
-        if (destination == null) {
-            downloads.discard()
-            saving = false
-            return
+    /** Each save has its own key, so a late answer can't be taken for the answer to a newer one. */
+    private fun saveDialog(current: Save): ActivityResultLauncher<Downloads.Offer> =
+        activityResultRegistry.register("save-${current.id}", SaveFile()) { saveChosen(current, it) }
+
+    /** After Android recreated the app under an open save dialog, its answer still arrives here. */
+    private fun resumeSave(state: Bundle?) {
+        val id = state?.getString(SAVE_ID)
+        if (id != null && origin != null && state.getString(SAVE_ORIGIN) == origin) {
+            save = Save(origin.orEmpty(), id).apply { dialogOpen = true }
         }
+        downloads.discardAllBut(save)
+        save?.let(::saveDialog)
+    }
+
+    private fun saveChosen(current: Save, destination: Uri?) {
+        if (current !== save) return
+        current.dialogOpen = false
+        if (destination == null) return dropSave()
+        if (!destination.isFromAnotherApp(packageName)) {
+            dropSave()
+            return toast(R.string.save_failed)
+        }
+        current.writing = true
         background.execute {
-            val result = runCatching { downloads.saveTo(destination) }
+            val result = runCatching { downloads.saveTo(current, destination) }
             main.post {
-                saving = false
-                if (!isDestroyed) toast(if (result.isSuccess) R.string.saved else R.string.save_failed)
+                if (current !== save) return@post
+                save = null
+                toast(if (result.isSuccess) R.string.saved else R.string.save_failed)
             }
         }
+    }
+
+    /** Forgets the current file. Whatever still arrives for it is ignored without a word. */
+    private fun dropSave() {
+        val current = save ?: return
+        save = null
+        current.dropped = true
+        if (!current.writing) downloads.discard(current)
     }
 
     private fun printPage(view: WebView) {
@@ -759,8 +811,16 @@ class MainActivity : ComponentActivity() {
         const val CHANGE_SERVER = "net.digitalbc.relicrat.CHANGE_SERVER"
         private const val ORIGIN = "origin"
         private const val CAMERA_REFUSED = "camera_refused"
-        private const val SAVING = "saving"
+        private const val SAVE_ID = "save_id"
+        private const val SAVE_ORIGIN = "save_origin"
         private const val TYPED = "typed"
+        /** Turning the phone with the keyboard open can leave the field being typed in below the keyboard. */
+        private const val REVEAL_FIELD = """(() => {
+            const field = document.activeElement;
+            if (!field || !field.matches('input, textarea, select, [contenteditable]')) return;
+            const box = field.getBoundingClientRect();
+            if ((box.top < 0 || box.bottom > innerHeight) && box.height <= innerHeight) field.scrollIntoView({block: 'center'});
+        })()"""
         private const val OPENING_LIMIT_MS = 30_000L
     }
 }
