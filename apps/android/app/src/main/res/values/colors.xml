@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The approved factory theme: packages/themes/relicrat-default.json. -->
+<resources>
+    <color name="page">#F7F3E9</color>
+    <color name="paper">#FFFFFF</color>
+    <color name="ink">#302B28</color>
+    <color name="muted">#595650</color>
+    <color name="accent">#823B3D</color>
+    <color name="accent_text">#FFFFFF</color>
+    <color name="error">#8D2433</color>
+    <color name="error_page">#FFF1F2</color>
+    <color name="icon_background">#29483E</color>
+</resources>

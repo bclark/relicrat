@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">RelicRat</string>
+
+    <string name="setup_title">Connect to your RelicRat</string>
+    <string name="setup_help">Enter the address you use to open RelicRat in a browser. This app shows the collection kept on your own server and has none of its own.</string>
+    <string name="setup_label">Server address</string>
+    <string name="connect">Connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="opening">Opening RelicRat…</string>
+
+    <string name="address_empty">Enter your server address.</string>
+    <string name="address_scheme">Use an address that starts with https://.</string>
+    <string name="address_cleartext">This address must start with https://. Only 127.0.0.1 and localhost can use http://.</string>
+    <string name="address_credentials">Leave out the user name and password. You sign in after connecting.</string>
+    <string name="address_extra">Enter only the server part of the address, without anything after the name or port number.</string>
+    <string name="address_invalid">This address isn’t valid. Check it for typing mistakes.</string>
+
+    <string name="not_relicrat">Something answered at this address, but it isn’t RelicRat. Check the address and port number.</string>
+    <string name="wrong_address">RelicRat answered, but it expects a different address. Enter exactly the address you use in a browser.</string>
+    <string name="not_ready">RelicRat answered, but it isn’t ready. Check it on the computer that runs it, then try again.</string>
+
+    <string name="try_again">Try again</string>
+    <string name="change_server">Change server</string>
+    <string name="server_line">Server: %1$s</string>
+    <string name="unknown_host_title">Your server can’t be found</string>
+    <string name="unknown_host">Check that this phone is online and connected to your private network, for example through Tailscale. Then check the address.</string>
+    <string name="unreachable_title">Your server can’t be reached</string>
+    <string name="unreachable">Check that RelicRat is running and that this phone is connected to your private network. Then try again.</string>
+    <string name="timeout_title">Your server took too long to answer</string>
+    <string name="timeout">Check your connection and that RelicRat is running, then try again.</string>
+    <string name="certificate_title">This connection isn’t secure</string>
+    <string name="certificate">The app couldn’t confirm that this is your server, so nothing was opened. Its certificate may have expired or belong to another address. Check the certificate on the server, then try again.</string>
+    <string name="server_error_title">RelicRat isn’t available</string>
+    <string name="server_error">Your server answered, but RelicRat didn’t open. Check that it is running, then try again.</string>
+    <string name="stopped_title">The page stopped working</string>
+    <string name="stopped">Anything you had not saved may be lost. Open the page again to see what was saved.</string>
+
+    <string name="old_webview_title">Update Android System WebView</string>
+    <string name="old_webview">RelicRat needs a newer version of the part of Android that shows web pages. Update Android System WebView or Chrome in the Play Store, then try again.</string>
+
+    <string name="change_title">Change server?</string>
+    <string name="change_message">This signs you out in this app and removes its saved data for the current server. Anything you have not saved is lost. Your collection on the server stays as it is.</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+
+    <string name="take_photo">Take a photo</string>
+    <string name="choose_photo">Choose from gallery</string>
+    <string name="add_photo">Add a photo</string>
+    <string name="camera_off_title">The camera is off for RelicRat</string>
+    <string name="camera_off">Turn on Camera under Permissions in Android settings, then try again.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="not_now">Not now</string>
+    <string name="camera_denied">Allow the camera to take a photo here, or choose one from the gallery.</string>
+
+    <string name="no_app">No app on this phone can open that.</string>
+    <string name="page_failed">That page couldn’t be opened. Check your connection and try again.</string>
+    <string name="downloading">Downloading…</string>
+    <string name="saved">Saved</string>
+    <string name="save_failed">The file wasn’t saved. Try again.</string>
+    <string name="save_busy">Finish saving the other file first.</string>
+    <string name="save_too_large">This file is too large to save from the app. Use a browser instead.</string>
+    <string name="print_failed">Printing isn’t available on this phone.</string>
+</resources>

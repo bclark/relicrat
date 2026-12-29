@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The After hours companion theme. -->
+<resources>
+    <color name="page">#18251F</color>
+    <color name="paper">#203028</color>
+    <color name="ink">#F7F3E9</color>
+    <color name="muted">#C2C9C1</color>
+    <color name="accent">#E9C590</color>
+    <color name="accent_text">#18251F</color>
+    <!-- The factory error red, turned around for a dark page. -->
+    <color name="error">#FFB4BC</color>
+    <color name="error_page">#43232A</color>
+</resources>
