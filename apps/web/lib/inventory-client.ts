@@ -102,13 +102,19 @@ export function openLogin() {
 }
 
 // A screen kept in memory reads nothing when it is shown again, so ask in the background whether the session still
-// stands. Only a 401 acts on the answer; a failed read changes nothing. Quick presses share one question.
-let sessionCheck: ReturnType<typeof setTimeout> | undefined;
+// stands. Only a 401 acts on the answer; a failed read changes nothing. Quick presses share one question, and
+// presses while it is unanswered share that one too. `askAgain` offers sign-in again after a stay.
+let sessionCheck: ReturnType<typeof setTimeout> | undefined, checking = false, asked = false;
 export function checkSession(askAgain = false) {
+  if (askAgain) { openingLogin = false; asked = true; }
+  if (checking) return;
   clearTimeout(sessionCheck);
-  sessionCheck = setTimeout(() => {
-    if (askAgain) openingLogin = false;
-    api('collection-settings').catch(() => {});
+  sessionCheck = setTimeout(async () => {
+    checking = true; asked = false;
+    try { await api('collection-settings'); } catch { /* Only a 401 matters, and it has opened sign-in. */ }
+    checking = false;
+    // Asked for during a check that could not settle it, so check once more.
+    if (asked && signedOut && !openingLogin) checkSession();
   }, 200);
 }
 

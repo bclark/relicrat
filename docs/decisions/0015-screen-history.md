@@ -111,12 +111,23 @@ extra entry is added to catch this, because it would stop people from leaving th
 
 - A kept screen reads nothing when it is shown again. Back, Forward, opening a kept item
   or panel, and returning to the tab therefore ask the API for the collection settings
-  in the background. Quick presses share one request.
+  in the background. Quick presses share one request, and so do presses while a slow
+  request is unanswered.
 - The screen stays while the request runs. A failed request or a server error changes
   nothing. A 401 uses the existing expired-session handling: words are removed, sign-in
   opens, and the page is hidden while it loads.
 - If unsaved work makes the browser ask first and the collector stays, that screen stays
   so its text can be copied. No other screen opens until someone is signed in again.
+- That rule is in `lib/navigation.ts`. Controls that go back use `navigation.up`. Every
+  other control that shows another screen, list or record uses `navigation.open`. When
+  the session is over, both leave the screen as it is and check again, which offers
+  sign-in or lifts the rule. A new control that opens a screen must use one of them.
+- One exception: while an Add an item save is running or unclear, the RelicRat link
+  returns to that draft, as it does with a session. Staying is for rescuing unsaved work,
+  and this draft may be behind another screen. The exception is part of `navigation.open`,
+  which then shows only that draft as it was left. It cannot open a new form, a record, a
+  list or a panel. An ordinary unsaved draft has no such link, with or without a session.
+- Menus, forms and sections of the current screen still open and close.
 
 ## Why the History API directly
 

@@ -420,6 +420,7 @@ for(const width of [412,800,1440])for(const kind of ['copy','new item'])test(`qu
   await press(page,times,gap);await it.at(address);await poll(()=>page.evaluate(()=>history.state.relicrat.index),at=>at===depth,`${times} presses ${gap} ms apart`);
  }
  assert.ok(it.asked.every(asked=>kind==='copy'&&asked[1]===stillRunning[1]),JSON.stringify(it.asked));
+ if(kind==='copy')assert.ok(it.asked.length,'the collector was told to stay');
  save.finish();await poll(async()=>(await it.api.get('inventory?limit=5&offset=0&q='+encodeURIComponent(title))).length,n=>n===1,'the save finished');assert.equal(save.sent,1);
 });
 
@@ -474,6 +475,104 @@ test('unsaved work survives an expired session, and no other screen is shown unt
  await it.back();await poll(()=>it.asked.length,n=>n===2,'asked again');await it.at(item);assert.equal(await rows(it).count(),0);
  await it.button('Continue editing').tap();assert.equal(await box.inputValue(),'Only copy of this text');
  await page.waitForTimeout(300);it.answer=true;await it.button('Back to item').tap();await it.back();await page.waitForURL(url=>url.pathname==='/login');
+});
+
+// A copy with an unsaved title, open or behind another screen, whose session has ended. The collector chose to stay.
+// `check` decides how each later session check is answered.
+async function stayedSignedOut(t,width,open=async()=>{}){
+ const it=await phone(t,{viewport:{width,height:915}}),{page}=it;it.checks=0;it.running=0;it.most=0;it.check=route=>route.continue();
+ await page.goto(base+recordsList+'&show=copies');await rows(it).nth(8).waitFor();await rows(it).nth(6).tap();await it.at(/item=/);
+ it.box=(await openEdit(it)).getByRole('textbox').first();await it.box.fill('Only copy of this text');await it.button('Back to item').tap();
+ // Appearance has been read, so only the ended session keeps it closed later.
+ await openPanel(it,'Appearance');await it.button('Preview theme').waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await it.at(/item=/);
+ await open(it);await page.waitForLoadState('networkidle');await settled(page);
+ await page.route(url=>url.pathname==='/api/v1/collection-settings',async route=>{it.checks++;it.most=Math.max(it.most,++it.running);try{await it.check(route);}finally{it.running--;}});
+ it.answer=false;await it.context.clearCookies();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await poll(()=>it.asked.length,n=>n===1,'the browser asks before sign-in');assert.equal(it.asked[0][0],'beforeunload');await settled(page);it.asked.length=0;it.checks=0;return it;
+}
+const shownNow=it=>it.page.evaluate(()=>[location.search,document.querySelector('.collection-journey').innerText]);
+for(const width of [412,1440])test(`after a 401 and Stay, Menu and Appearance keep the draft on screen until someone signs in, at ${width}px`,async t=>{
+ const it=await stayedSignedOut(t,width),{page}=it,item=it.address();
+ const appearance=async()=>{if(width<760&&!await it.button('Appearance').isVisible())await it.button('Menu').tap();await it.button('Appearance').tap();};
+ const refused=async()=>{await settled(page);assert.equal(it.address(),item);assert.equal(await it.button('Preview theme').isVisible(),false);assert.equal(await page.locator('#record-title').isVisible(),true);};
+ // Slow, then the network fails. Presses during the check share it, and one more check answers them.
+ let answer;it.check=async route=>{await new Promise(resolve=>{answer=resolve;});return route.abort('failed');};
+ await appearance();await poll(()=>it.checks,n=>n===1,'it checks again');await refused();for(let i=0;i<2;i++){await appearance();await refused();}
+ assert.equal(it.checks,1);it.check=route=>route.abort('failed');answer();await poll(()=>it.checks,n=>n===2,'the presses are not lost');await page.waitForTimeout(500);await refused();
+ assert.deepEqual([it.checks,it.most,it.asked.length],[2,1,0],'a failure signs nobody out and is not repeated');
+ // The draft can still be opened, edited and closed on this screen.
+ await it.button('Continue editing').tap();assert.equal(await it.box.inputValue(),'Only copy of this text');await it.box.fill('Edited after the session ended');
+ // The form's own suggestions are refused too. That question is dismissed like the first.
+ await page.waitForTimeout(500);it.asked.length=0;it.answer=true;await it.back();await it.at(item);assert.equal(await it.box.isVisible(),false);assert.match(it.asked[0][1],/If you leave, they are kept/);it.answer=false;it.asked.length=0;
+ if(width<760){await it.button('Menu').tap();await it.back();await settled(page);assert.equal(await it.button('Appearance').isVisible(),false);}
+ // Still signed out: sign-in is offered again, once.
+ it.check=route=>route.continue();await appearance();await poll(()=>it.asked.length,n=>n===1,'sign-in is offered again');await refused();assert.deepEqual(it.asked.map(([type])=>type),['beforeunload']);
+ // Signed in again in another tab.
+ await client(it.context);await appearance();await poll(()=>it.running,n=>n===0,'the check is answered');await page.waitForTimeout(500);await refused();
+ await appearance();await it.at('/?screen=appearance');await it.button('Preview theme').waitFor();assert.equal(it.asked.length,1);
+ await it.back();await it.at(item);await it.button('Continue editing').tap();assert.equal(await it.box.inputValue(),'Edited after the session ended');
+});
+
+test('after a 401 and Stay, no control on a list, a location or a settings screen shows anything else',async t=>{
+ // Each control is used on its own, and everything on screen must stay as it was.
+ const tries={
+  list:{open:async it=>{await it.page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await it.at(/screen=items|^\/$/);},controls:{
+   'the same copy':it=>rows(it).nth(6),'another copy':it=>rows(it).nth(2),'another collection':it=>it.page.locator('.collection-sidebar [data-collection="comic"]'),'All items':it=>it.page.locator('.collection-sidebar [data-collection=""]'),
+   'Browse locations':it=>it.button('Browse locations'),'Add an item':it=>it.button('Add an item'),Appearance:it=>it.button('Appearance'),'Manage collections':it=>it.button('Manage collections'),
+   'Select copies to move':it=>it.button('Select copies to move'),Next:it=>it.button('Next'),Search:it=>it.button('Search'),
+   'Browse view':it=>it.page.getByLabel('Browse view').selectOption('groups'),'Sort copies':it=>it.page.getByLabel('Sort copies').selectOption('title')}},
+  results:{open:async it=>{await it.page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await rows(it).nth(6).waitFor();await it.page.getByLabel('Find a copy').fill('History record '+run);await it.button('Search').tap();await it.at(/searched=1/);await rows(it).nth(6).waitFor();},controls:{
+   'an empty search':it=>it.button('Search'),'Clear search':it=>it.button('Clear search')}},
+  groups:{open:async it=>{await it.page.locator('.collection-sidebar [data-collection="record"]').tap();await it.page.getByLabel('Browse view').selectOption('groups');await it.page.getByRole('button',{name:/Paper Tides/}).first().waitFor();},controls:{
+   'a group':it=>it.page.getByRole('button',{name:/Paper Tides/}).first()}},
+  location:{open:async it=>{await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);await it.button(seed.box.name).waitFor();},controls:{
+   'a location inside':it=>it.button(seed.box.name),'All locations':it=>it.button('All locations'),'Check contents':it=>it.button('Check contents'),'Add an item here':it=>it.button('Add an item to '+seed.room.name)}},
+  locations:{open:async it=>{await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).waitFor();},controls:{
+   'a location':it=>it.button(seed.room.name),Unassigned:it=>it.page.getByRole('button',{name:/^Unassigned/}).first()}},
+  settings:{open:async it=>{await it.button('Manage collections').tap();await it.at('/?screen=manage');await it.button('Start new collection').waitFor();},controls:{
+   'Start new collection':it=>it.button('Start new collection'),'Entry preferences':it=>it.button('Entry preferences').first(),'New-item defaults':it=>it.button('New-item defaults and supported types'),
+   'Browse collection':it=>it.button('Browse collection').first(),'a collection':it=>it.page.locator('.management-navigation [data-collection="comic"]'),Appearance:it=>it.button('Appearance'),'Back to inventory':it=>it.button('Back to inventory')}},
+ };
+ for(const [screen,{open,controls}] of Object.entries(tries)){
+  const it=await stayedSignedOut(t,1440,open),{page}=it;it.check=route=>route.abort('failed');
+  if(screen==='list')await page.getByLabel('Find a copy').fill('Lantern');
+  const before=await shownNow(it);
+  if(screen==='results')await page.getByLabel('Find a copy').fill('');
+  for(const [name,control] of Object.entries(controls)){
+   it.checks=0;const target=await control(it);if(target?.tap)await target.tap();await poll(()=>it.checks,n=>n===1,`${name} on ${screen} checks the session`);await page.waitForTimeout(100);
+   assert.deepEqual(await shownNow(it),before,`${name} on ${screen}`);
+  }
+  assert.deepEqual(it.asked,[],screen);await it.context.close();
+ }
+});
+
+for(const width of [412,1440])for(const state of ['unclear','running'])test(`after a 401 and Stay, RelicRat returns to the ${state} Add an item save and to nothing else at ${width}px`,async t=>{
+ const it=await phone(t,{viewport:{width,height:915}}),{page}=it;await page.goto(base+recordsList+'&show=copies');await rows(it).nth(8).waitFor();
+ // A record and Appearance have been read before, so only the ended session keeps them closed later.
+ await rows(it).nth(3).tap();await it.at(/item=/);const record=await page.locator('#record-title').innerText();await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await rows(it).nth(8).waitFor();
+ await openPanel(it,'Appearance');await it.button('Preview theme').waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await rows(it).nth(8).waitFor();
+ await it.button('Add an item').tap();await it.at(/screen=add/);const save=await holdSave(page,'/api/v1/inventory'),title='Rescued '+randomUUID();
+ await page.locator('#find-title').fill(title);await page.locator('.item-intake button[type="submit"].primary').tap();await poll(()=>save.sent,n=>n===1,'the save was sent');
+ const draft=page.locator('.item-intake');
+ if(state==='unclear'){save.finish('lost');await draft.getByText('Saving needs confirmation.',{exact:false}).waitFor();await draft.getByRole('button',{name:/^Back to /}).tap();await rows(it).nth(8).waitFor();}
+ else await openPanel(it,'Appearance');
+ await page.waitForTimeout(500);const list=it.address();
+ it.answer=false;await it.context.clearCookies();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await poll(()=>it.asked.length,n=>n===1,'the browser asks before sign-in');await settled(page);
+ const read=[];page.on('response',r=>{if(r.url().includes('/api/v1/')&&r.ok())read.push(r.url());});
+ const appearance=async()=>{if(width<760&&!await page.locator('#appearance-control').isVisible())await it.button('Menu').tap();await page.locator('#appearance-control').tap();await page.waitForTimeout(400);};
+ // The row is pressed by script, because it is covered once the draft is back.
+ const openRecord=async()=>{await page.locator('.copy-row').nth(3).evaluate(row=>row.click());await page.waitForTimeout(400);};
+ const closed=async address=>{assert.equal(it.address(),address);assert.equal(await page.locator('#record-title').isVisible(),false);if(address!=='/?screen=appearance')assert.equal(await it.button('Preview theme').isVisible(),false);};
+ await appearance();await closed(list);if(state==='unclear'){await openRecord();await closed(list);}
+ await page.getByRole('link',{name:'RelicRat',exact:true}).tap();await it.at(/screen=add/);const add=it.address();
+ assert.equal(await draft.isVisible(),true);assert.equal(await page.locator('#find-title').inputValue(),title);
+ if(state==='unclear')assert.equal(await draft.getByText('Saving needs confirmation.',{exact:false}).isVisible(),true);
+ // Only the draft is on show: no copies, no record, and nothing was read for it.
+ await page.waitForTimeout(500);assert.equal(await rows(it).count(),0);assert.ok(!(await page.locator('main').innerText()).includes(record));assert.doesNotMatch(await page.locator('main').innerText(),/History record/);
+ await it.shot(`history-rescued-${state}-${width}`);
+ await appearance();await closed(add);await openRecord();await closed(add);await it.back();await settled(page);await closed(add);
+ assert.equal(await page.locator('#find-title').inputValue(),title);assert.deepEqual(read,[]);assert.equal(save.sent,1);
+ if(state==='running')save.finish('lost');
 });
 
 test('drafts inside Move, Add photo and More on a location count as unsaved',async t=>{

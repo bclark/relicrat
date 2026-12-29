@@ -170,6 +170,8 @@ type Hooks = {
   moved?: (previous: Route|null) => void;
   // True when nobody is signed in any more, so no other screen may be shown. It asks for sign-in itself.
   ended?: () => boolean;
+  // Shows the Add an item draft whose save is running or unclear, and nothing else. Does nothing without one.
+  rescue?: () => void;
 };
 const QUIET = 60, LOST = 1000, DRAWN = 250, TRAIL = 50, WORDS_KEPT = 200;
 const actions = ['input','keydown','pointerdown','click'];
@@ -463,6 +465,14 @@ export function createNavigation() {
     set(next: { route: Route; extra: Extra }|null, isWide: boolean) {
       if (wide !== isWide) { wide = isWide; replacing = true; }
       view = next; clearTimeout(drawing); drawing = undefined; schedule();
+    },
+    // Every on-screen control that shows another screen or record goes through here, or through `up` when it goes back.
+    // False when nobody is signed in any more: `show` did not run, and sign-in is offered again. The one exception is
+    // a control that returns to a kept draft. It may still show that draft, so that the collector can copy it.
+    open(show: () => void, toDraft = false): boolean {
+      if (hooks?.ended?.()) { if (toDraft) hooks.rescue?.(); return false; }
+      show();
+      return true;
     },
     // The next screen takes this entry's place, because this one is finished.
     replaceNext() { replacing = true; redraw(); },

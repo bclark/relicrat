@@ -732,6 +732,8 @@ screen, sheet or draft:
 
 - A new main screen needs an address in `apps/web/lib/navigation.ts`. A sheet, menu
   or form on top of a screen uses `useBackLayer`, and a draft uses `useLeaveCheck`.
+- A control that opens another screen, list or record uses `navigation.open`, which
+  refuses once the session has ended.
 - On-screen Back controls use `navigation.up`, so they and Back lead to the same screen.
   Browser and Android Back do not leave a save that is running or unclear. On-screen
   controls keep their earlier behavior: the save, its lock and its result are kept.

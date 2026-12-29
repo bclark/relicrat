@@ -156,9 +156,12 @@ test('an on-screen Back leaves the visible save and draft as they are, and still
  only.nav.up(undefined,()=>over++);await wait(20);assert.deepEqual([held,over],[1,1]);
 });
 test('no other screen is shown once the session has ended',async()=>{
- const page=browser();let ended=false;const it=app(page,{ended:()=>ended});await it.go(items);await it.go(item);ended=true;
+ const page=browser();let ended=false,rescued=0;const it=app(page,{ended:()=>ended,rescue:()=>rescued++});await it.go(items);await it.go(item);ended=true;
  await it.back();assert.deepEqual([page.at(),it.route()],[2,item]);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route()],[2,item]);
- ended=false;await it.back();assert.deepEqual(it.route(),items);
+ let opened=0;assert.equal(it.nav.open(()=>opened++),false);assert.deepEqual([opened,rescued],[0,0]);
+ // Returning to a kept draft shows that draft, never what the control would have opened.
+ assert.equal(it.nav.open(()=>opened++,true),false);assert.deepEqual([opened,rescued],[0,1]);
+ ended=false;assert.equal(it.nav.open(()=>opened++),true);assert.equal(it.nav.open(()=>opened++,true),true);assert.deepEqual([opened,rescued],[2,1]);await it.back();assert.deepEqual(it.route(),items);
 });
 test('every hold comes before a question, and one question names each draft the step would lose',async()=>{
  const page=browser(),it=app(page),other={screen:'item',id:b};let held=0,saving=true;

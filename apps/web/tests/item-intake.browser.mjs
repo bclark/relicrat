@@ -518,7 +518,8 @@ test(`an expired session asks once when the collector ${choice} with an unclear 
   if(route.request().method()!=='GET'||!delay||choice==='leaves')return route.fallback();
   delay=false;const response=await route.fetch();await new Promise(resolve=>setTimeout(resolve,1000));await route.fulfill({response});finished();
  });
- await context.clearCookies();
+ // The delayed artist suggestions of the form are a read of their own, which would ask before the button is pressed.
+ await page.waitForTimeout(600);await context.clearCookies();
  control.accept=choice==='leaves';
  await page.getByRole('button',{name:'Check collection',exact:true}).click();
  if(choice==='leaves'){await page.waitForURL('**/login');assert.deepEqual(dialogs,['beforeunload']);assert.equal(sends(),1);return;}
