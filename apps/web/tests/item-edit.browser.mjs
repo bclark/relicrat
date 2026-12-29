@@ -171,7 +171,7 @@ for(const width of [1440,390]){
   const place=await(await api(context,'storage-locations',{name:unique('Focus box'),parent_id:null})).json();
   await page.route(`**/api/v1/inventory/${copy.id}/${save==='photo'?'photos':save}`,route=>route.request().method()==='POST'?route.fulfill({status:409,json:{detail:'Synthetic conflict'}}):route.continue());
   await open(page,'other',title);
-  if(save==='location'){await openMove(page);await chooseLocation(page.locator('#copy-location'),place.id);}
+  if(save==='location'){await openMove(page);await chooseLocation(page.locator('#copy-location'),place.id,'locations');}
   else if(save==='photo'){await openAddPhoto(page);await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
   else{await editDetails(page);await page.locator('#copy-title').fill(title+' two');await button(page,'Save changes').click();}
   await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();await page.waitForTimeout(200);

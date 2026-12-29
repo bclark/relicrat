@@ -402,11 +402,37 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   </section>;
 }
 
+/** In one column a long name or place takes height from the photo, so Move stays on the first screen. */
+function useRoomForMove(photos: RefObject<HTMLDivElement | null>, shown: boolean) {
+  useLayoutEffect(() => {
+    const strip = photos.current, lead = strip?.closest('.item-lead');
+    if (!strip || !lead) return;
+    const find = (selector: string) => lead.querySelector<HTMLElement>(selector);
+    function fit() {
+      const image = strip!.querySelector('img'), name = find('h2'), kind = find('.detail-context'), place = find('.item-place'), move = find('#copy-move');
+      if (!image?.offsetHeight || !name || !kind || !place || !move) return;
+      const block = strip!.parentElement!.getBoundingClientRect();
+      // Only the name and the way to Move count: an error or an open panel must not resize the photo.
+      const text = name.offsetHeight + kind.offsetHeight + move.getBoundingClientRect().bottom - place.getBoundingClientRect().top;
+      // clientHeight, unlike innerHeight, holds still while a phone's address bar slides away. 64px covers the gaps and some room below.
+      const room = document.documentElement.clientHeight - (block.top + window.scrollY) - (block.height - image.offsetHeight) - text - 64;
+      strip!.style.setProperty('--lead-photo', `${Math.round(Math.min(240, Math.max(120, room)))}px`);
+    }
+    fit();
+    const watch = new ResizeObserver(fit);
+    for (const selector of ['h2', '.saved-location']) { const part = find(selector); if (part) watch.observe(part); }
+    window.addEventListener('resize', fit);
+    return () => { watch.disconnect(); window.removeEventListener('resize', fit); };
+  }, [shown]);
+}
+
 function CopyPhotos({ images, copy, lead = false }: { images: Photo[]; copy: InventoryCopy; lead?: boolean }) {
   const photos = images.filter(photo => photo.role !== 'catalog_cover');
   const cover = lead ? images.find(photo => photo.role === 'catalog_cover') : undefined;
+  const strip = useRef<HTMLDivElement>(null);
+  useRoomForMove(strip, lead && !!(photos.length || cover));
   return <>
-    {(!!photos.length || cover) && <div className={`photos${lead ? ' item-photo-strip' : ''}`}>
+    {(!!photos.length || cover) && <div ref={strip} className={`photos${lead ? ' item-photo-strip' : ''}`}>
       {photos.map((photo, index) => {
         const url = `/api/v1/inventory/${copy.id}/photos/${photo.id}`;
         return <a key={photo.id} href={url} target="_blank" rel="noreferrer">

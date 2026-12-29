@@ -59,12 +59,40 @@ for(const [width,height] of [[412,915],[800,900],[1440,900]])for(const pictured 
   await fits(page);await page.addStyleTag({content:'html{font-size:150%}'});await fits(page);
  });
 
+// The longest realistic case: a name of four lines on a phone, four levels deep, with a photo.
+for(const [width,height] of [[412,915],[800,900]])test(`a photo makes room for a long name and place at ${width}px`,async t=>{
+ const {page,context}=await setup(t,width);await page.setViewportSize({width,height});
+ const long=await comic(context,unique('The Lantern Brigade Special Collector Edition With An Extra Long Name')),short=await comic(context,unique('Brief'));
+ const path=[];let parent=null;
+ for(const name of [unique('North hallway closet behind the winter coats'),'Third shelf from the floor beside the labeled archive cartons','Long white comic box with handwritten nested labels','Inner sleeve folder for oversized annuals and variants']){parent=await post(context,'storage-locations',{name,parent_id:parent?.id||null});path.push(name);}
+ await post(context,`inventory/${long.id}/location`,{storage_location_id:parent.id,expected_storage_revision:0});await place(context,short);
+ for(const copy of [long,short])await addPhoto(context,copy);
+ await open(page,long);await page.getByText('Current location: '+path.join(' / '),{exact:true}).waitFor();
+ const photo=page.locator('.item-photo-strip img').first(),bottom=async()=>{const box=await page.locator('#copy-move').boundingBox();return box.y+box.height;};
+ // The full place arrives after its parents are read; the photo follows it.
+ await page.waitForFunction(()=>document.querySelector('.item-photo-strip img').offsetHeight<240);
+ assert.equal(await page.evaluate(()=>scrollY),0);assert.ok(await bottom()<=height-12,`Move ends at ${await bottom()}`);
+ assert.ok((await page.locator('.item-photos').boundingBox()).y>=0);assert.ok((await photo.boundingBox()).height>=120);
+ // Whole lines, no clamp or ellipsis, and nothing overlaps.
+ const text=await page.evaluate(()=>['#record-title','.saved-location','.saved-location strong'].map(selector=>{const node=document.querySelector(selector),style=getComputedStyle(node),{top,bottom}=node.getBoundingClientRect();return {selector,top,bottom,shown:style.overflow==='visible'&&style.webkitLineClamp==='none'&&style.whiteSpace==='normal'&&node.scrollWidth<=node.clientWidth+1};}));
+ for(const part of text)assert.equal(part.shown,true,part.selector+' is not cut off');
+ assert.ok(text[0].top>=0&&text[0].bottom<=text[1].top&&text[1].bottom<=(await page.locator('#copy-move').boundingBox()).y);
+ await fits(page);await shot(page,`long-${width}`);if(process.env.RELICRAT_TEST_ARTIFACTS)await page.screenshot({path:`${process.env.RELICRAT_TEST_ARTIFACTS}/long-first-screen-${width}.png`});
+ // Opening a panel does not resize the photo, and other items keep the full one.
+ const before=(await photo.boundingBox()).height;await openMove(page);assert.equal((await photo.boundingBox()).height,before);
+ await open(page,short);await page.getByText(/^Current location: .* \/ Short box by the tall window$/).waitFor();assert.equal((await photo.boundingBox()).height,240);assert.ok(await bottom()<=height-12);
+});
+
 test('an item opened from far down a long list starts at its photo',async t=>{
  const {page,context}=await setup(t,412);await page.setViewportSize({width:412,height:915});
  const title=unique('Long list');let last;for(let i=0;i<19;i++)last=await comic(context,title+' '+String(i).padStart(2,'0'));
  for(const copy of [last])await addPhoto(context,copy);
- await find(page,title);await page.locator('#copy-row-'+last.id).waitFor();
- await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));const before=await page.evaluate(()=>scrollY);assert.ok(before>300);
+ await find(page,title);
+ // The unfiltered list can already show this row. Scroll only once the search results have replaced it.
+ await page.getByLabel('Active browse options',{exact:true}).getByText(title,{exact:true}).waitFor();await page.locator('.result-status').getByText(/^19 copies/).waitFor();
+ assert.equal(await page.locator('.copy-row').filter({visible:true}).count(),19);
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));const before=await page.evaluate(()=>scrollY);assert.ok(before>300,`scrolled to ${before}`);
+ await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>scrollY),before,'the settled list keeps its place');
  await page.locator('.copy-row').filter({visible:true}).last().evaluate(row=>row.scrollIntoView({block:'nearest'}));
  await page.locator('#copy-row-'+last.id).click();await page.waitForFunction(()=>document.activeElement?.id==='record-title'&&document.querySelector('#copy-move'));
  for(const selector of ['.item-photos','#record-title','#copy-move']){const box=await page.locator(selector).boundingBox();assert.ok(box.y>=0&&box.y+box.height<=915,`${selector} ${JSON.stringify(box)}`);}

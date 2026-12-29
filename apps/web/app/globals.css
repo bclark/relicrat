@@ -1024,7 +1024,7 @@ h3 {
 .collection-journey .item-photo-strip { display:flex; gap:12px; margin:0; overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--rule) var(--paper); }
 .item-photo-strip > * { flex:0 0 84%; }
 .item-photo-strip > :only-child { flex-basis:100%; }
-.item-photo-strip img { aspect-ratio:auto; height:240px; }
+.item-photo-strip img { aspect-ratio:auto; height:var(--lead-photo,240px); }
 .item-photo-strip .inspector-cover { margin:0; min-width:0; }
 .item-photo-strip .inspector-cover img { width:100%; max-height:none; margin-bottom:6px; background:var(--soft); border-radius:var(--radius); }
 .item-photo-strip .inspector-cover figcaption { margin:0; font-size:.75rem; }
