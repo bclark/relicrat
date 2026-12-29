@@ -157,7 +157,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
   const rows=()=>page.locator('.collection .copy-row').evaluateAll(nodes=>nodes.map(node=>node.id.replace('copy-row-','')));
   const onPage=number=>page.locator('.pagination span').filter({hasText:new RegExp(`^Page ${number}$`)}).waitFor();
-  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies)`)}).waitFor();
+  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} (cop(y|ies)|items?)`)}).waitFor();
   const find=async()=>{
    await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
    // The unfiltered page can show the same count, so wait for the filtered read first.

@@ -13,7 +13,7 @@ before(async()=>{browser=await chromium.launch({executablePath:process.env.PLAYW
 after(async()=>{await browser?.close();});
 
 for(const width of [1440,390]){
-  test(`direct counts stay honest, refresh and wrap at ${width}`,async t=>{
+  test(`location counts stay honest, refresh and wrap at ${width}`,async t=>{
     const context=await browser.newContext({viewport:{width,height:1050}});
     t.after(()=>context.close());
     const api=base+'/api/v1/';
@@ -59,34 +59,34 @@ for(const width of [1440,390]){
     await rootButton.waitFor();
     await rootButton.getByText('Loading count…',{exact:true}).waitFor();
     assert.equal(await rootButton.isEnabled(),true);
-    assert.equal(await rootButton.getByText('No copies',{exact:true}).count(),0);
+    for(const wrong of ['Empty','0 items'])assert.equal(await rootButton.getByText(wrong,{exact:true}).count(),0);
     countMode='failed';release();
     await rootButton.getByText('Count unavailable',{exact:true}).waitFor();
     assert.equal(await rootButton.isEnabled(),true);
+    assert.equal(await roots.getByText('Empty',{exact:true}).count(),0,'A failed count never reads as empty');
     const unassignedRetry=page.getByRole('button',{name:'Retry unassigned count',exact:true});
     await unassignedRetry.waitFor();
-    assert.equal(await roots.getByText('Counts show copies stored directly in each location.',{exact:true}).count(),0);
     const retryBox=await unassignedRetry.boundingBox();
-    const addBox=await page.getByRole('button',{name:'Add location',exact:true}).boundingBox();
-    assert.ok(addBox.y-(retryBox.y+retryBox.height)>=8,'Count Retry has space before Add location');
+    const listBox=await roots.boundingBox();
+    assert.ok(listBox.y-(retryBox.y+retryBox.height)>=8,'Count Retry has space before the list');
     countMode='malformed';
-    const countRetry=roots.getByRole('button',{name:'Retry copy counts',exact:true});
+    const countRetry=roots.getByRole('button',{name:'Retry item counts',exact:true});
     await countRetry.focus();await countRetry.press('Enter');
     await rootButton.getByText('Count unavailable',{exact:true}).waitFor();
     assert.ok(await roots.getByRole('heading',{name:'Top-level locations',exact:true}).evaluate(node=>node===document.activeElement),'Count Retry retains useful keyboard focus');
     assert.equal(await rootButton.isEnabled(),true);
     countMode='success';
-    await roots.getByRole('button',{name:'Retry copy counts',exact:true}).click();
-    await rootButton.getByText('1 copy',{exact:true}).waitFor();
-    await emptyButton.getByText('No copies',{exact:true}).waitFor();
+    await roots.getByRole('button',{name:'Retry item counts',exact:true}).click();
+    await rootButton.getByText('3 items, 1 directly here',{exact:true}).waitFor();
+    await emptyButton.getByText('Empty',{exact:true}).waitFor();
     await unassignedRetry.focus();await unassignedRetry.press('Enter');
-    const unassigned=page.getByRole('button',{name:'Unassigned copies',exact:true});
-    await unassigned.getByText(`${expectedUnassigned} ${expectedUnassigned===1?'copy':'copies'}`,{exact:true}).waitFor();
+    const unassigned=page.getByRole('button',{name:'Unassigned',exact:true});
+    await unassigned.getByText(`${expectedUnassigned} ${expectedUnassigned===1?'item':'items'}`,{exact:true}).waitFor();
     assert.ok(await unassigned.evaluate(node=>node===document.activeElement),'Unassigned Retry returns focus to its location button');
     assert.equal(await unassigned.locator('.location-copy-count').evaluate(node=>getComputedStyle(node).textDecorationLine),'none');
     assert.equal(await rootButton.getAttribute('aria-label'),name);
     assert.equal(await rootButton.locator('span').first().innerText(),name);
-    assert.match(await rootButton.getAttribute('aria-description'),/1 copy stored directly here/);
+    assert.match(await rootButton.getAttribute('aria-description'),/^3 items, 1 directly here$/);
     assert.ok(await rootButton.evaluate(node=>node.scrollWidth<=node.clientWidth));
     if(width===390){
       assert.ok(await rootButton.locator('span').first().evaluate(node=>node.getBoundingClientRect().height>parseFloat(getComputedStyle(node).lineHeight)),'The full unbroken name wraps');
@@ -102,10 +102,10 @@ for(const width of [1440,390]){
     }
     await rootButton.click();
     const nested=page.getByRole('region',{name:'Nested locations',exact:true});
-    await nested.getByRole('button',{name:children[0].name,exact:true}).getByText('2 copies',{exact:true}).waitFor();
+    await nested.getByRole('button',{name:children[0].name,exact:true}).getByText('2 items',{exact:true}).waitFor();
     await page.locator(`#copy-row-${direct.id}`).waitFor();
     await nested.getByRole('button',{name:'Next locations',exact:true}).click();
-    await nested.getByRole('button',{name:children[21].name,exact:true}).getByText('No copies',{exact:true}).waitFor();
+    await nested.getByRole('button',{name:children[21].name,exact:true}).getByText('Empty',{exact:true}).waitFor();
     assert.ok(countRequests.some(ids=>ids.length===20),'A single count request serves the directory page');
     assert.ok(countRequests.every(ids=>ids.length<=20));
     await nested.getByRole('button',{name:'Previous locations',exact:true}).click();
@@ -114,17 +114,17 @@ for(const width of [1440,390]){
     // Return to Locations after adding, moving and bulk-moving copies.
     const added=await makeCopy(`Count added ${width}`,root);
     await page.getByRole('button',{name:'All locations',exact:true}).click();
-    await rootButton.getByText('2 copies',{exact:true}).waitFor();
+    await rootButton.getByText('4 items, 2 directly here',{exact:true}).waitFor();
     await rootButton.click();
     await post(`inventory/${added.id}/location`,{storage_location_id:empty.id,expected_storage_revision:1});
     await page.getByRole('button',{name:'All locations',exact:true}).click();
-    await rootButton.getByText('1 copy',{exact:true}).waitFor();
-    await emptyButton.getByText('1 copy',{exact:true}).waitFor();
+    await rootButton.getByText('3 items, 1 directly here',{exact:true}).waitFor();
+    await emptyButton.getByText('1 item',{exact:true}).waitFor();
     await rootButton.click();
     await post(`storage-locations/${empty.id}/move-copies`,{expected_path:[{id:empty.id,name:empty.name}],copies:[{id:direct.id,expected_storage_revision:1}]});
     await page.getByRole('button',{name:'All locations',exact:true}).click();
-    await rootButton.getByText('No copies',{exact:true}).waitFor();
-    await emptyButton.getByText('2 copies',{exact:true}).waitFor();
+    await rootButton.getByText('2 items',{exact:true}).waitFor();
+    await emptyButton.getByText('2 items',{exact:true}).waitFor();
 
     // Use the existing reviewed duplicate-removal API, rather than a test-only delete.
     const imported=[];
@@ -138,14 +138,14 @@ for(const width of [1440,390]){
     const removed=await post(`inventory/${imported[0].copy.id}/location`,{storage_location_id:empty.id,expected_storage_revision:0});
     await emptyButton.click();
     await page.getByRole('button',{name:'All locations',exact:true}).click();
-    await emptyButton.getByText('3 copies',{exact:true}).waitFor();
+    await emptyButton.getByText('3 items',{exact:true}).waitFor();
     await emptyButton.click();
     await post(`imports/${imported[1].batch.id}/duplicate-decisions`,{
       request_id:randomUUID(),first_id:removed.id,second_id:imported[1].copy.id,
       first_updated_at:removed.updated_at,second_updated_at:imported[1].copy.updated_at,archive_id:removed.id,
     });
     await page.getByRole('button',{name:'All locations',exact:true}).click();
-    await emptyButton.getByText('2 copies',{exact:true}).waitFor();
+    await emptyButton.getByText('2 items',{exact:true}).waitFor();
     await emptyButton.click();
     await page.locator(`#copy-row-${direct.id}`).waitFor();
     await page.locator(`#copy-row-${added.id}`).waitFor();
@@ -155,13 +155,140 @@ for(const width of [1440,390]){
     await page.route('**/api/v1/storage-locations?root_only=true&**',route=>route.fulfill({status:503,json:{detail:'Synthetic directory read failure'}}),{times:1});
     await page.getByRole('button',{name:'All locations',exact:true}).click();
     await roots.getByRole('button',{name:'Retry locations',exact:true}).waitFor();
-    assert.equal(await roots.getByText('Counts show copies stored directly in each location.',{exact:true}).count(),0);
-    assert.equal(await roots.getByRole('button',{name:'Retry copy counts',exact:true}).count(),0);
+    assert.equal(await roots.getByRole('button',{name:'Retry item counts',exact:true}).count(),0);
     await roots.getByRole('button',{name:'Retry locations',exact:true}).click();
-    await rootButton.getByText('No copies',{exact:true}).waitFor();
+    await rootButton.getByText('2 items',{exact:true}).waitFor();
     assert.ok(await roots.getByRole('heading',{name:'Top-level locations',exact:true}).evaluate(node=>node===document.activeElement));
   });
 }
+
+for(const [width,height] of [[1440,1000],[800,900],[412,915]]){
+  test(`a location leads to its nested places, then its items, at ${width}`,async t=>{
+    const context=await browser.newContext({viewport:{width,height}});
+    t.after(()=>context.close());
+    const post=async(path,data)=>{const response=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(response.ok(),await response.text());return response.json();};
+    await post('auth/login',{password:'synthetic-only-owner-password'});
+    await skipSetup(context.request,base);
+    const place=(name,parent)=>post('storage-locations',{name:`${name} ${width}`,parent_id:parent?.id});
+    const fill=async(location,number,label)=>{for(let i=0;i<number;i++){
+      const copy=await post('inventory',{title:`Synthetic ${label} ${i} at ${width}`,collection_type:'comic'});
+      await post(`inventory/${copy.id}/location`,{storage_location_id:location.id,expected_storage_revision:0});
+    }};
+    const study=await place('Study'),shelf=await place('Tall shelf',study),box=await place('Short box, A to L',shelf),bare=await place('Spare box',study);
+    await fill(shelf,2,'shelf comic');await fill(box,3,'boxed comic');
+    const page=await context.newPage();
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));t.after(()=>assert.deepEqual(errors,[]));
+    const shot=async name=>{if(!process.env.RELICRAT_SCREENSHOTS)return;await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/${name}-${width}.png`});};
+    const button=name=>page.getByRole('button',{name,exact:true}),box4=locator=>locator.boundingBox();
+    const heading=name=>page.getByRole('heading',{name,exact:true,level:1});
+    const main=page.locator('.collection'),total=page.locator('.location-total');
+    // Every control is big enough, and no two are closer than 8px.
+    const spaced=async(locators)=>{
+      const boxes=[];for(const locator of locators){const found=await box4(locator);assert.ok(found.height>=48,`${await locator.innerText()} is ${found.height}px high`);boxes.push(found);}
+      boxes.forEach((a,i)=>boxes.slice(i+1).forEach(b=>assert.ok(Math.max(b.x-(a.x+a.width),a.x-(b.x+b.width),b.y-(a.y+a.height),a.y-(b.y+b.height))>=7.9,JSON.stringify([a,b]))));
+    };
+    await page.goto(base);
+    await button('Browse locations').click();
+    const roots=page.getByRole('region',{name:'Top-level locations',exact:true});
+    while(!await roots.getByRole('button',{name:study.name,exact:true}).count()){
+      await roots.getByRole('listitem').first().waitFor();
+      if(await roots.getByRole('button',{name:study.name,exact:true}).count())break;
+      await button('Next locations').click();
+    }
+    const studyRow=roots.getByRole('button',{name:study.name,exact:true});
+    // Nothing is placed directly in Study, so only the total is worth saying.
+    await studyRow.getByText('5 items',{exact:true}).waitFor();
+    await button('Unassigned').getByText(/^\d+ items?$/).waitFor();
+    await spaced([button('Add location'),page.locator('.location-attention>summary'),button('Unassigned'),studyRow]);
+    const list=await box4(roots.locator('ul')),row=await box4(studyRow);
+    assert.ok(Math.abs(row.width-list.width)<1&&Math.abs(row.x-list.x)<1,'The row fills the list');
+    assert.equal(await roots.locator('ul').evaluate(node=>getComputedStyle(node).listStyleType),'none');
+    await shot('index');
+
+    // The far end of the row opens it too.
+    await studyRow.click({position:{x:row.width-4,y:row.height/2}});
+    await heading(study.name).waitFor();
+    await total.getByText('5 items',{exact:true}).waitFor();
+    const nested=page.getByRole('region',{name:'Nested locations',exact:true});
+    const shelfRow=nested.getByRole('button',{name:shelf.name,exact:true}),bareRow=nested.getByRole('button',{name:bare.name,exact:true});
+    await shelfRow.getByText('5 items, 2 directly here',{exact:true}).waitFor();
+    await bareRow.getByText('Empty',{exact:true}).waitFor();
+    await main.getByRole('heading',{name:'No items directly here',exact:true}).waitFor();
+    await main.getByText(`5 items are in the locations inside ${study.name}. Open one above to look inside.`,{exact:true}).waitFor();
+    assert.equal(await main.getByText(/There are no copies here|No matching copies|Nothing here yet/).count(),0);
+    await spaced([button('Check contents'),button('More'),shelfRow,bareRow,button('Add an item to '+study.name)]);
+    await shot('nested-only');
+
+    await shelfRow.click();await heading(shelf.name).waitFor();
+    await total.getByText('5 items, 2 directly here',{exact:true}).waitFor();
+    const boxRow=nested.getByRole('button',{name:box.name,exact:true});await boxRow.getByText('3 items',{exact:true}).waitFor();
+    const first=main.locator('.copy-row').first();await first.waitFor();
+    const tops=[];for(const part of [heading(shelf.name),total,button('Check contents'),boxRow,button('Add an item to '+shelf.name),first])tops.push((await box4(part)).y);
+    assert.deepEqual(tops,[...tops].sort((a,b)=>a-b),'Name, total, main action, nested places, items');
+    assert.equal(await main.locator('button.primary').count(),1,'One main button');
+    await shot('nested-and-items');
+
+    await boxRow.click();await heading(box.name).waitFor();
+    await total.getByText('3 items',{exact:true}).waitFor();
+    await total.getByText(`In ${study.name} / ${shelf.name}`,{exact:true}).waitFor();
+    await nested.getByText('No nested locations.',{exact:true}).waitFor();await first.waitFor();
+    if(width===412){const seen=await box4(first);assert.ok(seen.y+seen.height<=height,`The first item ends at ${seen.y+seen.height}px`);}
+    await shot('box');
+
+    // The rest waits behind More, by keyboard too.
+    const more=button('More'),rest=[button('Rename or move location'),page.getByRole('link',{name:'Print QR label',exact:true}),button('Add nested location'),button('Move items here')];
+    for(const control of rest)assert.equal(await control.count(),0);
+    await more.focus();await more.press('Enter');assert.equal(await more.getAttribute('aria-expanded'),'true');
+    await spaced([button('Check contents'),more,...rest]);
+    await shot('more');
+    await page.keyboard.press('Tab');assert.ok(await rest[0].evaluate(node=>node===document.activeElement));
+    await page.keyboard.press('Escape');assert.equal(await more.getAttribute('aria-expanded'),'false');
+    assert.ok(await more.evaluate(node=>node===document.activeElement));
+    await more.click();await rest[0].click();
+    const name=page.getByRole('form',{name:'Edit location',exact:true}).getByLabel('Location name');
+    assert.ok(await name.evaluate(node=>node===document.activeElement));assert.equal(await more.getAttribute('aria-expanded'),'false');
+    await button('Cancel').click();assert.ok(await more.evaluate(node=>node===document.activeElement));
+    await page.getByLabel('Find a copy',{exact:true}).fill('no such item');await button('Search').click();
+    await main.getByRole('heading',{name:'No matching items directly here',exact:true}).waitFor();
+
+    // A count that fails, or comes from an older server without totals, never reads as empty.
+    let answer={status:503,json:{detail:'Synthetic count read failure'}};
+    await page.route('**/api/v1/storage-locations/copy-counts?**',route=>answer?route.fulfill(answer):route.continue());
+    await page.goto(`${base}/?location=${study.id}`);await heading(study.name).waitFor();
+    for(const next of [{status:200,json:{locations:{[study.id]:0},unassigned:null}},null]){
+      await total.getByText('Count unavailable',{exact:true}).waitFor();
+      await shelfRow.getByText('Count unavailable',{exact:true}).waitFor();
+      await main.getByText('Items in nested locations could not be counted.',{exact:true}).waitFor();
+      assert.equal(await main.getByText(/^(Empty|Nothing here yet)$/).count(),0);
+      answer=next;await button('Retry item count').click();
+    }
+    await total.getByText('5 items',{exact:true}).waitFor();
+    await button('Retry item counts').click();await bareRow.getByText('Empty',{exact:true}).waitFor();
+    await bareRow.click();await heading(bare.name).waitFor();
+    await total.getByText('Empty',{exact:true}).waitFor();await main.getByRole('heading',{name:'Nothing here yet',exact:true}).waitFor();
+    // Enlarged text still wraps inside the page.
+    await page.evaluate(()=>{document.documentElement.style.fontSize='150%';});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  });
+}
+
+test('an empty Locations page points to Add location, and a new name takes focus',async t=>{
+  const context=await browser.newContext({viewport:{width:412,height:915}});
+  t.after(()=>context.close());
+  const login=await context.request.post(base+'/api/v1/auth/login',{headers:{Origin:base},data:{password:'synthetic-only-owner-password'}});
+  assert.ok(login.ok(),await login.text());
+  await skipSetup(context.request,base);
+  const page=await context.newPage();
+  await page.route('**/api/v1/storage-locations?root_only=true&**',route=>route.fulfill({status:200,json:[]}));
+  await page.goto(base);
+  await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+  await page.getByText('No locations yet. Choose Add location to create your first one.',{exact:true}).waitFor();
+  const add=page.getByRole('button',{name:'Add location',exact:true});
+  await add.click();
+  assert.ok(await page.getByLabel('Location name',{exact:true}).evaluate(node=>node===document.activeElement));
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.ok(await add.evaluate(node=>node===document.activeElement));
+});
 
 for(const [layout,viewport] of [
   ['desktop',{width:1440,height:1050}],
@@ -197,8 +324,8 @@ for(const [layout,viewport] of [
     await roots.getByRole('button',{name:shelf.name,exact:true}).waitFor();
     assert.equal(await roots.getByRole('button',{name:boxA.name,exact:true}).count(),0);
 
-    await page.getByRole('button',{name:'Unassigned copies',exact:true}).click();
-    const unassignedView=page.getByRole('region',{name:'Unassigned copies',exact:true});
+    await page.getByRole('button',{name:'Unassigned',exact:true}).click();
+    const unassignedView=page.getByRole('region',{name:'Unassigned',exact:true});
     await unassignedView.getByLabel('Find a copy').fill(`${prefix} unassigned`);
     await unassignedView.getByRole('button',{name:'Search',exact:true}).click();
     await unassignedView.locator(`#copy-row-${unassigned.id}`).waitFor();
@@ -211,11 +338,11 @@ for(const [layout,viewport] of [
     const pages=contents.getByRole('navigation',{name:'Inventory pages'});
     await contents.getByLabel('Find a copy').fill(prefix);
     await contents.getByRole('button',{name:'Search',exact:true}).click();
-    await contents.getByRole('status').filter({hasText:'20 copies on this page'}).waitFor();
+    await contents.getByRole('status').filter({hasText:'20 items directly here on this page'}).waitFor();
     await contents.getByRole('heading',{name:'Comics',exact:true}).waitFor();
     await contents.getByRole('heading',{name:'Albums',exact:true}).waitFor();
     await pages.getByRole('button',{name:'Next',exact:true}).click();
-    await contents.getByRole('status').filter({hasText:'2 copies on this page'}).waitFor();
+    await contents.getByRole('status').filter({hasText:'2 items directly here on this page'}).waitFor();
     const row=contents.locator('.copy-row').first();
     const rowId=await row.getAttribute('id');
     const rowName=await row.getAttribute('aria-label');
@@ -224,7 +351,7 @@ for(const [layout,viewport] of [
     await page.getByRole('status').filter({hasText:`Added to ${shelf.name} / ${boxB.name}.`}).waitFor();
     await page.getByRole('button',{name:'Back to collection',exact:true}).click();
     await pages.getByText('Page 2',{exact:true}).waitFor();
-    await contents.getByRole('status').filter({hasText:'1 copy'}).waitFor();
+    await contents.getByRole('status').filter({hasText:'1 item directly here'}).waitFor();
     assert.equal(await contents.getByLabel('Find a copy').inputValue(),prefix);
     assert.equal(await contents.locator(`#${rowId}`).count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -260,6 +387,7 @@ for(const [layout,viewport] of [
     await page.getByRole('button',{name:'Browse locations',exact:true}).click();
 
     const create=async(name,nested=false)=>{
+      if(nested)await page.getByRole('button',{name:'More',exact:true}).click();
       await page.getByRole('button',{name:nested?'Add nested location':'Add location',exact:true}).click();
       const form=page.getByRole('form',{name:'Create location',exact:true});
       await form.getByLabel('Location name').fill(name);
@@ -286,7 +414,7 @@ for(const [layout,viewport] of [
     assert.ok(assigned.ok(),await assigned.text());
 
     const edit=page.getByRole('form',{name:'Edit location',exact:true});
-    const openEditor=()=>page.getByRole('button',{name:'Rename or move location',exact:true}).click();
+    const openEditor=async()=>{await page.getByRole('button',{name:'More',exact:true}).click();await page.getByRole('button',{name:'Rename or move location',exact:true}).click();};
     const renamed=`Renamed ${layout} box`;
     await openEditor();
     await edit.getByLabel('Location name').fill(renamed);
@@ -372,6 +500,7 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   await desktop.getByRole('button',{name:'Browse locations',exact:true}).click();
   await desktop.getByRole('button',{name:source.name,exact:true}).click();
   await desktop.getByRole('button',{name:box.name,exact:true}).click();
+  await desktop.getByRole('button',{name:'More',exact:true}).click();
   await desktop.getByRole('link',{name:'Print QR label',exact:true}).click();
   await desktop.getByRole('heading',{name:box.name,exact:true}).waitFor();
   assert.equal(await desktop.getByRole('button',{name:'Print label',exact:true}).isEnabled(),true);

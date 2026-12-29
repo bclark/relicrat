@@ -42,7 +42,7 @@ export default function LocationEditor({path,location,busy,runSave,onSaved,onCan
 
   return <form aria-label={location?'Edit location':'Create location'} onSubmit={save}>
     <label htmlFor={id}>Location name</label>
-    <input id={id} value={name} onChange={event=>setName(event.target.value)} maxLength={250} required disabled={disabled}/>
+    <input id={id} value={name} onChange={event=>setName(event.target.value)} maxLength={250} required autoFocus disabled={disabled}/>
     {location&&<button type="button" className="text-button" disabled={disabled} onClick={()=>setPicker(picker?null:[])} aria-expanded={picker!==null}>Choose a different parent</button>}
     {picker&&<section aria-label="Choose parent location">
       <p>{picker.length?picker.map(place=>place.name).join(' / '):'Top level'}</p>

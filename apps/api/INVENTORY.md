@@ -109,13 +109,15 @@ UUIDs and invalid lengths return 422; a missing parent returns 404.
 `GET /api/v1/storage-locations` lists by creation time then UUID, ascending,
 with `limit=50` (1–100) and nonnegative `offset=0`.
 `GET /api/v1/storage-locations/copy-counts?location_id=<uuid>&location_id=<uuid>`
-reads direct-copy counts for up to 100 requested locations with one grouped query.
-It returns `{"locations":{"<uuid>":12},"unassigned":null}`. Set
+reads counts for up to 100 requested locations with one grouped query. It returns
+`{"locations":{"<uuid>":2},"totals":{"<uuid>":36},"unassigned":null}`. `locations`
+counts copies placed directly in each location. `totals` adds every copy in the
+locations nested inside it, at any depth, so a parent requested beside its own
+child includes the child's copies. A cycle in stored parents cannot loop. Set
 `include_unassigned=true` to also count copies without a location (including when
 no location IDs are supplied). Zero means a successful read found no copies;
 failed or pending reads are not zero. Counts exclude soft-deleted copies and
-include the same ownership states as the inventory list. Descendants are not
-included. This separate authenticated read leaves location list responses,
+include the same ownership states as the inventory list. This separate authenticated read leaves location list responses,
 filters, ordering and paging unchanged. No migration is required.
 `GET /api/v1/storage-locations/{id}` returns one location or 404. Responses
 include UUID, parent UUID, name, kind, description and creation/update timestamps.
