@@ -716,8 +716,22 @@ Status: implemented for review, not deployed. The behavior contract is in
   draft is kept. Unclear saves keep their own message.
 - RAT-27: every reviewed match with a source shows View release on the provider,
   with or without a cover.
-- RAT-28: Sign out, reload, closing the tab, browser Back and the RelicRat link ask
+- RAT-28 (browser Back within the app is now covered by RAT-31 below): Sign out, reload, closing the tab, browser Back and the RelicRat link ask
   once before an unfinished item is lost. This replaces the rule that ordinary drafts
   have no leave warning. Drafts are still not stored.
 - RAT-29: late settings, types and custom fields no longer take focus from the form.
   Loading custom fields holds back Save item, not typing.
+
+### Back returns to the previous screen · December 29, 2026
+
+Status: implemented for review, not deployed. Source: RAT-31. The rules are in
+[ADR 0014](../decisions/0014-screen-history.md). They affect every area that adds a
+screen, sheet or draft:
+
+- A new main screen needs an address in `apps/web/lib/navigation.ts`. A sheet, menu
+  or form on top of a screen uses `useBackLayer`, and a draft uses `useLeaveCheck`.
+- On-screen Back controls use `navigation.up`, so they and Back agree.
+- Addresses never hold titles, notes, search words or location names.
+
+No layout, color or font changes. Remaining work: integration, deployment and a
+check on an Android device.

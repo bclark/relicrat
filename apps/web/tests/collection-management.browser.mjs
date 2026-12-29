@@ -47,7 +47,8 @@ for(const width of [1440,390])test(`management: entry preferences keep a saved V
   await page.getByRole('button',{name:'Back to collections',exact:true}).click();
  }
  // The real save, reload and next item all use Video games; clearing it returns to Other.
- await page.reload();await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ // RAT-31: a reload opens Manage collections again, so start from the first screen.
+ await page.goto(base);await page.getByRole('button',{name:'Add an item',exact:true}).click();
  await page.getByLabel('Game title',{exact:true}).waitFor();
  assert.equal(await page.locator('#intake-destination').inputValue(),'game');
  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();

@@ -8,9 +8,11 @@ import Identification, {releaseName,type Release} from './identification';
 import CopyDetailsForm from './copy-details-form';
 import ChecklistMatch from './checklist-match';
 import CopyNotes, { noteText } from './copy-notes';
+import { useBackLayer, useLeaveCheck } from '../lib/use-navigation';
+import type { Leave } from '../lib/navigation';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<(peek?:boolean)=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
 export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
@@ -30,6 +32,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   const [noteError,setNoteError]=useState('');
   const [noteNotice,setNoteNotice]=useState('');
   const saveRecovery=useRef<HTMLElement>(null);
+  const record=useRef<HTMLElement>(null);
   const detailsChanged=useCallback((dirty:boolean,uncertain:boolean)=>{detailsState.current={dirty,uncertain};setDetailsDirty(dirty);setDetailsReview(uncertain);},[]);
   const [copy, setCopy] = useState<InventoryCopy | null>(null);
   const [saving,setSaving]=useState(false);
@@ -144,7 +147,9 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   const leaveAccepted=useRef(false),leavingNow=useRef(false);
   const alreadyAsked=()=>leaveAccepted.current&&(leavingNow.current||!!document.querySelector('.owner-controls button:disabled'));
   const unsaved=()=>!!(detailsState.current.dirty||detailsState.current.uncertain||notesDirty||noteReview||otherDirty||file||name||parent);
-  function canLeave(){
+  // `peek` only reports whether opening another copy would need an answer.
+  function canLeave(peek=false){
+    if(peek)return !held&&!detailsState.current.uncertain&&!unsaved();
     if(busy||blocked||review||readBusy||(loading&&copy)||detailsState.current.uncertain){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
     if(!unsaved())return true;
     if(!window.confirm('Discard the unsaved changes to this copy and open another item?'))return false;
@@ -155,6 +160,11 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     for(const type of ['click','input','keydown'])window.addEventListener(type,()=>{leaveAccepted.current=false;},{capture:true,once:true});
     return true;
   }
+  // Back keeps the draft in memory, as Back to item and Back to collection do. A save it cannot leave says so.
+  const leave=():Leave=>held||detailsState.current.uncertain?{hold:()=>{canLeave();}}
+    :unsaved()?{ask:'This copy has unsaved changes. If you leave, they are kept until you open another copy, or close or reload RelicRat. Leave this screen?'}:null;
+  useLeaveCheck(record,leave);
+  useBackLayer('edit',record,editing,()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus({preventScroll:true}));},{leave});
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
   function failed(problem: unknown) {
@@ -297,7 +307,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   }
   function reloadCopy(){if(unsaved()&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
-  return <section className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
+  return <section ref={record} className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
     <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
     {error && <p className="error" role="alert">{error}</p>}
     {locationReadFailed && <p className="error" role="alert">Some location names could not be loaded. Reload this copy to try again.</p>}
@@ -306,7 +316,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     <p>Saved catalog covers: {inspectionPhotos.filter(photo=>photo.role==='catalog_cover').length}</p>{inspectionPhotos.filter(photo=>photo.role==='catalog_cover').map(photo=><figure key={photo.id} className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt="Saved catalog artwork"/><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>)}<p className="hint">Your draft is still preserved. Use Reload copy above only after inspection; it replaces the local draft with the saved record.</p></>}</section>}
     <p className="notice" role="status">{notice}</p>
     {loading && <p role="status">{copy ? 'Refreshing saved copy…' : 'Loading copy, photos, and storage…'}</p>}
-    {!copy ? !loading && <p>Reload this copy to try again, or open another copy.</p> : <>
+    {!copy ? !loading && <p>Reload this copy to try again, or open another copy. <a href="/">Open RelicRat</a></p> : <>
       <p className="detail-context">{copy.custom_collection_name||types?.[copy.collection_type]?.plural_label||copy.collection_type}{editing?` · ${copyName(copy)}`:''}</p><div hidden={editing} className="item-reading">
 
       {photos.find(photo=>photo.role==='catalog_cover')&&<figure className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photos.find(photo=>photo.role==='catalog_cover')!.id}`} alt={`Catalog cover for ${copyName(copy)}`} /><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>}

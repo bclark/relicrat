@@ -5,12 +5,12 @@ import {api,errorText,type Location} from '../../../lib/inventory-client';
 import {locationLink} from '../../../lib/location-link';
 
 export default function LocationLabel({id,url}: {id:string;url:string}) {
-  const [location,setLocation]=useState<Location|null>(null);
+  const [place,setPlace]=useState<Location|null>(null);
   const [error,setError]=useState('');
   useEffect(()=>{
     const controller=new AbortController();
     api<Location>(`storage-locations/${id}`,{signal:controller.signal})
-      .then(place=>{if(!controller.signal.aborted)setLocation(place);})
+      .then(place=>{if(!controller.signal.aborted)setPlace(place);})
       .catch(problem=>{if(!controller.signal.aborted)setError(errorText(problem));});
     return ()=>controller.abort();
   },[id]);
@@ -28,12 +28,17 @@ export default function LocationLabel({id,url}: {id:string;url:string}) {
 
   return <main className="location-label">
     <div className="location-label-controls">
-      <a href={locationLink(id)}>Back to location</a>
-      <button type="button" disabled={!location} onClick={()=>window.print()}>Print label</button>
+      <a href={locationLink(id)} onClick={event=>{
+        // Opened from the location, so go back to it instead of adding it again.
+        const from=document.referrer?new URL(document.referrer):null;
+        if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||history.length<2||from?.origin!==location.origin||from.pathname+from.search!==locationLink(id))return;
+        event.preventDefault();history.back();
+      }}>Back to location</a>
+      <button type="button" disabled={!place} onClick={()=>window.print()}>Print label</button>
     </div>
-    {error?<p role="alert" className="error">{error}</p>:!location?<p role="status">Loading label…</p>:
+    {error?<p role="alert" className="error">{error}</p>:!place?<p role="status">Loading label…</p>:
       <article className="location-label-card">
-        <h1>{location.name}</h1>
+        <h1>{place.name}</h1>
         <svg role="img" aria-label="Location QR code" xmlns="http://www.w3.org/2000/svg" width="160" height="160"
           viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges">
           <rect width={qr.size} height={qr.size} fill="white" />

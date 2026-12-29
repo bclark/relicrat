@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import ImportStorage from './import-storage';
+import {holdHere,keptUntilClosed,useLeaveCheck} from '../lib/use-navigation';
 import {IMPORT_RECIPE_PROMPT} from '../lib/import-recipe-prompt';
 import {api,ApiError,errorText,jsonSave,type CollectionTypeId,type RunSave} from '../lib/inventory-client';
 type Batch={id:string;source:'clz'|'discogs'|'bluray'|'game_recipe';row_count:number;copy_count:number;created_at:string};
@@ -81,6 +82,9 @@ export default function CsvImport({open,close,runSave,locked,changed,openCopy,br
  const [result,setResult]=useState<{batch:Batch;reopened:boolean}|null>(null);
  const input=useRef<HTMLInputElement>(null), heading=useRef<HTMLHeadingElement>(null);
  const pending=useRef(false);const disabled=locked||working;
+ const panel=useRef<HTMLElement>(null);
+ useLeaveCheck(panel,()=>locked||step==='recover'||retryDecision?{hold:holdHere}
+  :step!=='result'&&(file||recipeText.trim())?{ask:'This import is not finished. '+keptUntilClosed}:null);
  useEffect(()=>{if(open)heading.current?.focus();},[open,step]);
  const duplicateReview=preview?.duplicate_review;
  const remaining=duplicateReview?.rows.filter(row=>!previewChoices[row.row]).length ?? 0;
@@ -199,7 +203,7 @@ export default function CsvImport({open,close,runSave,locked,changed,openCopy,br
    try{await history(0);}catch{setError('Import completed; history could not be loaded. Reload import history.');}
   });
  }
- return <section className="collection-setup csv-import task-panel" hidden={!open} aria-label="CSV imports">
+ return <section ref={panel} className="collection-setup csv-import task-panel" hidden={!open} aria-label="CSV imports">
   <button type="button" className="text-button" onClick={close}>Back to collection</button>
   <div id="csv-task">
    <h1 id="import-title" ref={step==='choose'?heading:undefined} tabIndex={-1}>Import a collection</h1>

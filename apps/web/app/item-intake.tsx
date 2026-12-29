@@ -6,6 +6,7 @@ import ObservationInput from './observation-input';
 import BarcodeScanner from './barcode-scanner';
 import CustomField,{normalizeCustomValues,replaceCustomValue,customValueText,type CustomValues} from './custom-field';
 import type {SavedCollection} from './custom-collections';
+import {useLeaveCheck,keptUntilClosed} from '../lib/use-navigation';
 import {api,ApiError,copyName,errorText,jsonSave,lookupErrorText,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type Location,type RunSave} from '../lib/inventory-client';
 
 // `place` is the location page intake was opened from. It is only ever offered after saving.
@@ -85,6 +86,13 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   function warn(e:BeforeUnloadEvent){if(unclearSave.current||itemDraft.current){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
  },[held,unfinished]);
+ useLeaveCheck(task,()=>{
+  if(saveState)return {hold(){
+   if(unclear.current){unclear.current.focus();return;}
+   heading.current?.focus({preventScroll:true});task.current?.querySelector('button.primary')?.scrollIntoView({block:'nearest'});
+  }};
+  return unfinished?{ask:'Your unfinished item is not saved. '+keptUntilClosed}:null;
+ });
  function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerReading(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');setUsedFields([]);}
  useEffect(()=>{
   if(!visible||!start.sequence||lastStart.current===start.sequence||((!types||!settings)&&!(start.target&&target)))return;

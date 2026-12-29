@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useId,useRef,useState} from 'react';
+import {holdHere,useLeaveCheck} from '../lib/use-navigation';
 import {api,ApiError,errorText,jsonSave,type Location,type RunSave} from '../lib/inventory-client';
 type Label={label:string;supported:boolean;copy_count:number;eligible_count:number;preserved_count:number};
 type Labels={labels:Label[];unlabeled_copy_count:number};
@@ -12,6 +13,8 @@ export default function ImportStorage({batchId,locked,runSave,changed}:{batchId:
  const [plan,setPlan]=useState<Plan|null>(null),[page,setPage]=useState(0),[reviewed,setReviewed]=useState(false),[working,setWorking]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const pending=useRef(false),mounted=useRef(true);const disabled=locked||working;
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ const panel=useRef<HTMLElement>(null);
+ useLeaveCheck(panel,()=>creationUncertain?{hold:holdHere}:name.trim()?{ask:'The location name you typed is not saved. Leave this screen?'}:null);
  function invalidate(){setPlan(null);setReviewed(false);setPage(0);setError('');setNotice('');}
  async function task(action:()=>Promise<void>){if(pending.current||locked)return;pending.current=true;setWorking(true);setError('');try{await action();}catch(e){if(mounted.current)setError(errorText(e));}finally{pending.current=false;if(mounted.current)setWorking(false);}}
  async function loadLabels(next:number){const result=await api<Labels>(`imports/${batchId}/storage-labels?limit=21&offset=${next*20}`);if(mounted.current){setLabels(result);setLabelPage(next);}}
@@ -25,7 +28,7 @@ export default function ImportStorage({batchId,locked,runSave,changed}:{batchId:
  async function create(){await task(async()=>{try{await runSave(async()=>{const place=await api<Location>('storage-locations',jsonSave({name,parent_id:parent||null}));setLocations(old=>[...old,place]);setDestination(place.id);setName('');invalidate();setNotice('Location created. No copies moved.');changed();});}catch(e){if(e instanceof ApiError&&e.uncertain)setCreationUncertain(true);throw e;}});}
  async function apply(){if(!plan||!reviewed)return;await task(async()=>{const snapshot=plan;setPlan(null);setReviewed(false);await runSave(async()=>{const result=await api<{moved_count:number;preserved_count:number;destination:{name:string}}>(`imports/${batchId}/storage-apply`,jsonSave({label:snapshot.label,destination_id:snapshot.destination.id,reviewed_token:snapshot.reviewed_token}));setNotice(`Added ${result.moved_count} copies to ${result.destination.name}. Preserved ${result.preserved_count} ${result.preserved_count===1?'copy':'copies'}.`);changed();});try{await loadLabels(labelPage);}catch{setError('Mapping completed; reload storage labels to refresh the counts.');}});}
  function locationName(place:Location){const parts=[place.name],seen=new Set([place.id]);let id=place.parent_id;while(id&&!seen.has(id)){seen.add(id);const ancestor=locations.find(p=>p.id===id);if(!ancestor){parts.unshift('…');break;}parts.unshift(ancestor.name);id=ancestor.parent_id;}return parts.join(' / ');}
- return <section aria-label="Map imported storage boxes">
+ return <section ref={panel} aria-label="Map imported storage boxes">
   <h3>Map CLZ storage boxes</h3><p>Choose one imported label and its physical destination. Only owned copies that have never been placed will move. Existing placements, earlier manual unassignments and inactive copies are preserved.</p>
   <fieldset disabled={disabled}><legend>1. Choose a source box</legend>
    {error&&<button onClick={()=>void task(()=>loadLabels(labelPage))}>Reload storage labels</button>}

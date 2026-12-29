@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFile} from 'node:fs/promises';
+import ts from 'typescript';
+const source=await readFile(new URL('../lib/navigation.ts',import.meta.url),'utf8');
+const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
+const {parseRoute,parseHref,routeHref,routeKey,loginHref,groupCode,createNavigation}=await import('data:text/javascript;base64,'+Buffer.from(compiled).toString('base64'));
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+test('every screen has an address that reads back as the same screen and settings',()=>{
+ for(const [route,href] of [
+  [{screen:'home'},'/'],
+  [{screen:'location',id:a},'/?location='+a],
+  [{screen:'location',id:a,page:2,places:1,sort:'title'},`/?location=${a}&sort=title&page=3&places=2`],
+  [{screen:'item',id:a},'/?item='+a],
+  [{screen:'items'},'/?screen=items'],
+  [{screen:'items',collection:'custom:'+a,covers:true},`/?screen=items&collection=custom:${a}&view=covers`],
+  [{screen:'items',collection:'comic',mode:'groups',groupPage:1,group:'abc123',groupItems:2},'/?screen=items&collection=comic&show=groups&groups=2&group=abc123&groupitems=3'],
+  [{screen:'items',collection:'record',batch:b,storage:'unassigned',searching:true},`/?screen=items&collection=record&import=${b}&storage=unassigned&searched=1`],
+  [{screen:'check',id:a},`/?screen=check&location=${a}`],[{screen:'move',id:a,mode:'copies'},`/?screen=move&location=${a}&show=copies`],
+  [{screen:'locations',places:3},'/?screen=locations&places=4'],[{screen:'unassigned'},'/?screen=unassigned'],
+  [{screen:'add',collection:'game',id:b},`/?screen=add&location=${b}&collection=game`],
+  [{screen:'import'},'/?screen=import'],[{screen:'appearance'},'/?screen=appearance'],
+  [{screen:'manage'},'/?screen=manage'],[{screen:'manage',part:'custom:'+b},`/?screen=manage&part=custom:${b}`],
+ ]){assert.equal(routeHref(route),href);assert.deepEqual(parseHref(href),{route});}
+});
+test('an address that cannot name a screen is refused, and an unreadable setting falls back',()=>{
+ for(const query of ['item=nope','item=','location='+a+'x','screen=location','screen=item','screen=check','screen=secret','screen=items&collection=shoes','screen=items&collection=custom:1','screen=items&import=1',
+  'screen=items&storage=here','screen=manage&part=users',`item=${a}&item=${b}`,'screen=items&screen=add','item=//example.com','screen=https://example.com'])
+  assert.equal(parseHref('/?'+query).bad,true,query);
+ assert.deepEqual(parseHref('/?screen=items&page=-2&sort=price&view=x&show=y&group=../x&searched=yes'),{route:{screen:'items'}});
+ assert.deepEqual(parseHref('/?screen=items&page=1'),{route:{screen:'items'}});
+ assert.deepEqual(parseHref('/?from=elsewhere'),{route:{screen:'home'}});
+});
+test('sign-in only ever returns to a rebuilt address on this site',()=>{
+ for(const query of ['item='+a+'&next=https://example.com','screen=items&collection=comic&return=//example.com','next=//example.com','item=//example.com']){
+  const {route}=parseHref('/?'+query),href=loginHref(route);assert.match(href,/^\/login(\?|$)/);assert.doesNotMatch(href,/example/);
+  assert.match(routeHref(parseRoute(Object.fromEntries(new URLSearchParams(href.split('?')[1]))).route),/^\/(\?|$)/);
+ }
+ assert.equal(loginHref({screen:'location',id:a}),'/login?location='+a);assert.equal(loginHref({screen:'home'}),'/login');
+});
+test('settings do not make another screen, and a group code does not show its name',()=>{
+ assert.equal(routeKey({screen:'items',sort:'title',page:3}),routeKey({screen:'items',covers:true}));
+ assert.notEqual(routeKey({screen:'items'}),routeKey({screen:'items',searching:true}));
+ assert.notEqual(routeKey({screen:'items'}),routeKey({screen:'home'}));assert.equal(routeKey({screen:'items'},true),routeKey({screen:'home'},true));
+ const code=groupCode('The Amazing Spider-Man');assert.match(code,/^[0-9a-z]{1,12}$/);assert.equal(code,groupCode('The Amazing Spider-Man'));assert.notEqual(code,groupCode('The Amazing Spider-Man '));assert.equal(groupCode(null),'0');
+ assert.equal(new Set(Array.from({length:20000},(_,i)=>groupCode('Series '+i))).size,20000);
+});
+
+// A window whose history moves a little later, as in a browser.
+function browser(href='/',{delay=3}={}){
+ const listeners=new Map(),entries=[{state:null,href}];let at=0;
+ class FakeHistory{pushState(state,_,url){entries.splice(at+1);entries.push({state:structuredClone(state),href:url});at++;}replaceState(state,_,url){entries[at]={state:structuredClone(state),href:url};}}
+ const history=new FakeHistory();
+ Object.defineProperty(history,'state',{get:()=>entries[at].state});
+ const win={History:FakeHistory,history,scrollY:0,document:{body:{}},asked:[],left:[],answer:true,
+  get location(){const [pathname,search]=entries[at].href.split('?');return {pathname,search:search?'?'+search:'',assign:href=>win.left.push(href)};},
+  addEventListener(type,run){listeners.set(type,[...(listeners.get(type)||[]),run]);},removeEventListener(type,run){listeners.set(type,(listeners.get(type)||[]).filter(l=>l!==run));},
+  confirm(text){win.asked.push(text);return win.answer;},scrollTo({top}){win.scrollY=top;},requestAnimationFrame:run=>setTimeout(run,0),cancelAnimationFrame:clearTimeout,ResizeObserver:class{observe(){}disconnect(){}}};
+ const fire=(type,event={})=>{for(const run of listeners.get(type)||[])run({stopImmediatePropagation(){},...event});};
+ history.go=n=>{setTimeout(()=>{const to=at+n;if(to<0||to>=entries.length)return;at=to;fire('popstate',{state:entries[at].state});},delay);};
+ return {win,fire,entries,hrefs:()=>entries.map(e=>e.href),at:()=>at,act:()=>fire('click')};
+}
+// The smallest app: one screen, drawn a moment after it changes.
+function app(page){
+ const nav=createNavigation(),shown=[];let route;
+ const draw=(next,extra={})=>{route=next;return Promise.resolve().then(()=>nav.set({route:next,extra},false));};
+ const place=nav.start(page.win,{show:p=>{shown.push(p);void draw(p.route,p.extra);}});route=place.route;nav.set({route,extra:place.extra},false);
+ const layer=(name,extra={})=>{const it={name,open:false,shown:()=>true,close(){it.open=false;nav.schedule();},leave:()=>null,loses:()=>false,...extra};nav.layer(it);return {it,open(){nav.opened(it);it.open=true;nav.schedule();},close(){it.close();}};};
+ return {nav,shown,layer,go:async(next,extra)=>{page.act();await draw(next,extra);await wait(0);},draw,route:()=>route,back:async(n=1)=>{for(let i=0;i<n;i++)page.win.history.go(-1);await wait(150);}};
+}
+const items={screen:'items',collection:'comic'},item={screen:'item',id:a};
+
+test('a new screen adds an entry, a setting changes it, and Back and Forward restore both with search and scroll',async()=>{
+ const page=browser(),it=app(page);await wait(0);
+ await it.go(items);await it.go({...items,sort:'title',page:2},{search:'private words'});assert.deepEqual(page.hrefs(),['/','/?screen=items&collection=comic&sort=title&page=3']);
+ page.win.scrollY=640;await it.go(item);assert.equal(page.entries.length,3);assert.ok(!page.hrefs().join().includes('private'));
+ await it.back();assert.deepEqual(it.shown.at(-1),{route:{...items,sort:'title',page:2},extra:{search:'private words'},scroll:640});assert.equal(page.win.scrollY,640);
+ page.win.history.go(1);await wait(20);assert.deepEqual(it.route(),item);assert.equal(page.entries.length,3);assert.equal(page.at(),2);
+});
+test('an on-screen Back returns to the earlier entry instead of adding one, also after a reload',async()=>{
+ for(const reload of [false,true]){
+  const page=browser();let it=app(page);await it.go(items);await it.go(item);
+  if(reload){it.nav.stop();it=app(page);await wait(0);assert.deepEqual(it.route(),item);}
+  it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(30);assert.deepEqual(it.route(),items);assert.equal(page.at(),1);
+  await it.back();assert.deepEqual(it.route(),{screen:'home'});assert.equal(page.at(),0);
+ }
+ // Opened directly there is nothing earlier, so the entry becomes the parent screen.
+ const page=browser('/?item='+a),it=app(page);it.nav.up(undefined,()=>void it.draw(items));await wait(20);assert.deepEqual(page.hrefs(),['/?screen=items&collection=comic']);
+});
+test('a finished screen gives its entry to the next one',async()=>{
+ const page=browser(),it=app(page);await it.go(items);await it.go({screen:'add',collection:'comic'});
+ it.nav.replaceNext();await it.go(item);assert.deepEqual(page.hrefs(),['/','/?screen=items&collection=comic','/?item='+a]);
+ await it.go({screen:'import'});assert.equal(page.entries.length,4);
+});
+test('Back closes what is open first, and a menu gives its entry to the screen it opens',async()=>{
+ const page=browser(),it=app(page),menu=it.layer('menu');await it.go(items);
+ menu.open();await wait(40);assert.equal(page.entries.length,3);await it.back();assert.equal(menu.it.open,false);assert.deepEqual(it.route(),items);assert.equal(page.at(),1);
+ page.win.history.go(1);await wait(60);assert.equal(page.at(),1);assert.deepEqual(page.win.asked,[]);
+ menu.open();await wait(40);menu.close();await wait(60);assert.equal(page.at(),1);
+ menu.open();await wait(40);menu.it.open=false;await it.go({screen:'appearance'});assert.deepEqual([page.at(),page.hrefs()],[2,['/','/?screen=items&collection=comic','/?screen=appearance']]);
+ await it.back();assert.deepEqual(it.route(),items);
+});
+test('a step taken while the browser is still moving is not lost or doubled',async()=>{
+ const page=browser('/',{delay:25}),it=app(page),menu=it.layer('menu');await wait(0);menu.open();await wait(5);
+ menu.close();await wait(1);await it.go(items);await wait(60);assert.deepEqual([page.at(),page.hrefs()],[1,['/','/?screen=items&collection=comic']]);
+});
+test('a link pressed while a menu is still stepping back opens after it, not instead of it',async()=>{
+ const page=browser('/',{delay:25}),it=app(page),menu=it.layer('menu');await wait(0);menu.open();await wait(40);
+ let stopped=0;const press=extra=>page.fire('click',{button:0,target:{closest:()=>({href:'/label',target:''})},preventDefault(){stopped++;},...extra});
+ press();assert.deepEqual([stopped,page.win.left],[0,[]],'an ordinary press is left to the browser');
+ menu.close();await wait(1);press({ctrlKey:true});assert.equal(stopped,0);press();assert.deepEqual([stopped,page.win.left],[1,[]]);
+ await wait(80);assert.deepEqual([page.at(),page.win.left],[0,['/label']]);
+});
+test('unsaved work asks once; Stay keeps the screen and address, and one answer covers the way out',async()=>{
+ const page=browser(),it=app(page);let draft=true;it.nav.check({shown:()=>it.route().screen==='item',leave:()=>draft?{ask:'Leave?'}:null});
+ const edit=it.layer('edit',{leave:()=>draft?{ask:'Leave?'}:null});await it.go(items);await it.go(item);edit.open();await wait(40);assert.equal(page.at(),3);
+ page.win.answer=false;await it.back();assert.deepEqual([page.win.asked.length,edit.it.open,page.at()],[1,true,3]);assert.equal(page.win.location.search,'?item='+a);
+ page.act();page.win.answer=true;await it.back();assert.deepEqual([page.win.asked.length,edit.it.open,it.route()],[2,false,item]);
+ await it.back();assert.deepEqual([page.win.asked.length,it.route()],[2,items]);
+ draft=false;await it.back();assert.equal(page.win.asked.length,2);
+});
+test('a held save stays put however often Back is pressed, and Forward entries survive',async()=>{
+ const page=browser(),it=app(page);let explained=0,held=true;it.nav.check({shown:()=>it.route().screen==='item',leave:()=>held?{hold:()=>explained++}:null});
+ await it.go(items);await it.go({...items,searching:true},{search:'x'});await it.go(item);await it.go({screen:'import'});await it.back();explained=0;
+ for(const presses of [1,2,3]){await it.back(presses);await wait(100);assert.deepEqual([it.route(),page.at(),page.entries.length],[item,3,5]);assert.equal(page.win.location.search,'?item='+a);}
+ assert.equal(explained,3);assert.deepEqual(page.win.asked,[]);
+ // Two moves at once make Chrome drop a running save, so the correction waits for the presses to end.
+ const go=page.win.history.go,moves=[];page.win.history.go=n=>{moves.push(n);go(n);};go(-1);await wait(20);assert.deepEqual(moves,[]);go(-1);await wait(200);assert.deepEqual([moves,page.at()],[[2],3]);page.win.history.go=go;
+ held=false;await it.back();assert.equal(page.at(),2);
+});
+test('a panel left open under another screen is there again on Back',async()=>{
+ const page=browser(),it=app(page),filters=it.layer('filters');let covered=false;filters.it.shown=()=>!covered;
+ await it.go(items);filters.open();await wait(40);covered=true;await it.go(item);assert.equal(page.entries.length,4);
+ covered=false;await it.back();assert.deepEqual([filters.it.open,page.at(),it.route()],[true,2,items]);
+ await it.back();assert.deepEqual([filters.it.open,page.at()],[false,1]);
+});

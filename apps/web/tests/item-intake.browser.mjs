@@ -437,7 +437,8 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
   // A rejected save leaves an ordinary unfinished draft, which is asked about until it is emptied.
   assert.equal(await page.evaluate(()=>window.warnedAtResult),outcome==='rejected');
   if(outcome==='rejected'){await tryReload();assert.equal(await page.locator('#find-title').inputValue(),title);await page.locator('#find-title').fill('');}
-  await page.reload();
+  // RAT-31: the confirmation closes the phone menu, which steps back in history. Let that finish first.
+  await page.waitForTimeout(150);await page.reload();
  }
  assert.deepEqual(dialogs,[]);assert.equal(sends,1);
  const rows=await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json();

@@ -1,7 +1,7 @@
-const locationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import {isId} from './navigation';
 
 export function locationId(value: string | string[] | undefined): string | undefined {
-  return typeof value === 'string' && value.length === 36 && locationIdPattern.test(value) ? value : undefined;
+  return isId(value) ? value : undefined;
 }
 
 export function locationLink(id?: string): string {
