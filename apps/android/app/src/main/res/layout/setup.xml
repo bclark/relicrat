@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView style="@style/Heading" android:text="@string/setup_title" />
+
+        <TextView style="@style/Body" android:text="@string/setup_help" />
+
+        <TextView
+            style="@style/Body"
+            android:layout_marginTop="24dp"
+            android:labelFor="@+id/address"
+            android:text="@string/setup_label"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@id/address"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/field"
+            android:imeOptions="actionGo|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:maxLength="300"
+            android:minHeight="52dp"
+            android:padding="12dp"
+            android:textColor="@color/ink"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/message"
+            style="@style/Body"
+            android:accessibilityLiveRegion="polite"
+            android:background="@color/error_page"
+            android:padding="12dp"
+            android:textColor="@color/error"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/connect"
+            style="@style/PrimaryButton"
+            android:text="@string/connect" />
+    </LinearLayout>
+</ScrollView>

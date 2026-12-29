@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView android:id="@+id/title" style="@style/Heading" android:accessibilityLiveRegion="polite" />
+
+        <TextView android:id="@+id/message" style="@style/Body" />
+
+        <TextView android:id="@+id/server" style="@style/Body" android:textColor="@color/muted" />
+
+        <Button
+            android:id="@+id/retry"
+            style="@style/PrimaryButton"
+            android:layout_marginTop="24dp"
+            android:text="@string/try_again" />
+
+        <Button
+            android:id="@+id/change"
+            style="@style/PlainButton"
+            android:text="@string/change_server" />
+    </LinearLayout>
+</ScrollView>

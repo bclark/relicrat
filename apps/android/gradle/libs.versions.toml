@@ -1,0 +1,22 @@
+[versions]
+agp = "9.5.3"
+core = "1.20.0"
+activity = "1.13.1"
+webkit = "1.18.0"
+junit = "4.13.2"
+test = "1.7.0"
+testJunit = "1.3.0"
+uiautomator = "2.4.1"
+
+[libraries]
+androidx-core = { module = "androidx.core:core", version.ref = "core" }
+androidx-activity = { module = "androidx.activity:activity", version.ref = "activity" }
+androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
+junit = { module = "junit:junit", version.ref = "junit" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "test" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "test" }
+androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "testJunit" }
+androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

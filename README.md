@@ -109,6 +109,7 @@ than a collection of separate services for each feature.
 ```text
 apps/api/              API, domain services, models and migrations
 apps/web/              Web interface and private API gateway
+apps/android/          Android app that shows your own server; not released yet
 packages/              Collection-pack and theme authoring guidelines
 docs/                  Architecture, decisions, operator guides and brand assets
 scripts/               Development checks and operator utilities
@@ -137,6 +138,7 @@ These are plans, not implemented capabilities. See the
 
 | Start here | Go deeper |
 | --- | --- |
+| [Android app (not released yet)](docs/android-app.md) | [Android build, tests and signing](apps/android/README.md) |
 | [Browser features and verification](apps/web/README.md) | [Inventory API contract](apps/api/INVENTORY.md) |
 | [Private-beta acceptance checklist](docs/private-beta-acceptance.md) | [Shared UI and brand context](docs/design/README.md) |
 | [Operations and reliability](docs/operating-reliability.md) | [Replacement recovery guide](docs/replacement-recovery.md) |

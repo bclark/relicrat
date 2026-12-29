@@ -30,3 +30,14 @@ backups/
 
 # Local visual verification evidence
 .impeccable/review/
+# Android
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+signing.properties
+local.properties
+.gradle/
+.kotlin/
+apps/android/**/build/
