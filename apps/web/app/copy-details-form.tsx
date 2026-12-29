@@ -11,10 +11,10 @@ import type {BarcodeReading,CatalogCover} from '../lib/inventory-client';
 import { Pages, usePage } from './identification';
 import { NoteChange, noteChangeLabel } from './copy-notes';
 
-type Props = { active?:boolean; editing?:boolean; cancel?:()=>void; stateChanged?:(dirty:boolean,uncertain:boolean)=>void; movieFields: MovieField[]; types: CollectionTypes | null; fields: RecordField[]; comicFields: ComicField[]; copy: InventoryCopy; runSave: RunSave; locked: boolean; saved: (copy: InventoryCopy, artwork?:boolean) => void; failed: (error: unknown) => void };
+type Props = { collectionChanged?:(collection:SavedCollection|null)=>void; active?:boolean; editing?:boolean; cancel?:()=>void; stateChanged?:(dirty:boolean,uncertain:boolean)=>void; movieFields: MovieField[]; types: CollectionTypes | null; fields: RecordField[]; comicFields: ComicField[]; copy: InventoryCopy; runSave: RunSave; locked: boolean; saved: (copy: InventoryCopy, artwork?:boolean) => void; failed: (error: unknown) => void };
 type Edit = { before_description?:string|null; after_description?:string|null; before_game_contents?:GameContents|null; after_game_contents?:GameContents|null; before_movie_details?:{media_format?:string;studio?:string}|null;after_movie_details?:{media_format?:string;studio?:string}|null; before_barcode?:Partial<BarcodeReading>|null;after_barcode?:Partial<BarcodeReading>|null; id: string; before_custom_details?:CustomValues|null;after_custom_details?:CustomValues|null;before_title: string | null; after_title: string | null; before_edition_label: string | null; after_edition_label: string | null; before_collection_type: string | null; after_collection_type: string | null; before_comic_details: {issue_number?:string;publisher?:string}|null; after_comic_details: {issue_number?:string;publisher?:string}|null; before_record_details: {artist?:string;format?:string}|null; after_record_details: {artist?:string;format?:string}|null; after_revision: number; created_at: string };
 
-export default function CopyDetailsForm({ types, fields, comicFields, copy, runSave, locked, saved, failed, movieFields, editing=true, active=true, cancel, stateChanged }: Props) {
+export default function CopyDetailsForm({ types, fields, comicFields, copy, runSave, locked, saved, failed, movieFields, editing=true, active=true, cancel, stateChanged, collectionChanged }: Props) {
   const [customCollection,setCustomCollection]=useState<SavedCollection|null>(null);
   const [customValues,setCustomValues]=useState<CustomValues>({});
 
@@ -39,11 +39,8 @@ export default function CopyDetailsForm({ types, fields, comicFields, copy, runS
   const [refresh, setRefresh] = useState(0);
   const [definitionRefresh,setDefinitionRefresh]=useState(0);
   useEffect(()=>{setCustomValues(copy.custom_details||{});},[copy.id,copy.details_revision,refresh]);
-  useEffect(()=>{const c=new AbortController();setCustomCollection(null);if(copy.custom_collection_id)api<SavedCollection>(`custom-collections/${copy.custom_collection_id}`,{signal:c.signal}).then(v=>{if(!c.signal.aborted)setCustomCollection(v);}).catch(e=>{if(!c.signal.aborted)failed(e);});return()=>c.abort();},[copy.id,copy.details_revision,copy.custom_collection_id,definitionRefresh,refresh]);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(()=>{const c=new AbortController();setCustomCollection(null);collectionChanged?.(null);if(copy.custom_collection_id)api<SavedCollection>(`custom-collections/${copy.custom_collection_id}`,{signal:c.signal}).then(v=>{if(!c.signal.aborted){setCustomCollection(v);collectionChanged?.(v);}}).catch(e=>{if(!c.signal.aborted)failed(e);});return()=>c.abort();},[copy.id,copy.details_revision,copy.custom_collection_id,definitionRefresh,refresh]);
   const [barcodeOpen,setBarcodeOpen]=useState(false);
-  const [page, setPage] = useState(0);
-  const history = usePage<Edit>(historyOpen ? `inventory/${copy.id}/detail-history` : null, page, String(copy.details_revision));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,31 +102,39 @@ export default function CopyDetailsForm({ types, fields, comicFields, copy, runS
       </>}
       <details onToggle={event=>setBarcodeOpen(event.currentTarget.open)}><summary>Barcode (optional)</summary>{barcodeOpen&&<BarcodeInput saved={!barcodeChanged} key={`${copy.id}-${copy.details_revision}-${recordType}-${JSON.stringify(types?.[recordType]?.lookup)}`} definition={types?.[recordType]} values={{title,artist,format,media_format:mediaFormat,studio,edition,issue_number:issueNumber,publisher}} cover={catalogCover} removeCover={()=>setCatalogCover(null)} apply={(fields,cover)=>{if(cover)setCatalogCover(cover);const setters:Record<string,(value:string)=>void>={title:setTitle,artist:setArtist,format:setFormat,media_format:setMediaFormat,studio:setStudio,edition:setEdition,issue_number:setIssueNumber,publisher:setPublisher};for(const [key,value] of Object.entries(fields))setters[key]?.(value);setNotice('');titleInput.current?.focus();}} value={barcode} change={value=>{setCatalogCover(null);setBarcode(value);setNotice('');}} formats={types?.[recordType]?.barcode_formats || []} locked={locked || !ready || !editing || !active}/>}</details>
       {recordType!=='other' && <p className="hint">Saved details stay editable even when hidden from new entry forms.</p>}
-      {copy.edition_label !== null && copy.release_id && <p className="hint">Your edition label is used for this copy. Shared catalog information is under Advanced.</p>}
+      {copy.edition_label !== null && copy.release_id && <p className="hint">Your edition label is used for this copy. Shared catalog information is under More.</p>}
       <div className="edit-actions"><button className="primary" type="submit" disabled={!dirty||needsReview}>Save changes</button>{cancel&&<button type="button" disabled={needsReview} onClick={()=>{if(!dirty||window.confirm('Discard the unsaved details for this copy?')){setRefresh(v=>v+1);cancel();}}}>Cancel</button>}</div>
     </fieldset></form>
     {!ready && !error && <p role="status">Loading saved edition…</p>}
     {error && <p className="error" role="alert">{error} {!ready&&<button type="button" className="quiet" disabled={locked} onClick={() => setRefresh(value => value + 1)}>Reload edition</button>}</p>}
     {dirty && ready && !needsReview && <p className="hint">Unsaved changes to this copy.</p>}
     <p className="notice" role="status">{notice}</p>
-    </div><details hidden={editing} className="movement-history" onToggle={event => setHistoryOpen(event.currentTarget.open)}><summary>Copy edit history</summary>
-      <p className="hint">Oldest first. Earlier titles, edition labels and notes are kept. An entry mentions notes only when that edit changed them.</p>
-      {history.busy ? <p role="status">Loading copy edit history…</p> : history.error ? <p role="alert" className="error">{history.error} Use Reload copy.</p> : history.items.length ? <ol>{history.items.map(edit => <li key={edit.id}>
-        {/* Two texts mean this edit recorded the note, blank for no note. Anything else says nothing about notes. */}
-        {typeof edit.before_description==='string'&&typeof edit.after_description==='string'
-          ? <><span>{noteChangeLabel(edit.before_description,edit.after_description)}</span><NoteChange before={edit.before_description} after={edit.after_description}/></>
-          : <span>{edit.before_title || 'No title'} to {edit.after_title || 'No title'}</span>}
-        {edit.before_edition_label !== edit.after_edition_label && <small>Edition label: {edit.before_edition_label || 'Not entered'} to {edit.after_edition_label || 'Not entered'}</small>}
-        {JSON.stringify(edit.before_game_contents || {})!==JSON.stringify(edit.after_game_contents || {})&&<small>Changed what’s included with this copy.</small>}
-        {edit.before_collection_type!==edit.after_collection_type && <small>Type: {edit.before_collection_type ? types?.[edit.before_collection_type as CollectionTypeId]?.label || edit.before_collection_type : 'Other finds'} to {edit.after_collection_type ? types?.[edit.after_collection_type as CollectionTypeId]?.label || edit.after_collection_type : 'Other finds'}</small>}
-        {(['artist','format'] as const).filter(key=>edit.before_record_details?.[key]!==edit.after_record_details?.[key]).map(key=><small key={key}>{key==='artist' ? 'Artist' : 'Format'}: {edit.before_record_details?.[key] || 'Not entered'} to {edit.after_record_details?.[key] || 'Not entered'}</small>)}
-        {(['issue_number','publisher'] as const).filter(key=>edit.before_comic_details?.[key]!==edit.after_comic_details?.[key]).map(key=><small key={key}>{key==='publisher' ? 'Publisher' : 'Issue number'}: {edit.before_comic_details?.[key] || 'Not entered'} to {edit.after_comic_details?.[key] || 'Not entered'}</small>)}
-        {(['media_format','studio'] as const).filter(key=>edit.before_movie_details?.[key]!==edit.after_movie_details?.[key]).map(key=><small key={key}>{key==='studio' ? 'Studio' : 'Movie format'}: {edit.before_movie_details?.[key] || 'Not entered'} to {edit.after_movie_details?.[key] || 'Not entered'}</small>)}
-        {(edit.before_barcode?.value!==edit.after_barcode?.value || edit.before_barcode?.format!==edit.after_barcode?.format || edit.before_barcode?.supplement!==edit.after_barcode?.supplement) && <small>Barcode: {edit.before_barcode?.value || 'Not entered'} ({edit.before_barcode?.format || 'Unknown format'}; supplement {edit.before_barcode?.supplement || 'not detected'}) to {edit.after_barcode?.value || 'Not entered'} ({edit.after_barcode?.format || 'Unknown format'}; supplement {edit.after_barcode?.supplement || 'not detected'})</small>}
-        {Array.from(new Set([...Object.keys(edit.before_custom_details||{}),...Object.keys(edit.after_custom_details||{})])).filter(key=>JSON.stringify(edit.before_custom_details?.[key])!==JSON.stringify(edit.after_custom_details?.[key])).map(key=><small key={key}>{customCollection?.proposal.type_definition.optional_fields.find(f=>f.id===key)?.label||key}: {customValueText(edit.before_custom_details?.[key])} to {customValueText(edit.after_custom_details?.[key])}</small>)}
-        <small>{new Date(edit.created_at).toLocaleString()}</small>
-      </li>)}</ol> : <p>No copy edits recorded.</p>}
-      <Pages label="Copy edit history pages" page={page} more={history.more} disabled={locked || history.busy} select={setPage} />
-    </details>
+    </div>
   </div>;
+}
+
+/** Reads nothing until it is first opened. */
+export function CopyEditHistory({ copy, types, collection, locked }: { copy: InventoryCopy; types: CollectionTypes | null; collection: SavedCollection | null; locked: boolean }) {
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [page, setPage] = useState(0);
+  const history = usePage<Edit>(historyOpen ? `inventory/${copy.id}/detail-history` : null, page, String(copy.details_revision));
+  return <details className="movement-history" onToggle={event => setHistoryOpen(event.currentTarget.open)}><summary>Copy edit history</summary>
+    <p className="hint">Oldest first. Earlier titles, edition labels and notes are kept. An entry mentions notes only when that edit changed them.</p>
+    {history.busy ? <p role="status">Loading copy edit history…</p> : history.error ? <p role="alert" className="error">{history.error} Use Reload copy.</p> : history.items.length ? <ol>{history.items.map(edit => <li key={edit.id}>
+      {/* Two texts mean this edit recorded the note, blank for no note. Anything else says nothing about notes. */}
+      {typeof edit.before_description==='string'&&typeof edit.after_description==='string'
+        ? <><span>{noteChangeLabel(edit.before_description,edit.after_description)}</span><NoteChange before={edit.before_description} after={edit.after_description}/></>
+        : <span>{edit.before_title || 'No title'} to {edit.after_title || 'No title'}</span>}
+      {edit.before_edition_label !== edit.after_edition_label && <small>Edition label: {edit.before_edition_label || 'Not entered'} to {edit.after_edition_label || 'Not entered'}</small>}
+      {JSON.stringify(edit.before_game_contents || {})!==JSON.stringify(edit.after_game_contents || {})&&<small>Changed what’s included with this copy.</small>}
+      {edit.before_collection_type!==edit.after_collection_type && <small>Type: {edit.before_collection_type ? types?.[edit.before_collection_type as CollectionTypeId]?.label || edit.before_collection_type : 'Other finds'} to {edit.after_collection_type ? types?.[edit.after_collection_type as CollectionTypeId]?.label || edit.after_collection_type : 'Other finds'}</small>}
+      {(['artist','format'] as const).filter(key=>edit.before_record_details?.[key]!==edit.after_record_details?.[key]).map(key=><small key={key}>{key==='artist' ? 'Artist' : 'Format'}: {edit.before_record_details?.[key] || 'Not entered'} to {edit.after_record_details?.[key] || 'Not entered'}</small>)}
+      {(['issue_number','publisher'] as const).filter(key=>edit.before_comic_details?.[key]!==edit.after_comic_details?.[key]).map(key=><small key={key}>{key==='publisher' ? 'Publisher' : 'Issue number'}: {edit.before_comic_details?.[key] || 'Not entered'} to {edit.after_comic_details?.[key] || 'Not entered'}</small>)}
+      {(['media_format','studio'] as const).filter(key=>edit.before_movie_details?.[key]!==edit.after_movie_details?.[key]).map(key=><small key={key}>{key==='studio' ? 'Studio' : 'Movie format'}: {edit.before_movie_details?.[key] || 'Not entered'} to {edit.after_movie_details?.[key] || 'Not entered'}</small>)}
+      {(edit.before_barcode?.value!==edit.after_barcode?.value || edit.before_barcode?.format!==edit.after_barcode?.format || edit.before_barcode?.supplement!==edit.after_barcode?.supplement) && <small>Barcode: {edit.before_barcode?.value || 'Not entered'} ({edit.before_barcode?.format || 'Unknown format'}; supplement {edit.before_barcode?.supplement || 'not detected'}) to {edit.after_barcode?.value || 'Not entered'} ({edit.after_barcode?.format || 'Unknown format'}; supplement {edit.after_barcode?.supplement || 'not detected'})</small>}
+      {Array.from(new Set([...Object.keys(edit.before_custom_details||{}),...Object.keys(edit.after_custom_details||{})])).filter(key=>JSON.stringify(edit.before_custom_details?.[key])!==JSON.stringify(edit.after_custom_details?.[key])).map(key=><small key={key}>{collection?.proposal.type_definition.optional_fields.find(f=>f.id===key)?.label||key}: {customValueText(edit.before_custom_details?.[key])} to {customValueText(edit.after_custom_details?.[key])}</small>)}
+      <small>{new Date(edit.created_at).toLocaleString()}</small>
+    </li>)}</ol> : <p>No copy edits recorded.</p>}
+    <Pages label="Copy edit history pages" page={page} more={history.more} disabled={locked || history.busy} select={setPage} />
+  </details>;
 }

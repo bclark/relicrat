@@ -32,8 +32,24 @@ export async function editCopy(page){
  if(!(await form.isVisible()))await page.getByRole('button',{name:/^(Edit details|Continue editing)$/,exact:true}).click();
 }
 
+// Histories, catalog matching, artwork source and record information sit under one More control.
+export async function openMore(page){
+ const more=page.locator('.item-more');await more.waitFor();
+ if(!(await more.evaluate(el=>el.open)))await more.locator(':scope > summary').click();
+}
+// The place chooser and the photo form each open from their own button.
+export async function openMove(page){
+ const button=page.locator('#copy-move');await button.waitFor();
+ if(await button.getAttribute('aria-expanded')!=='true')await button.click();
+}
+export async function openAddPhoto(page){
+ const button=page.locator('#copy-add-photo');await button.waitFor();
+ if(await button.getAttribute('aria-expanded')!=='true')await button.click();
+}
 export async function openDisclosure(page,name){
- const summary=page.getByText(name,{exact:true});await summary.waitFor();
+ const summary=page.getByText(name,{exact:true});await summary.waitFor({state:'attached'});
+ if(await summary.evaluate(el=>!!el.closest('.item-more')))await openMore(page);
+ await summary.waitFor();
  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
 }
 

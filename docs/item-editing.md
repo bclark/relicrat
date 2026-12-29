@@ -7,6 +7,14 @@ remains on desktop; phone uses the same reading order. Saved observations are
 readable before editing, including values hidden from new-entry preferences.
 Catalog artwork remains identified separately from photos of the physical copy.
 
+The page starts with the photo, the name and the place, so it answers what this
+is and where it lives before anything else. **Move**, or **Choose a place** when
+the copy has none, opens the location choices beside it. **Add photo** opens the
+photo form. **More** holds copy edit history, movement history, catalog matching,
+artwork source and record information. Each still loads only when it did before:
+opening More reads nothing by itself. Closing a panel keeps a chosen photo or an
+unfinished new location, and says so.
+
 **Edit details** opens a focused editor. Labels, order, autocomplete, format choices
 and custom controls reuse existing type definitions and owner preferences. Only
 supported fields are editable; existing legacy title-less provisional copies keep

@@ -12,11 +12,14 @@ as ordinary editable fields, followed by one Save details action. Saved-copy
 status is valid without a catalog match. Retain the established paper/rules,
 system typography, cobalt actions, native controls and desktop/mobile layout.
 
-The primary form appears before photos and storage in the selected record.
+Reading order is photo, name, place with Move, Edit details and Add photo, saved
+facts, notes, checklist match, then one More control (RAT-32). Edit details
+replaces those parts with the primary form. The location choices open from Move
+and the photo form from Add photo; closing either keeps its unsaved input.
 Personal edition labels are explicit when a shared release is also linked.
-Notes sit after storage with their own Edit notes form, Save notes and Cancel;
+Notes sit after the saved facts with their own Edit notes form, Save notes and Cancel;
 only one of the two editors is open at a time. Copy edit history is a lazy, paginated disclosure. Catalog matching is closed
-under Advanced and starts reading only after first opening; closing it keeps any
+under More, then Advanced, and starts reading only after first opening; closing it keeps any
 in-flight work mounted. Its separate Save catalog match action cannot silently
 edit personal labels or create ownership.
 
