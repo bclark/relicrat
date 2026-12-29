@@ -73,6 +73,6 @@ wrapping at 1440px and 390px. No theme, save contract or migration changes.
 
 ## Starting from a location · 2026-12-27
 
-Implemented for review (RAT-18): Move existing copies here opens this selection
+Implemented for review (RAT-18; renamed and moved under More by RAT-33): Move items here opens this selection
 with the location already chosen. A line says copies already there are not listed.
 Moving or cancelling returns to the location. Review and confirmation are unchanged.
