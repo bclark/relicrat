@@ -841,15 +841,32 @@ h3 {
 .collection-link { display:block; width:100%; padding:10px 12px; border:0; text-align:left; background:transparent; color:var(--ink); font-weight:400; overflow-wrap:anywhere; }
 .collection-link:hover,.collection-link[aria-current=page] { background:var(--soft); color:var(--ink); }
 .collection-link[aria-current=page] { font-weight:700; outline:1px solid var(--accent); outline-offset:-1px; }
-.location-directory-link { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px; width:100%; text-align:left; overflow-wrap:anywhere; }
+.location-directory-link { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 16px; width:100%; min-height:48px; text-align:left; overflow-wrap:anywhere; }
 .location-directory-link>span:first-child { min-width:0; flex:1 1 12rem; }
 .location-copy-count { color:var(--muted); font-size:.875rem; font-weight:400; font-variant-numeric:tabular-nums; }
-.location-count-entry { display:grid; gap:8px; justify-items:start; margin-bottom:12px; }
-.location-count-entry>.text-button { text-decoration:none; }
-.location-count-entry>.text-button>span:first-child { text-decoration:underline; }
+.location-count-entry { display:grid; gap:8px; justify-items:start; margin-block:8px 16px; }
+.location-directory>ul { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.location-directory :is(p,nav) button,.location-count-entry button,.location-total button,.location-create { min-height:48px; }
+/* Nothing nested: the heading stays for screen readers and focus, and one line shows. */
+.location-directory[data-quiet=true]>h2 { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.location-directory[data-quiet=true]>p { margin:12px 0; color:var(--muted); font-size:.875rem; }
+.location-total { overflow-wrap:anywhere; }
+.location-total p { margin:0 0 4px; }
+.location-actions,.location-more { display:flex; flex-wrap:wrap; gap:8px; }
+.location-actions { margin:12px 0; }
+.location-more { flex:1 0 100%; }
+.location-actions :is(button,a) { min-height:48px; }
+.location-more a { display:inline-flex; align-items:center; justify-content:center; padding:9px 16px; border:1px solid var(--rule); border-radius:var(--radius); color:var(--ink); font-weight:600; text-decoration:none; }
+.location-more a:hover { background:var(--soft); border-color:var(--accent); }
+.location-attention { margin-top:8px; }
+.collection .empty { overflow-wrap:anywhere; }
+.location-attention>summary { min-height:48px; padding-block:12px; cursor:pointer; }
 @media (max-width:759px) {
- .location-directory-link { flex-direction:column; align-items:stretch; }
+ .location-directory-link { flex-direction:column; align-items:stretch; justify-content:center; }
  .location-directory-link>span:first-child { flex-basis:auto; }
+ .collection-journey .collection-heading:has(~.location-total) { margin-bottom:4px; }
+ .location-actions>.primary { flex:1; }
+ .location-more { flex-direction:column; }
 }
 .locations-needing-look { overflow-wrap:anywhere; }
 .mobile-collection-choice { display:none; }
@@ -949,7 +966,8 @@ h3 {
 .intake-actions .hint { margin:0; }
 .intake-place { margin-top:20px; }
 .intake-place p { margin:0 0 12px; }
-.location-add { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin:16px 0; }
+.location-add { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:12px 0; }
+.location-add button { min-height:48px; }
 .location-add .hint { flex-basis:100%; margin:0; }
 :is(.intake-place,.location-add) button,.item-intake>.text-button,.intake-place-note { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:start; }
 :is(.intake-actions,.edit-actions) button[type=submit] { margin-top:0; }

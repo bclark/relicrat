@@ -2,10 +2,20 @@
 version: 1
 slug: "locations"
 primary_target: "apps/web/app/location-directory.tsx"
-related_targets: ["apps/web/app/location-copy-counts.tsx","apps/web/app/open-audit-locations.tsx"]
+related_targets: ["apps/web/app/location-actions.tsx","apps/web/app/location-copy-counts.tsx","apps/web/app/open-audit-locations.tsx"]
 ---
 
 # Locations
+
+RAT-33, implemented for review on 2026-12-29. Every place shows the total of all
+items inside it at any depth, for example 36 items, plus 2 directly here when both
+matter. Empty means a confirmed zero. A location page shows the same total and runs
+name and path, Check contents, nested places, then items. Rename or move location,
+Print QR label, Add nested location and Move items here sit behind More. Rows are
+full-width buttons at least 48px high with 8px gaps, and Unassigned is one of them.
+Add location leads the index, and its empty message points there. The totals come
+from the same single bounded read. These rules replace the direct-only counts, the
+row and button layout and the copy wording in the older notes below.
 
 RAT-20 / F13, implemented for review on 2026-12-27. Show complete wrapping
 location names and counts of copies stored directly there. Nested copies are

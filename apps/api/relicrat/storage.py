@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, literal, null, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -75,7 +75,8 @@ def list_locations(
 
 
 class CopyCounts(BaseModel):
-    locations: dict[UUID, int]
+    locations: dict[UUID, int]  # Copies placed directly in each requested location.
+    totals: dict[UUID, int]  # The same copies plus those in every location nested inside it.
     unassigned: int | None
 
 
@@ -85,17 +86,30 @@ def copy_counts(
     include_unassigned: bool = False,
     db: Session = Depends(get_db),
 ):
-    """One bounded aggregate for a directory page; descendants are not included."""
+    """One bounded aggregate for a directory page, counting direct and nested copies."""
     placement = OwnedCopy.storage_location_id
-    counts = dict(db.execute(
-        select(placement, func.count()).where(
-            OwnedCopy.deleted_at.is_(None),
-            or_(placement.in_(location_id), placement.is_(None) if include_unassigned else False),
-        ).group_by(placement)
-    ).all())
+    # Each requested location paired with itself and everything below it. UNION drops
+    # repeated pairs, so the walk ends even if stored parents ever form a cycle.
+    inside = select(
+        StorageLocation.id.label("requested"), StorageLocation.id.label("place"),
+    ).where(StorageLocation.id.in_(location_id)).cte("inside", recursive=True)
+    inside = inside.union(
+        select(inside.c.requested, StorageLocation.id).where(StorageLocation.parent_id == inside.c.place))
+    rows = db.execute(
+        select(inside.c.requested, func.count().label("total"),
+               func.count().filter(inside.c.place == inside.c.requested).label("direct"))
+        .join(OwnedCopy, placement == inside.c.place)
+        .where(OwnedCopy.deleted_at.is_(None))
+        .group_by(inside.c.requested)
+        .union_all(
+            select(null(), func.count(), literal(0)).select_from(OwnedCopy)
+            .where(OwnedCopy.deleted_at.is_(None), placement.is_(None), literal(include_unassigned)))
+    ).all()
+    counts = {requested: (total, direct) for requested, total, direct in rows}
     return CopyCounts(
-        locations={ident: counts.get(ident, 0) for ident in location_id},
-        unassigned=counts.get(None, 0) if include_unassigned else None,
+        locations={ident: counts.get(ident, (0, 0))[1] for ident in location_id},
+        totals={ident: counts.get(ident, (0, 0))[0] for ident in location_id},
+        unassigned=counts[None][0] if include_unassigned else None,
     )
 
 
