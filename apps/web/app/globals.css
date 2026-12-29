@@ -979,13 +979,11 @@ h3 {
 .collection-journey .copy-record h2 { font-size:1.8rem; line-height:1.2; letter-spacing:-.03em; margin:12px 0; }
 .detail-trail { display:flex; align-items:center; justify-content:space-between; gap:16px; color:var(--muted); font-size:.85rem; }
 .detail-trail:empty { display:none; }
-.detail-context { color:var(--muted); margin:0 0 24px; }
-.item-reading .inspector-cover { float:right; margin:0 0 24px 32px; max-width:210px; }
-.item-reading .inspector-cover img { max-width:210px; }
+.detail-context { color:var(--muted); margin:0 0 16px; }
 .copy-record .copy-summary { margin:24px 0; gap:12px 24px; grid-template-columns:minmax(100px,150px) minmax(0,1fr); }
 .copy-record .item-section { clear:both; border-top:1px solid var(--rule); margin-top:28px; padding-top:24px; }
 .collection-journey .copy-inspector .item-section h3 { margin:0 0 12px; font-size:1.25rem; }
-.copy-operations[hidden],.item-reading[hidden] { display:none!important; }
+.copy-record [hidden] { display:none!important; }
 .copy-record .edit-actions { position:static; margin-top:24px; padding-top:20px; border-top:1px solid var(--rule); }
 .save-inspection { border:1px solid var(--error); border-radius:var(--radius); padding:16px; margin:16px 0; }
 .save-inspection h3 { margin-top:24px; }
@@ -993,10 +991,51 @@ h3 {
 @media(max-width:759px) {
  .collection-journey .workspace.detail-open { display:block; }
  .collection-journey .copy-inspector { padding:20px; }
- .item-reading .inspector-cover { float:none; margin:20px 0; max-width:140px; }
- .item-reading .inspector-cover img { max-width:140px; }
  .copy-record .edit-actions .primary { width:100%; }
  .copy-record .section-heading { flex-wrap:wrap; }
+}
+
+/* An item leads with its photo, name and place, in reading and keyboard order. */
+.item-lead-text { min-width:0; }
+.item-lead .section-heading { margin-bottom:0; }
+.item-lead .section-heading > .quiet { margin-bottom:8px; }
+.collection-journey .item-lead h2 { margin:12px 0 4px; }
+/* Focusing the name of an item opened from far down a list keeps its photo in view. */
+.copy-record h2 { scroll-margin-top:8px; }
+.copy-record:not(:has(.save-inspection)) h2 { scroll-margin-top:360px; }
+.collection-journey .item-photo-strip { display:flex; gap:12px; margin:0; overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--rule) var(--paper); }
+.item-photo-strip > * { flex:0 0 84%; }
+.item-photo-strip > :only-child { flex-basis:100%; }
+.item-photo-strip img { aspect-ratio:auto; height:240px; }
+.item-photo-strip .inspector-cover { margin:0; min-width:0; }
+.item-photo-strip .inspector-cover img { width:100%; max-height:none; margin-bottom:6px; background:var(--soft); border-radius:var(--radius); }
+.item-photo-strip .inspector-cover figcaption { margin:0; font-size:.75rem; }
+.item-photo-strip a:focus-visible { outline-offset:-3px; }
+.no-photos { margin:8px 0; padding:12px 16px; color:var(--muted); background:var(--soft); border-radius:var(--radius); font-size:.9rem; }
+.item-place { margin-top:16px; padding:16px; border:1px solid var(--rule); border-radius:var(--radius); }
+.item-place .saved-location { margin:0 0 12px; color:var(--muted); font-size:.9rem; }
+.item-place .saved-location strong { display:block; color:var(--ink); font-size:1.25rem; line-height:1.35; }
+.item-place > .hint { margin:0 0 12px; }
+.item-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:16px; }
+#copy-move-panel,#copy-photo-panel { margin-top:16px; }
+#copy-photo-panel .form-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; }
+#copy-photo-panel .form-actions button { margin-top:0; }
+.copy-record .item-more > summary { font-size:1rem; }
+.copy-record .item-more > details { margin-top:0; padding:4px 0; }
+.copy-record .item-more[open] > summary { margin-bottom:8px; }
+.more-problem,.more-draft { display:none; }
+.item-more:not([open]):has(.error) ~ .more-problem,.item-more:not([open]) ~ .more-draft { display:block; }
+.more-problem { color:var(--error); }
+@media(min-width:1100px) {
+ .item-lead.with-photo { display:grid; grid-template-columns:minmax(0,360px) minmax(0,1fr); gap:32px; align-items:start; }
+ .item-lead.with-photo .item-photo-strip img { height:360px; }
+ .item-lead.with-photo h2 { margin-top:0; }
+}
+@media(max-width:759px) {
+ .copy-record :is(button,select,summary,input:not([type=checkbox],[type=radio])) { min-height:48px; }
+ .copy-record summary { padding-block:13px; }
+ .item-place > .primary { width:100%; }
+ .item-actions > button { flex:1 1 0; }
 }
 
 /* Collection management reuses the same bounded reading and task surfaces. */
@@ -1033,13 +1072,6 @@ h3 {
 .management-preview input:disabled,.management-preview select:disabled,.management-preview textarea:disabled { opacity:1; color:var(--ink); }
 @media(max-width:759px) { .management-navigation { display:none; } }
 
-
-.copy-media-storage {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 0 24px;
-}
-.copy-media-storage > section { min-width: 0; }
 
 .copy-photo-preview {
   margin: 12px 0;

@@ -3,7 +3,7 @@ import {after,before,test} from 'node:test';
 import {mkdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {chooseCollection,chooseLocation,skipSetup} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,skipSetup,openMove} from './journey-test-helpers.mjs';
 import {BinaryBitmap,DecodeHintType,HybridBinarizer,QRCodeReader,RGBLuminanceSource} from '@zxing/library';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
@@ -220,7 +220,7 @@ for(const [layout,viewport] of [
     const rowId=await row.getAttribute('id');
     const rowName=await row.getAttribute('aria-label');
     await row.click();
-    await chooseLocation(page.getByLabel('Location',{exact:true}),boxB.id,'locations');
+    await openMove(page);await chooseLocation(page.getByLabel('Location',{exact:true}),boxB.id,'locations');
     await page.getByRole('status').filter({hasText:`Added to ${shelf.name} / ${boxB.name}.`}).waitFor();
     await page.getByRole('button',{name:'Back to collection',exact:true}).click();
     await pages.getByText('Page 2',{exact:true}).waitFor();

@@ -310,11 +310,11 @@ test('optional catalog cover is unchecked, staged for review, and stored only wi
  assert.equal(await cover.isChecked(),true);
  assert.equal(writes.filter(p=>p==='/api/v1/inventory').length,0);assert.equal((await (await page.request.get(base+'/api/v1/inventory?q='+encodeURIComponent(title))).json()).length,0);
  await coverCapture(page,'cover-pending');
- await page.getByRole('form',{name:'Add an item',exact:true}).getByRole('button',{name:'Save item',exact:true}).click();await viewSaved(page);await page.locator('details[aria-label="Catalog artwork"]').waitFor();await openDisclosure(page,'Artwork source');await openDisclosure(page,'Photos of your copy');
+ await page.getByRole('form',{name:'Add an item',exact:true}).getByRole('button',{name:'Save item',exact:true}).click();await viewSaved(page);await page.locator('details[aria-label="Catalog artwork"]').waitFor({state:'attached'});await openDisclosure(page,'Artwork source');
  const copies=await (await page.request.get(base+'/api/v1/inventory?q='+encodeURIComponent(title))).json();assert.equal(copies.length,1);
  const art=await (await page.request.get(base+'/api/v1/inventory/'+copies[0].id+'/photos')).json();assert.equal(art.length,1);assert.equal(art[0].role,'catalog_cover');assert.equal(art[0].source_id,lookupId);
  assert.equal(await page.locator('details[aria-label="Catalog artwork"]').getByRole('link',{name:'Source: musicbrainz'}).getAttribute('href'),'https://musicbrainz.org/release/'+lookupId);
- await page.getByText('No photos yet. Add a clear view of this physical copy.',{exact:true}).waitFor();await coverCapture(page,'cover-saved');
+ await page.getByText('No photos yet.',{exact:true}).waitFor();await coverCapture(page,'cover-saved');
 });
 
 test('cover-only existing-copy save preserves physical photos and does not create another copy',async t=>{
@@ -327,7 +327,7 @@ test('cover-only existing-copy save preserves physical photos and does not creat
  for(const checkbox of await lookup.getByRole('checkbox').all())await checkbox.uncheck();await lookup.getByRole('checkbox',{name:/Include catalog cover/}).check();
  await lookup.getByRole('button',{name:'Use these details',exact:true}).click();assert.equal(await form.getByRole('button',{name:'Save changes',exact:true}).isEnabled(),true);
  assert.equal((await (await page.request.get(base+'/api/v1/inventory/'+original.id+'/photos')).json()).length,1);
- await form.getByRole('button',{name:'Save changes',exact:true}).click();await page.locator('details[aria-label="Catalog artwork"]').waitFor();await openDisclosure(page,'Artwork source');await openDisclosure(page,'Photos of your copy');await page.getByText('View photo 1',{exact:true}).waitFor();
+ await form.getByRole('button',{name:'Save changes',exact:true}).click();await page.locator('details[aria-label="Catalog artwork"]').waitFor({state:'attached'});await openDisclosure(page,'Artwork source');await page.getByText('View photo 1',{exact:true}).waitFor();
  const images=await (await page.request.get(base+'/api/v1/inventory/'+original.id+'/photos')).json();assert.equal(images.length,2);assert.equal(images.filter(image=>image.role==='photo').length,1);assert.equal(images.filter(image=>image.role==='catalog_cover').length,1);
  assert.equal(writes.filter(p=>p==='/api/v1/inventory').length,0);assert.equal((await (await page.request.get(base+'/api/v1/inventory/'+original.id)).json()).title,title);
 });

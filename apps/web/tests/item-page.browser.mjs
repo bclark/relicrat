@@ -1,0 +1,131 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {chooseCollection,chooseLocation,openAddPhoto,openDisclosure,openMore,openMove} from './journey-test-helpers.mjs';
+import {base,setup} from './item-intake-helpers.mjs';
+
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
+const button=(page,name)=>page.getByRole('button',{name,exact:true});
+const unique=name=>`${name} ${randomUUID().slice(0,8)}`;
+async function post(context,path,data){const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();}
+async function get(context,path){const r=await context.request.get(base+'/api/v1/'+path);assert.ok(r.ok(),await r.text());return r.json();}
+async function addPhoto(context,copy){const r=await context.request.post(`${base}/api/v1/inventory/${copy.id}/photos`,{headers:{Origin:base},multipart:{file:{name:'synthetic.png',mimeType:'image/png',buffer:png}}});assert.ok(r.ok(),await r.text());}
+const comic=(context,title,more={})=>post(context,'inventory',{title,collection_type:'comic',comic_details:{issue_number:'7',publisher:'Synthetic Press'},description:'Synthetic note',...more});
+async function place(context,copy){
+ const room=await post(context,'storage-locations',{name:unique('Synthetic study'),parent_id:null}),box=await post(context,'storage-locations',{name:'Short box by the tall window',parent_id:room.id});
+ await post(context,`inventory/${copy.id}/location`,{storage_location_id:box.id,expected_storage_revision:0});
+ return {room,box,path:`${room.name} / ${box.name}`};
+}
+async function find(page,title){
+ await chooseCollection(page,'comic');
+ if(!await page.getByLabel('Browse view',{exact:true}).isVisible())await page.getByRole('button',{name:/^Filters/}).click();
+ await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.locator('#query').fill(title);await button(page,'Search').click();
+}
+async function open(page,copy){await find(page,copy.title);await page.locator('#copy-row-'+copy.id).click();await page.waitForFunction(()=>document.activeElement?.id==='record-title'&&document.querySelector('#copy-move'));}
+async function shot(page,name){const dir=process.env.RELICRAT_TEST_ARTIFACTS;if(!dir)return;await mkdir(dir,{recursive:true});await page.screenshot({path:`${dir}/${name}.png`,fullPage:true});}
+const fits=async page=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+
+for(const [width,height] of [[412,915],[800,900],[1440,900]])for(const pictured of [true,false])
+ test(`photo, name, place and Move lead the page at ${width}px ${pictured?'with':'without'} a photo`,async t=>{
+  const {page,context}=await setup(t,width);await page.setViewportSize({width,height});
+  const copy=await comic(context,unique('Leading page'));let where='Unassigned';
+  if(pictured){await addPhoto(context,copy);where=(await place(context,copy)).path;}
+  await open(page,copy);const record=page.locator('.copy-record');
+  await page.getByText('Current location: '+where,{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>scrollY),0);
+  for(const selector of ['.item-photos','#record-title','.saved-location','#copy-move']){
+   const box=await page.locator(selector).boundingBox();assert.ok(box.y>=0&&box.y+box.height<=height,`${selector} is on the first screen: ${JSON.stringify(box)}`);
+  }
+  assert.equal(await page.locator('#copy-move').innerText(),pictured?'Move':'Choose a place');
+  if(!pictured){
+   assert.ok((await page.locator('.item-photos').boundingBox()).height<100,'no large empty box');
+   await page.locator('.item-photos').getByText('No photos yet.',{exact:true}).waitFor();await page.getByText('This copy has no place yet.',{exact:true}).waitFor();
+  }
+  // Source order, which screen readers and Tab follow, is also the order on screen in one column.
+  const parts=['.item-photos','#record-title','.saved-location','#copy-move','#copy-edit','#copy-add-photo','.copy-summary','#copy-notes-title','.item-more > summary'];
+  const order=await record.evaluate((node,parts)=>{const found=parts.map(part=>node.querySelector(part));return {source:found.every((element,index)=>!index||!!(found[index-1].compareDocumentPosition(element)&Node.DOCUMENT_POSITION_FOLLOWING)),tops:found.map(element=>element.getBoundingClientRect().top)};},parts);
+  assert.equal(order.source,true);
+  if(width<1100)assert.deepEqual(order.tops,[...order.tops].sort((a,b)=>a-b));
+  const stops=[];for(let i=0;i<(pictured?6:5);i++){await page.keyboard.press('Tab');stops.push(await page.evaluate(()=>document.activeElement.textContent.trim()));}
+  // The heading holds focus at first, so the photo is one step back from it.
+  assert.deepEqual(stops.slice(0,5),[pictured?'Move':'Choose a place','Edit details','Add photo','Edit notes','More']);
+  assert.deepEqual(await page.locator('.copy-record .primary').filter({visible:true}).allInnerTexts(),[pictured?'Move':'Choose a place'],'only the place button is loud');
+  if(width<760){
+   const boxes=await record.locator('button,summary').filter({visible:true}).evaluateAll(nodes=>nodes.map(node=>{const {top,bottom,left,right}=node.getBoundingClientRect();return {name:node.textContent,top,bottom,left,right};}));
+   for(const box of boxes)assert.ok(box.bottom-box.top>=48,`${box.name} is ${box.bottom-box.top}px high`);
+   for(const [i,a] of boxes.entries())for(const b of boxes.slice(i+1))assert.ok(Math.max(b.top-a.bottom,a.top-b.bottom,b.left-a.right,a.left-b.right)>=8,`${a.name} and ${b.name} are too close`);
+  }
+  await fits(page);await page.addStyleTag({content:'html{font-size:150%}'});await fits(page);
+ });
+
+test('an item opened from far down a long list starts at its photo',async t=>{
+ const {page,context}=await setup(t,412);await page.setViewportSize({width:412,height:915});
+ const title=unique('Long list');let last;for(let i=0;i<19;i++)last=await comic(context,title+' '+String(i).padStart(2,'0'));
+ for(const copy of [last])await addPhoto(context,copy);
+ await find(page,title);await page.locator('#copy-row-'+last.id).waitFor();
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));const before=await page.evaluate(()=>scrollY);assert.ok(before>300);
+ await page.locator('.copy-row').filter({visible:true}).last().evaluate(row=>row.scrollIntoView({block:'nearest'}));
+ await page.locator('#copy-row-'+last.id).click();await page.waitForFunction(()=>document.activeElement?.id==='record-title'&&document.querySelector('#copy-move'));
+ for(const selector of ['.item-photos','#record-title','#copy-move']){const box=await page.locator(selector).boundingBox();assert.ok(box.y>=0&&box.y+box.height<=915,`${selector} ${JSON.stringify(box)}`);}
+});
+
+for(const width of [412,1440]){
+ test(`Move saves once, keeps history and can create a place at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width),copy=await comic(context,unique('Moving'));const first=await place(context,copy),next=await post(context,'storage-locations',{name:unique('Next shelf'),parent_id:null});
+  const moves=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/location'))moves.push(r.postDataJSON());});
+  await open(page,copy);assert.equal(await page.locator('#copy-location').isVisible(),false);
+  await button(page,'Move').click();await page.waitForFunction(()=>document.activeElement?.id==='copy-location');
+  await page.getByText('Choosing a location saves it immediately.',{exact:true}).waitFor();assert.equal(moves.length,0,'opening the chooser saves nothing');
+  await shot(page,`move-${width}`);
+  await chooseLocation(page.locator('#copy-location'),next.id,'locations');await page.getByText(`Added to ${next.name}.`,{exact:true}).waitFor();
+  await page.getByText('Current location: '+next.name,{exact:true}).waitFor();assert.equal(moves.length,1);
+  const history=await get(context,`inventory/${copy.id}/locations`);assert.deepEqual(history.map(e=>[e.before_location_id,e.after_location_id]),[[null,first.box.id],[first.box.id,next.id]]);
+  // An unfinished new place is named while the chooser is closed, and creating it moves nothing.
+  const drafted=unique('Drafted box');await openDisclosure(page,'Create a storage location');await page.locator('#location-name').fill(drafted);
+  await button(page,'Move').click();await page.getByText(`The new location “${drafted}” is not created yet.`,{exact:true}).waitFor();
+  await button(page,'Move').click();assert.equal(await page.locator('#location-name').inputValue(),drafted);
+  await button(page,'Create location').click();await page.getByText(`${drafted} created. Choose it under Location to move this copy there.`,{exact:true}).waitFor();assert.equal(moves.length,1);
+ });
+
+ test(`closing Add photo keeps the chosen photo and leaving asks once at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width),copy=await comic(context,unique('Photo choice'));let uploads=0;page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/photos'))uploads++;});
+  const asked=[];page.on('dialog',d=>{asked.push(d.type());return d.dismiss();});
+  await open(page,copy);assert.equal(await page.getByRole('form',{name:'Add photo',exact:true}).isVisible(),false);
+  await button(page,'Add photo').click();await page.waitForFunction(()=>document.activeElement?.id==='photo');
+  await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await shot(page,`photo-${width}`);
+  await button(page,'Add photo').click();assert.equal(await page.locator('#photo').isVisible(),false);
+  await page.getByText('synthetic.png is chosen but not saved. Use Add photo to finish.',{exact:true}).waitFor();
+  const title=page.locator('#record-title');await button(page,'Back to collection').click();await find(page,'');
+  await page.locator(`.copy-row:not(#copy-row-${copy.id})`).filter({visible:true}).first().click();assert.deepEqual(asked,['confirm']);
+  await find(page,copy.title);await page.locator('#copy-row-'+copy.id).click();assert.match(await title.innerText(),/^Photo choice/);
+  await openAddPhoto(page);assert.equal(await page.locator('#photo').evaluate(input=>input.files[0]?.name),'synthetic.png');assert.equal(uploads,0);
+  await button(page,'Upload photo').click();await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
+  await page.locator('.item-photos').getByRole('link',{name:/View photo 1/}).waitFor();assert.equal(uploads,1);
+ });
+
+ test(`More holds the quieter sections, loads on request and shows a problem while closed at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width),copy=await comic(context,unique('Under more'));await place(context,copy);
+  const reads=[];page.on('request',r=>{if(/detail-history|reconciliations|catalog\//.test(r.url()))reads.push(r.url());});
+  let broken=true;await page.route(`**/api/v1/inventory/${copy.id}/detail-history**`,r=>broken?r.fulfill({status:503,json:{detail:'Synthetic history unavailable'}}):r.continue());
+  await open(page,copy);const problem=page.getByText('Something under More could not be loaded or saved. Open More to see it.',{exact:true});
+  const sections=['Copy edit history','Movement history · 1 recorded','Advanced: catalog matching','Record information'];
+  for(const name of sections)assert.equal(await page.getByText(name,{exact:true}).isVisible(),false,name);
+  await openMore(page);for(const name of sections)assert.equal(await page.getByText(name,{exact:true}).isVisible(),true,name);
+  await page.waitForTimeout(200);assert.deepEqual(reads,[],'opening More reads nothing');await shot(page,`more-${width}`);
+  await openDisclosure(page,'Copy edit history');await page.locator('.item-more').getByRole('alert').waitFor();assert.equal(await problem.isVisible(),false);
+  await page.locator('.item-more > summary').click();assert.equal(await problem.isVisible(),true);
+  await openMore(page);broken=false;await openDisclosure(page,'Advanced: catalog matching');await page.locator('#catalog-search').fill('Synthetic');
+  await page.locator('.item-more > summary').click();await page.getByText('You have an unsaved catalog match under More.',{exact:true}).waitFor();
+ });
+
+ test(`an unclear move is explained beside the name without opening anything at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width),copy=await comic(context,unique('Unclear move')),next=await post(context,'storage-locations',{name:unique('Unclear shelf'),parent_id:null});
+  await addPhoto(context,copy);let sent=0;await page.route(`**/api/v1/inventory/${copy.id}/location`,async r=>{sent++;await r.fetch();await r.abort('connectionreset');});
+  await open(page,copy);await openMove(page);await chooseLocation(page.locator('#copy-location'),next.id,'locations');
+  const recovery=page.getByRole('region',{name:'Save recovery',exact:true});await recovery.waitFor();
+  await recovery.getByText('Requested location: '+next.name,{exact:true}).waitFor();assert.equal(await page.locator('#copy-location').isDisabled(),true);
+  assert.equal(await page.getByText('This copy has no place yet.',{exact:true}).count(),0,'an unclear move may have placed it');
+  await button(page,'Inspect saved details').click();await recovery.getByText(next.name,{exact:true}).nth(1).waitFor();assert.equal(sent,1);await shot(page,`recovery-${width}`);
+ });
+}

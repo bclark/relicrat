@@ -1,4 +1,4 @@
-import {showTools,editCopy,skipSetup} from './journey-test-helpers.mjs';
+import {showTools,editCopy,skipSetup,openDisclosure} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {readFile, mkdir} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -89,7 +89,7 @@ test('explicit activation remains empty; figure retry, custom observations and h
   await editCopy(page);const edit=page.getByRole('form',{name:'Edit copy details'});await edit.getByLabel('Condition (optional)',{exact:true}).fill('Synthetic paint wear');
   await edit.getByRole('button',{name:'Save details',exact:true}).click();
   await page.getByText('Copy details saved.',{exact:true}).waitFor();await page.getByRole('button',{name:'Edit details',exact:true}).click();
-  await page.getByText('Copy edit history',{exact:true}).click();await page.getByText('Condition: Not recorded to Synthetic paint wear',{exact:true}).waitFor();
+  await openDisclosure(page,'Copy edit history');await page.getByText('Condition: Not recorded to Synthetic paint wear',{exact:true}).waitFor();
   const location=await context.request.post(base+'/api/v1/storage-locations',{data:{name:'Synthetic figure box'},headers:{Origin:new URL(base).origin}});assert.equal(location.status(),201);
   const moved=await context.request.post(base+'/api/v1/inventory/'+copies[0].id+'/location',{data:{storage_location_id:(await location.json()).id,expected_storage_revision:0},headers:{Origin:new URL(base).origin}});assert.equal(moved.status(),200,await moved.text());
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -133,7 +133,7 @@ test('field controls revise compatible legacy values and preserve unknown, No an
   await region.getByRole('button',{name:'Typed synthetic figure',exact:true}).click();await editCopy(page);const edit=page.getByRole('form',{name:'Edit copy details'});
   await edit.getByRole('group',{name:'Head Variant (optional)',exact:true}).getByRole('radio',{name:'Soft',exact:true}).check();await edit.getByRole('group',{name:'Signed (optional)',exact:true}).getByRole('checkbox',{name:'Signed',exact:true}).check();
   await edit.getByRole('group',{name:'Accessories (optional)',exact:true}).getByRole('checkbox',{name:'Sword',exact:true}).check();await edit.getByRole('button',{name:'Save details',exact:true}).click();await page.getByText('Copy details saved.',{exact:true}).waitFor();await page.getByRole('button',{name:'Edit details',exact:true}).click();
-  await page.getByText('Copy edit history',{exact:true}).click();await page.getByText('Signed: No to Yes',{exact:true}).waitFor();await page.getByText('Accessories: None selected to Sword',{exact:true}).waitFor();
+  await openDisclosure(page,'Copy edit history');await page.getByText('Signed: No to Yes',{exact:true}).waitFor();await page.getByText('Accessories: None selected to Sword',{exact:true}).waitFor();
   const current=await (await context.request.get(base+'/api/v1/custom-collections/'+created.id)).json();const definition=structuredClone(current.proposal.type_definition);definition.optional_fields.find(f=>f.id==='packaging').options.push('Boxed');
   const concurrent=await page.evaluate(async ({id,definition})=>Promise.all([1,2].map(()=>fetch('/api/v1/custom-collections/'+id+'/definition',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:1,definition})}).then(r=>r.status))),{id:created.id,definition});assert.deepEqual(concurrent.sort(),[200,409]);
   await edit.getByRole('group',{name:'Signed (optional)',exact:true}).getByRole('checkbox',{name:'Signed',exact:true}).uncheck();await edit.getByRole('button',{name:'Save details',exact:true}).click();await page.getByText('Reload field controls and review your preserved draft.',{exact:false}).waitFor();

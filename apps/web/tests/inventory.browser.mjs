@@ -1,4 +1,4 @@
-import {chooseCollection,showIntake,editCopy,openDisclosure} from './journey-test-helpers.mjs';
+import {chooseCollection,showIntake,editCopy,openDisclosure,openMove,openAddPhoto} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { mkdir } from 'node:fs/promises';
@@ -223,20 +223,19 @@ async function reloadCopy(page,{edit=true}={}){
   await open.click();
  }
  await page.waitForFunction(()=>!document.querySelector('#copy-edit')?.disabled && !!document.querySelector('#copy-edit'));page.off('dialog',accept);
- if(advanced)await page.getByText('Advanced: catalog matching',{exact:true}).click();
+ if(advanced)await openDisclosure(page,'Advanced: catalog matching');
  if(edit)await editCopy(page);
 }
 async function open(page, title, edition = '', {edit=true}={}) {
   if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
   await page.getByRole('button', { name: `Open ${title}${edition ? ` · ${edition}` : ''}`, exact: true }).click();
   await page.getByRole('heading', { name: title, exact: true }).waitFor();
-  await page.getByLabel('Photo file', { exact: true }).waitFor();
+  await page.locator('#copy-add-photo').waitFor();
   if(edit)await editCopy(page);
 }
 
 async function catalog(page) {
-  const summary = page.getByText('Advanced: catalog matching', { exact: true });
-  if (!(await summary.evaluate(node => node.parentElement.open))) await summary.click();
+  await openDisclosure(page, 'Advanced: catalog matching');
   await page.getByRole('heading', { name: 'Shared catalog match', exact: true }).waitFor();
 }
 
@@ -262,7 +261,7 @@ test('add-first workflow keeps one copy across photo, immediate nested storage, 
   await page.getByLabel('Notes (optional)', { exact: true }).fill('');
   await page.getByRole('form', { name: 'Add an item', exact: true }).getByLabel('Title', { exact: true }).fill('Synthetic blue-cover comic');
   await saveItem(page,true);
-  await page.getByLabel('Photo file', { exact: true }).waitFor();
+  await page.locator('#copy-add-photo').waitFor();
   assert.equal(state.copies.length, 1); assert.equal(state.writes.filter(write => write.path === 'inventory').length, 1);
   assert.equal(state.copies[0].description, null);
   assert.equal(state.copies[0].edition_label, null);
@@ -271,10 +270,10 @@ test('add-first workflow keeps one copy across photo, immediate nested storage, 
   assert.equal(state.copies[0].release_id, null);
   assert.equal(state.items.length, 0);
   const cid = state.copies[0].id;
-  await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
+  await openAddPhoto(page);await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
   await page.getByAltText('Photo 1 of Synthetic blue-cover comic').waitFor();
-  await openDisclosure(page,'Create a storage location');
+  await openMove(page);await openDisclosure(page,'Create a storage location');
   await page.getByLabel('Location name', { exact: true }).fill('Study');
   await page.getByRole('button', { name: 'Create location', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'created. Choose it under Location' }).waitFor();
@@ -283,7 +282,7 @@ test('add-first workflow keeps one copy across photo, immediate nested storage, 
   await page.getByLabel('Inside another location', { exact: true }).selectOption(state.locations[0].id);
   await page.getByRole('button', { name: 'Create location', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#location-name').value === '');
-  await page.getByLabel('Location', { exact: true }).selectOption(state.locations[1].id);
+  await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption(state.locations[1].id);
   await page.getByRole('status').filter({ hasText: 'Added to Study / Comic box A.' }).waitFor();
   assert.equal(state.copies[0].id, cid); assert.equal(state.copies[0].storage_location_id, state.locations[1].id);
   await page.getByRole('button', { name: 'Back to collection', exact: true }).click();
@@ -292,7 +291,7 @@ test('add-first workflow keeps one copy across photo, immediate nested storage, 
   await page.getByRole('heading', { name: 'No matching copies' }).waitFor();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await page.getByRole('button', { name: 'Open Synthetic blue-cover comic', exact: true }).click();
-  await page.getByLabel('Location', { exact: true }).selectOption('');
+  await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption('');
   await page.getByRole('status').filter({ hasText: 'Copy is now unassigned.' }).waitFor();
   assert.equal(state.copies[0].storage_revision, 2); assert.equal(state.moves[cid].length, 2);
 });
@@ -323,13 +322,13 @@ test('API outages and failed photos stay distinct from empty inventory and faile
   assert.equal(await page.getByRole('form', { name: 'Add an item', exact: true }).getByLabel('Title', { exact: true }).inputValue(), 'Retained title');
   state.failCreate = ''; state.failPhoto = true;
   await saveItem(page);
-  await page.getByLabel('Photo file', { exact: true }).waitFor();
+  await page.locator('#copy-add-photo').waitFor();
   const count = state.writes.length;
-  await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
+  await openAddPhoto(page);await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) });
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'between 1 byte and 15 MB' }).waitFor();
   assert.equal(state.writes.length, count);
-  await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: png });
+  await openAddPhoto(page);await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: png });
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Invalid image' }).waitFor();
   assert.equal(state.copies.length, 1); assert.equal(await page.getByLabel('Photo file', { exact: true }).evaluate(input => input.files[0].name), 'bad.png');
@@ -360,18 +359,18 @@ test('storage conflicts require reload; location and history pages are not silen
   const { page, state } = await fixture(t, { copies: [item], locations: places, moves: { [item.id]: movements }, conflict: true });
   await open(page, 'Stored find', '', {edit:false});
   assert.equal(await page.getByLabel('Location', { exact: true }).inputValue(), places[101].id);
-  await page.getByRole('button', { name: 'Load more locations', exact: true }).click();
+  await openMove(page);await page.getByRole('button', { name: 'Load more locations', exact: true }).click();
   await page.getByRole('button', { name: 'Load more locations', exact: true }).waitFor({ state: 'detached' });
   assert.equal(await page.getByLabel('Location', { exact: true }).locator('option').count(), 103);
-  await page.getByText('Movement history · 10+ recorded', { exact: true }).click();
+  await openDisclosure(page,'Movement history · 10+ recorded');
   await page.getByRole('button', { name: 'Load more movements', exact: true }).click();
   await page.getByText('Movement history · 12 recorded', { exact: true }).waitFor();
-  await page.getByLabel('Location', { exact: true }).selectOption(places[0].id);
+  await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption(places[0].id);
   await page.getByRole('alert').filter({ hasText: 'changed elsewhere' }).waitFor();
   assert.ok(await page.getByLabel('Location', { exact: true }).isDisabled()); assert.equal(state.writes.length, 1);
   await reloadCopy(page,{edit:false});
   await page.getByLabel('Location', { exact: true }).waitFor();
-  await page.getByLabel('Location', { exact: true }).selectOption(places[0].id);
+  await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption(places[0].id);
   await page.getByRole('status').filter({ hasText: 'Added to Place 0.' }).waitFor();
   assert.equal(state.writes[1].body.expected_storage_revision, 1);
 });
@@ -382,7 +381,7 @@ test('storage selection saves once, confirms the box nearby, and keeps confirmed
   const place = { id: id(1000), name: 'Comic box B', parent_id: null };
   const { page, state } = await fixture(t, { copies: [item], locations: [place] });
   await open(page, item.title, '', {edit:false});
-  const location = page.getByLabel('Location', { exact: true });
+  const location = page.getByLabel('Location', { exact: true });await openMove(page);
   assert.equal(await page.getByRole('button', { name: 'Save location', exact: true }).count(), 0);
   assert.equal(state.writes.length, 0, 'Loading a copy must not save');
   await location.selectOption('');
@@ -398,7 +397,7 @@ test('storage selection saves once, confirms the box nearby, and keeps confirmed
   assert.equal(state.writes[0].body.expected_storage_revision, 0);
   assert.equal(state.moves[item.id].length, 1);
   state.failHistory = false;
-  await reloadCopy(page,{edit:false});
+  await reloadCopy(page,{edit:false});await openMove(page);
   await location.waitFor();
   assert.equal(await location.inputValue(), place.id);
   assert.equal(state.writes.length, 1, 'Reloading must not retry a confirmed save');
@@ -420,7 +419,7 @@ for (const failure of ['validation', 'uncertain']) test(`storage ${failure} fail
   const item = copy(1, 'Failed move', { storage_location_id: places[0].id });
   const { page, state } = await fixture(t, { copies: [item], locations: places, failMove: failure });
   await open(page, item.title, '', {edit:false});
-  const location = page.getByLabel('Location', { exact: true });
+  const location = page.getByLabel('Location', { exact: true });await openMove(page);
   await location.selectOption(places[1].id);
   await page.getByRole('alert').filter({ hasText: failure === 'validation' ? 'Synthetic location rejected' : 'Save could not be confirmed' }).first().waitFor();
   assert.equal(await location.inputValue(), places[0].id, 'Do not display an unconfirmed move as saved');
@@ -492,7 +491,7 @@ test('a saved copy edits its existing title and edition in one form without cata
   await page.getByRole('heading', { name: 'Harbor Lights', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Open Harbor Lights · Blue vinyl', exact: true }).waitFor();
   assert.equal(state.copies.length, 1); assert.equal(state.edits[original.id].length, 2);
-  await page.getByText('Copy edit history', { exact: true }).click();
+  await openDisclosure(page,'Copy edit history');
   await page.getByText(`${before.title} to Harbor Lights`, { exact: true }).waitFor();
   await page.reload(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies'); await open(page, 'Harbor Lights', 'Blue vinyl');
   assert.equal(await page.getByRole('form', { name: 'Edit copy details', exact: true }).getByLabel('Edition', { exact: true }).inputValue(), 'Blue vinyl');
@@ -537,7 +536,7 @@ test('a matched edition remains intact when only the copy title changes', async 
   await form.getByLabel('Edition', { exact: true }).fill('My handwritten blue label');
   await form.getByRole('button', { name: 'Save changes', exact: true }).click();
   await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor(); await page.getByRole('button',{name:'Edit details',exact:true}).click();
-  await page.getByText('Your edition label is used for this copy. Shared catalog information is under Advanced.', { exact: true }).waitFor();
+  await page.getByText('Your edition label is used for this copy. Shared catalog information is under More.', { exact: true }).waitFor();
   assert.equal(state.releases[0].name, release.name); assert.equal(state.copies[0].release_id, release.id);
 });
 
@@ -584,8 +583,8 @@ test('real browser preserves three physical copies across shared editions, photo
   let title = 'Synthetic browser trial comic';
   await page.getByRole('form', { name: 'Add an item', exact: true }).getByLabel('Title', { exact: true }).fill(title);
   await saveItem(page);
-  await page.getByLabel('Photo file', { exact: true }).waitFor();
-  await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
+  await page.locator('#copy-add-photo').waitFor();
+  await openAddPhoto(page);await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
   await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
   await page.getByAltText(`Photo 1 of ${title}`).waitFor();
   const initialCopy = await page.evaluate(async () => (await (await fetch('/api/v1/inventory')).json())[0]);
@@ -599,7 +598,7 @@ test('real browser preserves three physical copies across shared editions, photo
   assert.equal(edited.length, 1); assert.equal(edited[0].id, initialCopy.id); assert.equal(edited[0].created_at, initialCopy.created_at); assert.equal(edited[0].edition_label, 'My blue copy');
   assert.equal(edited[0].details_revision, 1); assert.equal(edited[0].catalog_item_id, null);
   assert.deepEqual(await page.evaluate(() => fetch('/api/v1/catalog/items').then(response => response.json())), [], 'Copy edits must not create catalog records');
-  await openDisclosure(page,'Create a storage location');
+  await openMove(page);await openDisclosure(page,'Create a storage location');
   await page.getByLabel('Location name', { exact: true }).fill('Synthetic study');
   await page.getByRole('button', { name: 'Create location', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'created. Choose it under Location' }).waitFor();
@@ -611,7 +610,7 @@ test('real browser preserves three physical copies across shared editions, photo
   await page.waitForFunction(() => document.querySelector('#location-name').value === '');
   const box = await page.getByLabel('Location', { exact: true }).locator('option').filter({ hasText: /Synthetic study \/ Synthetic box/ }).getAttribute('value');
   assert.ok(box);
-  await page.getByLabel('Location', { exact: true }).selectOption(box);
+  await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption(box);
   await page.getByRole('status').filter({ hasText: 'Added to Synthetic study / Synthetic box.' }).waitFor();
   const saved = await page.evaluate(() => fetch('/api/v1/inventory').then(response => response.json())); assert.equal(saved.length, 1);
   const cid = saved[0].id;
@@ -664,7 +663,7 @@ test('real browser preserves three physical copies across shared editions, photo
     await page.getByRole('heading', { name: copyTitle, exact: true }).waitFor();
     const created = await page.evaluate(async title => (await (await fetch('/api/v1/inventory')).json()).find(item => item.title === title), copyTitle);
     assert.ok(created?.id); added.push(created);
-    await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: `copy-${index + 2}.png`, mimeType: 'image/png', buffer: png });
+    await openAddPhoto(page);await page.getByLabel('Photo file', { exact: true }).setInputFiles({ name: `copy-${index + 2}.png`, mimeType: 'image/png', buffer: png });
     await page.getByRole('button', { name: 'Upload photo', exact: true }).click();
     await page.getByAltText(`Photo 1 of ${copyTitle}`).waitFor();
     await catalog(page);
@@ -679,7 +678,7 @@ test('real browser preserves three physical copies across shared editions, photo
     }
     await page.getByRole('button', { name: 'Save catalog match', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Catalog match saved.' }).waitFor();
-    await page.getByLabel('Location', { exact: true }).selectOption(index === 0 ? room : box);
+    await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption(index === 0 ? room : box);
     await page.getByRole('status').filter({ hasText: index === 0 ? 'Added to Synthetic study.' : 'Added to Synthetic study / Synthetic box.' }).waitFor();
   }
   await page.getByLabel('Find a copy', { exact: true }).fill('Synthetic Canonical Hero #1');
@@ -852,7 +851,7 @@ test('catalog paging, selected release beyond page one, stale revisions and unce
   await page.getByLabel('Edition or variant', { exact: true }).selectOption('');
   await page.getByRole('button', { name: 'Save catalog match', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'This copy changed elsewhere' }).waitFor();
-  assert.ok(await page.getByRole('button', { name: 'Upload photo', exact: true }).isDisabled());
+  await openAddPhoto(page);assert.ok(await page.getByRole('button', { name: 'Upload photo', exact: true }).isDisabled());
   await reloadCopy(page);
   await catalog(page);
   await page.getByLabel('Edition or variant', { exact: true }).waitFor();
@@ -1161,7 +1160,7 @@ test('Album labels reach type selection and history while stored identities stay
   await form.getByLabel('Collection type',{exact:true}).selectOption({label:'Album'});
   await form.getByRole('button',{name:'Save changes',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();await page.getByRole('button',{name:'Edit details',exact:true}).click();
-  await page.getByText('Copy edit history',{exact:true}).click();
+  await openDisclosure(page,'Copy edit history');
   await page.getByText('Type: Other to Album',{exact:true}).waitFor();
   assert.equal(state.copies[0].collection_type,'record');
   assert.equal(state.edits[item.id][0].after_collection_type,'record');
@@ -1220,15 +1219,15 @@ test('real Comics persist issue publisher photo and storage across reload',{skip
   await intake.getByLabel('Publisher (optional)',{exact:true}).fill('Synthetic Comic Press');
   await saveItem(page);
   await page.getByRole('heading',{name:display,exact:true}).waitFor();
-  await page.getByLabel('Photo file',{exact:true}).setInputFiles({name:'synthetic-comic.png',mimeType:'image/png',buffer:png});
+  await openAddPhoto(page);await page.getByLabel('Photo file',{exact:true}).setInputFiles({name:'synthetic-comic.png',mimeType:'image/png',buffer:png});
   await page.getByRole('button',{name:'Upload photo',exact:true}).click();
   await page.getByAltText('Photo 1 of '+display).waitFor();
-  await openDisclosure(page,'Create a storage location');
+  await openMove(page);await openDisclosure(page,'Create a storage location');
   await page.getByLabel('Location name',{exact:true}).fill('Synthetic Comics box');
   await page.getByRole('button',{name:'Create location',exact:true}).click();
   await page.getByRole('status').filter({hasText:'created. Choose it under Location'}).waitFor();
   const box=await page.getByLabel('Location',{exact:true}).locator('option').filter({hasText:'Synthetic Comics box'}).getAttribute('value');
-  await page.getByLabel('Location',{exact:true}).selectOption(box);
+  await openMove(page);await page.getByLabel('Location',{exact:true}).selectOption(box);
   await page.getByRole('status').filter({hasText:'Added to Synthetic Comics box.'}).waitFor();
   const original=await page.evaluate(async title=> (await (await fetch('/api/v1/inventory?q='+encodeURIComponent(title))).json())[0],title);
   assert.deepEqual(original.comic_details,{issue_number:'423',publisher:'Synthetic Comic Press'});
@@ -1639,11 +1638,11 @@ test('journey: confirmed photo and nested location saves do not leave a false dr
  const first=copy(1,'First saved copy'),second=copy(2,'Next copy');
  const {page,state}=await fixture(t,{browseOnly:true,quickIntake:true,copies:[first,second],locations:[{id:id(500),name:'Study',parent_id:null}]});
  await page.getByRole('button',{name:'Open '+first.title,exact:true}).click();
- await page.getByLabel('Photo file',{exact:true}).setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});
+ await openAddPhoto(page);await page.getByLabel('Photo file',{exact:true}).setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});
  await page.getByRole('button',{name:'Upload photo',exact:true}).click();await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
- await openDisclosure(page,'Create a storage location');await page.getByLabel('Location name',{exact:true}).fill('Box B');await page.getByLabel('Inside another location',{exact:true}).selectOption(id(500));
+ await openMove(page);await openDisclosure(page,'Create a storage location');await page.getByLabel('Location name',{exact:true}).fill('Box B');await page.getByLabel('Inside another location',{exact:true}).selectOption(id(500));
  await page.getByRole('button',{name:'Create location',exact:true}).click();await page.getByRole('status').filter({hasText:'Box B created.'}).waitFor();
- const box=state.locations.find(v=>v.name==='Box B');assert.ok(box);await page.getByLabel('Location',{exact:true}).selectOption(box.id);await page.getByRole('status').filter({hasText:'Added to Study / Box B.'}).waitFor();
+ const box=state.locations.find(v=>v.name==='Box B');assert.ok(box);await openMove(page);await page.getByLabel('Location',{exact:true}).selectOption(box.id);await page.getByRole('status').filter({hasText:'Added to Study / Box B.'}).waitFor();
  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
  await page.getByRole('button',{name:'Back to collection',exact:true}).click();await page.getByRole('button',{name:'Open Next copy',exact:true}).click();await page.getByRole('heading',{name:'Next copy',exact:true}).waitFor();assert.deepEqual(dialogs,[]);assert.equal(state.copies[0].storage_location_id,box.id);assert.equal(state.photos[first.id].length,1);
 });
@@ -1671,7 +1670,7 @@ test('copy photo preview and uncertain upload recovery preserve the draft until 
     photos: { [item.id]: [{ id: id(90), role: 'catalog_cover' }] },
   });
   await page.getByRole('button', { name: 'Open Synthetic sleeve', exact: true }).click();
-  const input = page.getByLabel('Photo file', { exact: true });
+  const input = page.getByLabel('Photo file', { exact: true });await openAddPhoto(page);
   const sample = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 240; canvas.height = 160;
@@ -1840,13 +1839,13 @@ test('copy record: location paths stay distinct across paging, creation, history
  assert.equal(await choices.locator(`option[value="${lateParent.id}"]`).count(),0,'ancestor lookup does not alter the paged choices');
  assert.equal(await choices.locator(`option[value="${box.id}"]`).innerText(),'Study / Box');assert.equal(await choices.locator(`option[value="${otherBox.id}"]`).innerText(),'Garage / Box');
  assert.equal(await choices.locator(`option[value="${archive.id}"]`).innerText(),'Archive');
- assert.equal(await page.locator('.saved-location').innerText(),'Current location: Study / Box');
+ assert.equal(await page.locator('.saved-location').textContent(),'Current location: Study / Box');
  if(process.env.RELICRAT_SCREENSHOTS){const dir=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(dir,{recursive:true});await page.screenshot({path:dir+'/rat13-location-desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:dir+'/rat13-location-phone.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.setViewportSize({width:1440,height:1050});}
  await openDisclosure(page,/Movement history/);await page.getByText('Location name could not be loaded to Study / Box',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Load more locations',exact:true}).click();
+ await openMove(page);await page.getByRole('button',{name:'Load more locations',exact:true}).click();
  await choices.locator(`option[value="${duplicate.id}"]`).waitFor({state:'attached'});
  assert.equal(await choices.locator(`option[value="${archive.id}"]`).innerText(),'Archive · e5555555');assert.equal(await choices.locator(`option[value="${duplicate.id}"]`).innerText(),'Archive · f6666666');
- await openDisclosure(page,'Create a storage location');
+ await openMove(page);await openDisclosure(page,'Create a storage location');
  const parents=page.locator('#location-parent');assert.equal(await parents.locator(`option[value="${box.id}"]`).innerText(),'Study / Box');assert.equal(await parents.locator(`option[value="${duplicate.id}"]`).innerText(),'Archive · f6666666');
  await page.locator('#location-name').fill('Box');await parents.selectOption(study.id);await page.getByRole('button',{name:'Create location',exact:true}).click();
  await page.getByRole('status').filter({hasText:/created\. Choose it/}).waitFor();assert.equal(state.copies[0].storage_location_id,box.id);assert.equal(state.writes.filter(w=>w.path.endsWith('/location')).length,0);
@@ -1910,7 +1909,7 @@ test('copy record: long unbroken parent paths wrap in every location display',as
  const item=copy(1,'Long path test',{storage_location_id:boxA.id});
  const {page,state}=await fixture(t,{browseOnly:true,copies:[item],locations:[parent,boxA,boxB]});
  await page.getByRole('button',{name:'Open Long path test',exact:true}).click();
- await page.locator('#copy-location').selectOption(boxB.id);const notice=page.getByRole('status').filter({hasText:'Added to '+parent.name+' / Box B.'});await notice.waitFor();
+ await openMove(page);await page.locator('#copy-location').selectOption(boxB.id);const notice=page.getByRole('status').filter({hasText:'Added to '+parent.name+' / Box B.'});await notice.waitFor();
  await openDisclosure(page,/Movement history/);
  const current=page.locator('.saved-location'),history=page.locator('.movement-history li').filter({hasText:parent.name});
  async function checkWidths(locators){
@@ -1921,7 +1920,7 @@ test('copy record: long unbroken parent paths wrap in every location display',as
   }
  }
  await checkWidths([current,notice,history]);
- state.failMove='uncertain';await page.locator('#copy-location').selectOption(boxA.id);await page.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();
+ state.failMove='uncertain';await openMove(page);await page.locator('#copy-location').selectOption(boxA.id);await page.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();
  const requested=page.locator('.save-inspection > p').filter({hasText:'Requested location:'});assert.ok((await requested.innerText()).includes(parent.name));
  await page.getByRole('button',{name:'Inspect saved details',exact:true}).click();await page.getByRole('heading',{name:'Saved record — separate from your draft',exact:true}).waitFor();
  const inspected=page.locator('.save-inspection .copy-summary dd').first();assert.equal(await inspected.innerText(),parent.name+' / Box A');

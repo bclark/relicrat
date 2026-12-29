@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {chooseCollection,chooseLocation,showTools} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openMove,showTools} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -74,7 +74,7 @@ for(const width of [1440,390]){
   await button(page,'Upload photo').click();await page.getByText('Uploading photo…',{exact:true}).waitFor();release();
   await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,0,0]);
-  await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
+  await openMove(page);await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,1,0]);
 
   // All three ways into the copy come back to the collection.
