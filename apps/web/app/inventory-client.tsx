@@ -13,7 +13,8 @@ import CollectionRows from './collection-rows';
 import BulkMoveCopies from './bulk-move-copies';
 import StorageFilter from './storage-filter';
 import LocationDirectory from './location-directory';
-import {UnassignedLocationButton} from './location-copy-counts';
+import {LocationEmpty,LocationTotal,UnassignedLocationButton,useLocationCopyCounts} from './location-copy-counts';
+import LocationActions from './location-actions';
 import LocationEditor from './location-editor';
 import OpenAuditLocations from './open-audit-locations';
 import LocationAudit from './location-audit';
@@ -94,7 +95,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const [auditLocationId,setAuditLocationId]=useState('');
   const currentLocation=locationBrowse?.path.at(-1);
   const locationIndex=!!locationBrowse&&!currentLocation&&!locationBrowse.unassigned;
-  const browseTitle=locationBrowse?(currentLocation?.name||(locationBrowse.unassigned?'Unassigned copies':'Locations')):collectionName||'Your collection';
+  const browseTitle=locationBrowse?(currentLocation?.name||(locationBrowse.unassigned?'Unassigned':'Locations')):collectionName||'Your collection';
   function openCopy(id:string,at?:CopyStart){
     if(id!==selected&&!detailGuard.current())return;
     if(!intakeGuard.current())return;
@@ -522,6 +523,8 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(!words&&query){clearSearch();changed();return;}
     setMoveNotice('');setQuery(words); setPage(0); setGroupPlace(ALL_GROUPS); changed();
   }
+  const locationCounts=useLocationCopyCounts(currentLocation?`location_id=${currentLocation.id}`:null,refresh);
+  const itemNoun=locationBrowse?['item','items']:['copy','copies'];
   const showingPhoneHome=phoneHome&&!intakeVisible&&!detailOpen&&!importing;
   const skipTarget=settingsPanel==='appearance'?'appearance-editor':settingsPanel==='collection'?'collection-management':importing?'import-title'
     :intakeVisible?'add-find':detailOpen?'record-title':phone&&showingPhoneHome?'collection-home-title':'collection-title';
@@ -628,40 +631,35 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
               }}>
                 {locationBrowse.path.length>1?`Back to ${locationBrowse.path.at(-2)?.name}`:'All locations'}
               </button>}
-              {locationIndex&&<details onClick={event=>{
+              {currentLocation&&<>
+                <LocationTotal path={locationBrowse.path} read={locationCounts} busy={busy}/>
+                <LocationActions key={`actions:${currentLocation.id}`} location={currentLocation} busy={busy} checking={auditLocationId===currentLocation.id}
+                  check={()=>{
+                    if(auditLocationId!==currentLocation.id){setAuditLocationId(currentLocation.id);return;}
+                    navigation.up(route=>route.screen==='location'&&route.id===currentLocation.id,()=>setAuditLocationId(''));
+                  }}
+                  edit={()=>setLocationEditor('edit')} nest={()=>setLocationEditor('create')} moveHere={()=>moveCopiesHere(locationBrowse.path)}/>
+              </>}
+              {locationIndex&&<button type="button" id="add-location" className="location-create" disabled={busy} onClick={()=>setLocationEditor('create')}>Add location</button>}
+              {currentLocation&&auditLocationId===currentLocation.id&&<LocationAudit key={`audit:${auditLocationId}`} box={currentLocation} busy={busy} runSave={runSave} changed={changed}/>}
+              {locationEditor&&<LocationEditor key={locationEditor} path={locationEditor==='edit'?locationBrowse.path.slice(0,-1):locationBrowse.path}
+                location={locationEditor==='edit'?currentLocation:undefined} busy={busy} runSave={runSave}
+                onSaved={path=>{paths.current.clear();browseLocations(path);}} onCancel={()=>{setLocationEditor(null);document.getElementById(currentLocation?'location-more':'add-location')?.focus();}}/>}
+              {locationIndex&&<details className="location-attention" onClick={event=>{
                 // Open the location in this page, so an unfinished item elsewhere is kept.
                 const link=(event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="/?location="]');
                 if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
                 event.preventDefault();openLocation(link.search.slice('?location='.length));
               }}><summary>Copies that need a look</summary><OpenAuditLocations/></details>}
               {locationIndex&&<UnassignedLocationButton busy={busy} refresh={refresh} open={()=>browseLocations([],true)}/>}
-              {!locationBrowse.unassigned&&<div className="form-actions">
-                <button type="button" disabled={busy} onClick={()=>setLocationEditor('create')}>{currentLocation?'Add nested location':'Add location'}</button>
-                {currentLocation&&<>
-                  <button type="button" disabled={busy} onClick={()=>setLocationEditor('edit')}>Rename or move location</button>
-                  <a href={`/location-label/${currentLocation.id}`}>Print QR label</a>
-                  <button type="button" disabled={busy} aria-expanded={auditLocationId===currentLocation.id}
-                    onClick={()=>{
-                      if(auditLocationId!==currentLocation.id){setAuditLocationId(currentLocation.id);return;}
-                      navigation.up(route=>route.screen==='location'&&route.id===currentLocation.id,()=>setAuditLocationId(''));
-                    }}>
-                    {auditLocationId===currentLocation.id?'Close contents check':'Check contents'}
-                  </button>
-                </>}
-              </div>}
-              {currentLocation&&auditLocationId===currentLocation.id&&<LocationAudit key={`audit:${auditLocationId}`} box={currentLocation} busy={busy} runSave={runSave} changed={changed}/>}
-              {locationEditor&&<LocationEditor key={locationEditor} path={locationEditor==='edit'?locationBrowse.path.slice(0,-1):locationBrowse.path}
-                location={locationEditor==='edit'?currentLocation:undefined} busy={busy} runSave={runSave}
-                onSaved={path=>{paths.current.clear();browseLocations(path);}} onCancel={()=>setLocationEditor(null)}/>}
               {!locationBrowse.unassigned&&<LocationDirectory page={directoryPage} onPage={setDirectoryPage} key={currentLocation?.id||'root'} parentId={currentLocation?.id} open={place=>browseLocations([...locationBrowse.path,place])} busy={busy} refresh={refresh}/>}
-              {!locationIndex&&<p className="hint">{locationBrowse.unassigned?'Copies without a physical location. Open a copy to assign one.':'Copies stored directly here. Open a nested location to see its copies.'}</p>}
+              {locationBrowse.unassigned&&<p className="hint">Items without a location. Open one to choose where it goes.</p>}
             </>}
             {collectionGone&&<p role="alert" className="error">This collection could not be found. It may have been removed. <a href="/">Open RelicRat</a></p>}
             {!locationIndex&&!collectionGone&&<>
             {currentLocation?<div className="location-add">
-              <button className="primary" type="button" disabled={busy} onClick={()=>startIntake()}>Add a copy to {currentLocation.name}</button>
-              <button type="button" disabled={busy} onClick={()=>moveCopiesHere(locationBrowse!.path)}>Move existing copies here</button>
-              <p className="hint">A new copy is saved first and placed here second.</p>
+              <button type="button" disabled={busy} onClick={()=>startIntake()}>Add an item to {currentLocation.name}</button>
+              <p className="hint">A new item is saved first and placed here second.</p>
             </div>:<div className="collection-actions"><button className="primary" type="button" disabled={busy} aria-expanded={intakeVisible} onClick={()=>startIntake()}>Add an item</button></div>}
             {importBatchId&&<div className="browse-active" aria-label="Import scope">
               <span>Showing copies from this import</span>
@@ -704,10 +702,11 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
             {moveNotice&&<p role="status">{moveNotice}</p>}
             {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>{if(!detailGuard.current())return;setSelected(null);if(!phone)setPhoneHome(false);setMoveTo(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);setGroupPlace(ALL_GROUPS);}}>Select copies to move</button>}
             {grouped?<GroupedCollection at={groupPlace} go={goGroup} closeGroup={()=>goGroup({...groupPlace,code:'',page:0})} key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage||typeFilter)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
-            <div role="status" className="result-status">{loading ? 'Loading copies…' : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? 'copy' : 'copies'}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
+            <div role="status" className="result-status">{loading ? `Loading ${itemNoun[1]}…` : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? itemNoun[0] : itemNoun[1]}${currentLocation?' directly here':''}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
             {listError ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={reloadInventory}>Try again</button></p>
               : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
-              : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'No items yet'}</h3><p>{page ? 'Go back to the previous page.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'There are no copies here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Add an item to start your collection.'}</p></div>
+              : items.length === 0 && currentLocation && !page ? <LocationEmpty location={currentLocation} read={locationCounts} query={query}/>
+              : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : locationBrowse && !query ? 'No unassigned items' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'No items yet'}</h3><p>{page ? 'Go back to the previous page.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'Items without a location appear here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Add an item to start your collection.'}</p></div>
               : selecting?<BulkMoveCopies startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
               : <CollectionRows paged={page>0||more} groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 

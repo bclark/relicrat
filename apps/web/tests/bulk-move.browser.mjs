@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {after,before,test} from 'node:test';
 import {chromium} from 'playwright';
-import {chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openDisclosure,openMore} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable synthetic stack');
@@ -109,7 +109,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[1].name}`,{exact:true}).waitFor();
   const movement=page.locator('details.movement-history').filter({has:page.locator('summary').filter({hasText:/^Movement history/})});
-  await movement.locator('summary').click();
+  await openMore(page);await movement.locator('summary').click();
   assert.equal(await movement.locator('li').count(),2);
   await page.getByRole('button',{name:'Back to collection',exact:true}).click();
   await select(boxes[0]);
@@ -157,7 +157,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
   const rows=()=>page.locator('.collection .copy-row').evaluateAll(nodes=>nodes.map(node=>node.id.replace('copy-row-','')));
   const onPage=number=>page.locator('.pagination span').filter({hasText:new RegExp(`^Page ${number}$`)}).waitFor();
-  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies)`)}).waitFor();
+  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} (cop(y|ies)|items?)`)}).waitFor();
   const find=async()=>{
    await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
    // The unfiltered page can show the same count, so wait for the filtered read first.
@@ -423,7 +423,7 @@ test('screens stay in collector language and show a code only for copies that re
 
  await page.locator(`#copy-row-${single.id}`).click();await page.locator('#copy-edit').waitFor();
  assert.equal(await page.getByRole('button',{name:/^Reload/}).count(),0);
- await page.getByText('Record information',{exact:true}).click();
+ await openDisclosure(page,'Record information');
  await page.getByText('Not identified',{exact:true}).waitFor();await page.getByText(single.id,{exact:true}).waitFor();
 });
 

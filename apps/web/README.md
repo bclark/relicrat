@@ -69,7 +69,7 @@ match intact; an explicit personal edition label does not edit the shared releas
 A failed edition lookup disables saving until it can be reloaded. Conflicting or
 uncertain saves require **Reload copy** and review, without automatic retries.
 
-**Advanced: catalog matching** is closed by default and loaded only after it is
+**Advanced: catalog matching**, under **More**, is closed by default and loaded only after it is
 opened. It retains the separate catalog/release creation and revision-checked
 **Save catalog match** workflow. Matching preserves personal title/edition labels.
 Similar names remain distinct. **Edition not specified** removes a matched release

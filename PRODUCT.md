@@ -67,7 +67,7 @@ Title and optional Edition form. One Save details request updates those personal
 labels atomically, preserving the copy UUID, creation time, media, storage,
 disposition and all earlier history. Copy edits use independent revisions and
 retain before/after history. Catalog matching moves into a closed Advanced
-disclosure; it is optional and never creates ownership from ordinary edits.
+disclosure under More; it is optional and never creates ownership from ordinary edits.
 
 Existing linked edition names prefill when no personal label exists. Title-only
 edits keep that source; explicit labels stay personal and are not silently

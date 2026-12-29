@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {chooseCollection,chooseLocation,showTools} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openMove,showTools} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -51,7 +51,7 @@ async function openLocation(page,place){
  await(await directoryRow(page,place)).click();await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();
 }
 async function saveAt(page,place,title){
- await openLocation(page,place);await button(page,'Add a copy to '+place.name).click();
+ await openLocation(page,place);await button(page,'Add an item to '+place.name).click();
  await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill(title);
  await button(page,'Save item').click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
 }
@@ -74,7 +74,7 @@ for(const width of [1440,390]){
   await button(page,'Upload photo').click();await page.getByText('Uploading photo…',{exact:true}).waitFor();release();
   await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,0,0]);
-  await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
+  await openMove(page);await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,1,0]);
 
   // All three ways into the copy come back to the collection.
@@ -125,8 +125,8 @@ for(const width of [1440,390]){
   const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:longName(width)}),title=`Synthetic shelf copy ${width}`;
   await openLocation(page,place);
   assert.equal(await page.locator('.collection').getByRole('button',{name:'Add an item',exact:true}).count(),0);
-  await page.getByText('A new copy is saved first and placed here second.',{exact:true}).waitFor();
-  const adding=button(page,'Add a copy to '+place.name);
+  await page.getByText('A new item is saved first and placed here second.',{exact:true}).waitFor();
+  const adding=button(page,'Add an item to '+place.name);
   assert.equal(await adding.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);await noOverflow(page);await shot(page,`location-${width}`);
   // The phone's header button takes the same path.
   await(width<760?button(page,'Add an item'):adding).click();
@@ -153,8 +153,8 @@ for(const width of [1440,390]){
   await page.waitForFunction(()=>document.activeElement?.id==='add-find');await shot(page,`location-placed-${width}`);
   assert.deepEqual(totals(sent),[1,0,1,0]);assert.deepEqual(sent.moves,[{storage_location_id:place.id,expected_storage_revision:0}]);
   await button(page,'Back to '+place.name).click();
-  await page.locator(`#copy-row-${copy.id}`).waitFor();await page.locator('.result-status').getByText('1 copy',{exact:true}).waitFor();
-  await button(page,'All locations').click();const row=await directoryRow(page,place);await row.getByText('1 copy',{exact:true}).waitFor();
+  await page.locator(`#copy-row-${copy.id}`).waitFor();await page.locator('.result-status').getByText('1 item directly here',{exact:true}).waitFor();
+  await button(page,'All locations').click();const row=await directoryRow(page,place);await row.getByText('1 item',{exact:true}).waitFor();
  });
 
  // Something else changed, or could not be read, between saving the copy and placing it.
@@ -185,7 +185,7 @@ for(const width of [1440,390]){
   await button(page,'Place in '+place.name).click();await intake.getByText(`Saved in Comics. This copy is now in ${place.name}.`,{exact:true}).waitFor();
   await cover();assert.equal(await status(page),'Saved in Comics. This copy was placed. View item shows where it is.');assert.deepEqual(totals(sent),[1,0,1,0]);
   // A refused move is checked again rather than repeated.
-  await button(page,'Back to '+place.name).click();await button(page,'Add a copy to '+place.name).click();await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Synthetic covered refusal');await button(page,'Save item').click();
+  await button(page,'Back to '+place.name).click();await button(page,'Add an item to '+place.name).click();await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Synthetic covered refusal');await button(page,'Save item').click();
   await page.route('**/location',r=>r.fulfill({status:404,json:{detail:'Location not found'}}));
   await button(page,'Place in '+place.name).click();await intake.getByRole('alert').waitFor();assert.equal(await status(page),'Saved in Comics. This copy is still Unassigned.');
   await cover();assert.equal(await status(page),'Saved in Comics. Its place needs checking.');assert.doesNotMatch(await intake.innerText(),/unassigned/i);
@@ -257,7 +257,7 @@ for(const width of [1440,390]){
 
  test(`the location is remembered only for its own Add an item at ${width}px`,async t=>{
   const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:`Remembered box ${width}`});
-  const note=page.locator('.intake-place-note'),adding=button(page,'Add a copy to '+place.name),menu=async name=>{if(!await button(page,name).isVisible())await button(page,'Menu').click();await button(page,name).click();};
+  const note=page.locator('.intake-place-note'),adding=button(page,'Add an item to '+place.name),menu=async name=>{if(!await button(page,name).isVisible())await button(page,'Menu').click();await button(page,name).click();};
   await openLocation(page,place);await adding.click();await note.waitFor();
   await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Remembered draft');
   for(const panel of ['Appearance','Manage collections']){
@@ -277,10 +277,10 @@ for(const width of [1440,390]){
   await button(page,'Save item').click();await page.getByRole('heading',{name:'Remembered draft added.',exact:true}).waitFor();
   assert.equal(await page.locator('.intake-place').count(),0);
 
-  // Unassigned copies keeps the ordinary button.
+  // Unassigned keeps the ordinary button.
   if(width<760)await chooseCollection(page,'');
   if(width<760)await page.locator('.phone-back').click();
-  await button(page,'Browse locations').click();await button(page,'Unassigned copies').click();
+  await button(page,'Browse locations').click();await button(page,'Unassigned').click();
   await button(page,'Add an item').click();await page.locator('#find-title').waitFor();assert.equal(await note.count(),0);
 
   // Add another item keeps both the collection and the place.
@@ -299,7 +299,7 @@ for(const width of [1440,390]){
 }
 // Last, because it fills the first page of destinations.
 for(const width of [1440,390]){
- test(`Move existing copies here starts the reviewed move with the location chosen at ${width}px`,async t=>{
+ test(`Move items here starts the reviewed move with the location chosen at ${width}px`,async t=>{
   const {page,context}=await start(t,width),inside=await post(context,'storage-locations',{name:`Room for ${width}`});
   // Later than the first page of destinations.
   for(let i=0;i<101;i++)await post(context,'storage-locations',{name:`Filler ${width} ${i}`,parent_id:inside.id});
@@ -308,7 +308,7 @@ for(const width of [1440,390]){
   await post(context,`inventory/${copies[0].id}/location`,{storage_location_id:place.id,expected_storage_revision:0});
   const moves=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/move-copies'))moves.push(r.postDataJSON());});
   await page.goto(`${base}/?location=${place.id}`);await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();await page.locator(`#copy-row-${copies[0].id}`).waitFor();
-  const moveHere=button(page,'Move existing copies here'),selection=page.getByRole('region',{name:'Move selected copies',exact:true});
+  const moveHere={click:async()=>{await button(page,'More').click();await button(page,'Move items here').click();}},selection=page.getByRole('region',{name:'Move selected copies',exact:true});
   await moveHere.click();await selection.waitFor();
   const find=async()=>{await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await button(page,'Search').click();await page.locator(`#copy-row-${copies[1].id}`).waitFor();await page.locator('.result-status').getByText('3 copies',{exact:true}).waitFor();};
   await find();
