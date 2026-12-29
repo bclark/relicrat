@@ -68,7 +68,7 @@ Sign out, reload, closing the tab and links that leave the app.
 - Browser or Android Back (RAT-31) closes the edit form first. With unsaved changes
   it asks one question, and the draft is kept until another copy is opened or
   RelicRat is closed or reloaded. A save that is running or needs review refuses
-  Back. See [ADR 0014](decisions/0014-screen-history.md).
+  Back. See [ADR 0015](decisions/0015-screen-history.md).
 
 ## Recovery
 

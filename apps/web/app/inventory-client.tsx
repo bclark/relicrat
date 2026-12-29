@@ -18,11 +18,11 @@ import LocationActions from './location-actions';
 import LocationEditor from './location-editor';
 import OpenAuditLocations from './open-audit-locations';
 import LocationAudit from './location-audit';
-import {routeHref,routeKey,type Extra,type Place,type Route} from '../lib/navigation';
+import {routeHref,routeKey,type Extra,type Place,type Route,type Step} from '../lib/navigation';
 import {holdHere,navigation,useBackLayer,useLeaveCheck} from '../lib/use-navigation';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { api, ApiError, errorText, readLocationPath, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
+import { api, ApiError, checkSession, errorText, readLocationPath, sessionOver, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
 import CopyDetail from './copy-detail';
 
 const PAGE = 20;
@@ -68,7 +68,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     width.addEventListener('change',update);
     return ()=>width.removeEventListener('change',update);
   },[]);
-  const detailGuard=useRef<(peek?:boolean)=>boolean>(()=>true);
+  const detailGuard=useRef<()=>boolean>(()=>true);
   // The open copy has a save that is running or needs review.
   const copySaveHeld=useRef(false);
   const [collectionName,setCollectionName]=useState('');
@@ -109,7 +109,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     setIntakeVisible(false);
     setSelected(id);
     setDetailOpen(true);
-    if(id===selected)requestAnimationFrame(()=>document.getElementById('record-title')?.focus());
+    if(id===selected){checkSession();requestAnimationFrame(()=>document.getElementById('record-title')?.focus());}
   }
   function backToCollection(){
     navigation.up(route=>route.screen!=='item',()=>showPlace({route:{screen:'home'},extra:{}}));
@@ -144,6 +144,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(!phone)setPhoneHome(false);
     if(panel==='import'&&phone&&toolsPanel.current)toolsPanel.current.open=false;
     if(panel==='collection')setManageView(old=>({...old,panel:'list'}));
+    checkSession();
     setSettingsPanel(panel);
   }
   function closeSettings(message='') {
@@ -161,7 +162,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     setMenuOpen(false);
   }
   const [collectionVersion,setCollectionVersion]=useState(0);
-  const managementGuard=useRef<()=>boolean>(()=>true),managePartGuard=useRef<(peek?:boolean)=>boolean>(()=>true);
+  const managementGuard=useRef<()=>boolean>(()=>true);
   const [appearanceStyles, setAppearanceStyles] = useState<CSSProperties>({});
   const [settings,setSettings]=useState<CollectionSettings|null>(null),[types,setTypes]=useState<CollectionTypes|null>(null);
   const [settingsError,setSettingsError]=useState(''),[settingsVersion,setSettingsVersion]=useState(0);
@@ -314,13 +315,13 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   function finishMoveSelection(message?:string){
     // Copies chosen for one location: go back to it, and show what is there now.
     if(moveTo){
-      navigation.up(route=>route.screen==='location'&&route.id===moveTo.at(-1)?.id,()=>browseLocations(moveTo),()=>{if(message){setMoveNotice(message);reloadMoveSelection();}});
+      navigation.up(route=>route.screen==='location'&&route.id===moveTo.at(-1)?.id,()=>browseLocations(moveTo),()=>{if(message){setMoveNotice(message);reloadMoveSelection();}},true);
       return;
     }
     navigation.up(route=>['home','items','unassigned','location'].includes(route.screen),()=>setSelecting(false),()=>{
       if(message){setMoveNotice(message);reloadMoveSelection();}
       requestAnimationFrame(()=>moveSelectButton.current?.focus({preventScroll:true}));
-    });
+    },true);
   }
 
   // A screen that waits for its location's name and parents, or could not get them.
@@ -380,7 +381,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   // Shows a screen again from its address, for Back, Forward and on-screen Back controls.
   function showPlace({route,bad,extra}:Pick<Place,'route'|'bad'|'extra'>){
     const left={panel:settingsPanel,item:detailOpen&&selected,add:intakeVisible},panel=panelOf(route);
-    setSetupNotice('');setMoveNotice('');
+    setSetupNotice('');setMoveNotice('');checkSession();
     if(route.screen==='manage')setManageView(old=>manageOf(route.part,old.selected));
     // The width may have changed while a panel was open, so use whichever way in is on screen now.
     const opener=()=>left.panel?[document.getElementById(`${left.panel}-control`),menuButton.current,toolsPanel.current?.querySelector('summary')].find(control=>control?.checkVisibility()):undefined;
@@ -415,15 +416,22 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
       target?.focus({preventScroll:true});
     });
   }
+  const wide=(r:Route):Route=>!phone&&r.screen==='home'?{...r,screen:'items'}:r;
+  function sameList({route,extra}:Step,change=wide){
+    const now=listRoute();
+    return !!now&&routeHref(change(now))===routeHref(change(route))&&(extra.search||'')===(listExtra.search||'');
+  }
+  // True when a step opens another list over this one, or the phone's list of collections. Either drops the forms on it.
+  // An item, a form or a panel only covers the list and keeps them.
+  const listReplaced=(next:Step)=>!panelOf(next.route)&&next.route.screen!=='item'&&next.route.screen!=='add'&&!sameList(next);
+  const selectionReplaced=(next:Step)=>next.route.screen==='item'||listReplaced(next);
   function showList(route:Route,bad:true|undefined,extra:Extra,path:Location[]|undefined,waits:boolean){
-    const now=listRoute(),wide=(r:Route):Route=>!phone&&r.screen==='home'?{...r,screen:'items'}:r;
     const plainLocation=(r:Route):Route=>r.screen==='check'?{...r,screen:'location'}:r;
     if(bad){setOpening(null);setBadAddress(true);return;}
-    if(now&&!opening?.error){
-      const same=(change:(r:Route)=>Route)=>routeHref(change(now))===routeHref(change(route))&&(extra.search||'')===(listExtra.search||'');
+    if(!opening?.error){
       // Only something on top of this list was closed, so keep its rows, selection and forms.
-      if(same(wide)&&!(opening&&path))return;
-      if(!opening&&same(plainLocation)){setAuditLocationId(route.screen==='check'?route.id||'':'');return;}
+      if(sameList({route,extra})&&!(opening&&path))return;
+      if(!opening&&sameList({route,extra},plainLocation)){setAuditLocationId(route.screen==='check'?route.id||'':'');return;}
     }
     setBadAddress(false);
     if(waits){setPhoneHome(false);setOpening({route,extra});return;}
@@ -445,17 +453,11 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     setGroupPlace({groupPage:route.groupPage||0,code:route.group||'',page:route.groupItems||0});
     setLoading(true);changed();
   }
-  // Going back to an item or settings that would replace a different unsaved draft needs that draft's own answer.
-  function answerFor(next:Route){
-    if(next.screen==='item'&&selected&&next.id!==selected&&!(intakeVisible&&unclearSave.current)&&!detailGuard.current(true))return detailGuard.current();
-    if(next.screen==='manage'&&next.part&&next.part!=='new'&&next.part!==manageView.selected&&!managePartGuard.current(true))return managePartGuard.current();
-  }
-  const handlers=useRef({showPlace,answerFor});
-  useLayoutEffect(()=>{handlers.current={showPlace,answerFor};});
+  const handlers=useRef({showPlace});
+  useLayoutEffect(()=>{handlers.current={showPlace};});
   useLayoutEffect(()=>{
     const {route,extra}=navigation.start(window,{
       show:place=>handlers.current.showPlace(place),
-      replaces:next=>handlers.current.answerFor(next),
       moved:route=>setPreviousRoute(old=>JSON.stringify(old)===JSON.stringify(route)?old:route),
     });
     if(extra.search||extra.storageLabel){
@@ -469,6 +471,13 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const main=useRef<HTMLElement>(null),accountActions=useRef<HTMLDivElement>(null),browseOptions=useRef<HTMLDivElement>(null);
   useBackLayer('menu',accountActions,menuOpen,()=>{setMenuOpen(false);menuButton.current?.focus({preventScroll:true});});
   useBackLayer('filters',browseOptions,phone&&filtersOpen,()=>{setFiltersOpen(false);phoneFilters.current?.focus({preventScroll:true});});
+  // The session has ended and unsaved work kept this screen open. No other screen may be shown, so ask for sign-in again.
+  useLeaveCheck(main,()=>sessionOver()?{hold:()=>checkSession(true)}:null);
+  useEffect(()=>{
+    const seen=()=>{if(document.visibilityState==='visible')checkSession();};
+    document.addEventListener('visibilitychange',seen);
+    return()=>document.removeEventListener('visibilitychange',seen);
+  },[]);
   // Items, forms and panels explain their own saves.
   useLeaveCheck(main,()=>saveLock.current&&listShown?{hold:holdHere}:null);
   useLayoutEffect(()=>{const route=shownRoute();navigation.set(route&&{route,extra:listShown?listExtra:{}},!phone);});
@@ -604,7 +613,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
       </header>
       <main className="collection-main" ref={main}>
         <Appearance applied={setAppearanceStyles} open={settingsPanel === 'appearance'} close={()=>closeSettings()} back={firstRun?'Back to setup':previousRoute?.screen==='import'?'Back to import':previousRoute?.screen==='manage'?'Back to Manage collections':'Back to collection'} />
-        <CollectionManager view={manageView} setView={setManageView} toList={()=>navigation.up(route=>route.screen==='manage'&&!route.part,()=>setManageView(old=>({...old,panel:'list'})))} partGuard={managePartGuard} back={previousRoute?.screen==='import'&&!firstRun?'Back to import':previousRoute?.screen==='appearance'&&!firstRun?'Back to Appearance':'Back to inventory'} firstRun={firstRun} listed={listedTypes} open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{panelChanged();setCollectionVersion(v=>v+1);}} browse={value=>{chooseCollection(value);setSettingsPanel(null);requestAnimationFrame(()=>collectionHeading.current?.focus());}} browseLocations={()=>{browseLocations();setSettingsPanel(null);}}/>
+        <CollectionManager view={manageView} setView={setManageView} toList={finished=>navigation.up(route=>route.screen==='manage'&&!route.part,()=>setManageView(old=>({...old,panel:'list'})),undefined,finished)} back={previousRoute?.screen==='import'&&!firstRun?'Back to import':previousRoute?.screen==='appearance'&&!firstRun?'Back to Appearance':'Back to inventory'} firstRun={firstRun} listed={listedTypes} open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{panelChanged();setCollectionVersion(v=>v+1);}} browse={value=>{chooseCollection(value);setSettingsPanel(null);requestAnimationFrame(()=>collectionHeading.current?.focus());}} browseLocations={()=>{browseLocations();setSettingsPanel(null);}}/>
         {settingsError && <p className="error" role="alert">{settingsError} Collection preferences are unavailable. <button disabled={busy} onClick={()=>setSettingsVersion(value=>value+1)}>Reload settings</button> <button disabled={busy} onClick={()=>{if(!detailGuard.current()||!intakeGuard.current())return;setSettingsPanel(null);setTypes(old=>old||({other:{schema_version:1,id:'other',label:'Other finds',plural_label:'Other finds',title:{key:'title',label:'Title',max_length:500,placeholder:'',suggested:true},fields:[{key:'notes',label:'Notes',max_length:10000,placeholder:'',suggested:true}],entry_order:['title','notes'],grouping:null}} as CollectionTypes));setSettings({status:'skipped',default_type:'other',records_enabled:false,record_fields:[],revision:0});setBrowseCollection('other');setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setIntakeStart(old=>({target:'other',scope:'other',name:'Other finds',sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);}}>Use generic entry</button></p>}
         {!settings && !settingsError && <p role="status">Loading collection settings…</p>}
         <details className="collection-tools" ref={toolsPanel} hidden={!!settingsPanel}><summary>Collection tools and imports</summary><button id="import-control" className="quiet" type="button" onClick={()=>openPanel('import')}>Import CSV</button></details>
@@ -622,10 +631,10 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
           }}/>
           <ItemIntake start={intakeStart} visible={intakeVisible&&(!settingsPanel||settingsPanel==='collection')} covered={!!settingsPanel} guard={intakeGuard} unclearSave={unclearSave} itemDraft={itemDraft} close={closeIntake} check={target=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);setGroupPlace(ALL_GROUPS);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});}} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy} changed={changed}/>
           <section className="collection" hidden={intakeVisible||importing} aria-labelledby="collection-title">
-            <button type="button" className="phone-back text-button" disabled={busy} onClick={showCollections}>Back to collections</button>
+            <button type="button" className="phone-back text-button" onClick={showCollections}>Back to collections</button>
             <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&(!grouped||!!typeFilter)&&viewControls}</div>
             {locationBrowse&&<>
-              {!locationIndex&&<button className="text-button" type="button" disabled={busy} onClick={()=>{
+              {!locationIndex&&<button className="text-button" type="button" onClick={()=>{
                 const path=locationBrowse.path.slice(0,-1),id=path.at(-1)?.id;
                 navigation.up(route=>id?route.screen==='location'&&route.id===id:route.screen==='locations',()=>browseLocations(path));
               }}>
@@ -641,10 +650,10 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
                   edit={()=>setLocationEditor('edit')} nest={()=>setLocationEditor('create')} moveHere={()=>moveCopiesHere(locationBrowse.path)}/>
               </>}
               {locationIndex&&<button type="button" id="add-location" className="location-create" disabled={busy} onClick={()=>setLocationEditor('create')}>Add location</button>}
-              {currentLocation&&auditLocationId===currentLocation.id&&<LocationAudit key={`audit:${auditLocationId}`} box={currentLocation} busy={busy} runSave={runSave} changed={changed}/>}
+              {currentLocation&&auditLocationId===currentLocation.id&&<LocationAudit key={`audit:${auditLocationId}`} box={currentLocation} busy={busy} runSave={runSave} changed={changed} replaced={listReplaced}/>}
               {locationEditor&&<LocationEditor key={locationEditor} path={locationEditor==='edit'?locationBrowse.path.slice(0,-1):locationBrowse.path}
                 location={locationEditor==='edit'?currentLocation:undefined} busy={busy} runSave={runSave}
-                onSaved={path=>{paths.current.clear();browseLocations(path);}} onCancel={()=>{setLocationEditor(null);document.getElementById(currentLocation?'location-more':'add-location')?.focus();}}/>}
+                replaced={listReplaced} onSaved={path=>{paths.current.clear();browseLocations(path);}} onCancel={()=>{setLocationEditor(null);document.getElementById(currentLocation?'location-more':'add-location')?.focus();}}/>}
               {locationIndex&&<details className="location-attention" onClick={event=>{
                 // Open the location in this page, so an unfinished item elsewhere is kept.
                 const link=(event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="/?location="]');
@@ -666,7 +675,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
               <button className="text-button" type="button" disabled={busy} onClick={()=>{chooseCollection(browseCollection);requestAnimationFrame(()=>collectionHeading.current?.focus());}}>View full collection</button>
               {typeFilter==='comic'&&<button className="text-button" type="button" disabled={busy} aria-expanded={showImportStorage} onClick={()=>setShowImportStorage(open=>!open)}>{showImportStorage?'Close storage mapping':'Map imported storage boxes'}</button>}
             </div>}
-            {importBatchId&&showImportStorage&&<ImportStorage key={importBatchId} batchId={importBatchId} locked={busy} runSave={runSave} changed={changed}/>}
+            {importBatchId&&showImportStorage&&<ImportStorage replaced={listReplaced} key={importBatchId} batchId={importBatchId} locked={busy} runSave={runSave} changed={changed}/>}
             <div className={`inventory-results ${grouped&&!typeFilter?'list':view}`}>
             <div className="browse-toolbar">
             <form className="search" onSubmit={search} aria-label="Search inventory">
@@ -707,7 +716,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
               : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
               : items.length === 0 && currentLocation && !page ? <LocationEmpty location={currentLocation} read={locationCounts} query={query}/>
               : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : locationBrowse && !query ? 'No unassigned items' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'No items yet'}</h3><p>{page ? 'Go back to the previous page.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'Items without a location appear here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Add an item to start your collection.'}</p></div>
-              : selecting?<BulkMoveCopies startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
+              : selecting?<BulkMoveCopies replaced={selectionReplaced} startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
               : <CollectionRows paged={page>0||more} groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 
             <nav className="pagination" data-single-page={page===0&&!more} aria-label="Inventory pages"><button disabled={busy || loading || page === 0} onClick={() => {setLoading(true);setPage(value => value - 1);}}>Previous</button><span>Page {page + 1}</span><button disabled={busy || loading || !!listError || !more} onClick={() => {setLoading(true);setPage(value => value + 1);}}>Next</button></nav>
@@ -717,7 +726,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
             </>}
           </section>
           <aside className="copy-inspector" hidden={!detailOpen||importing} aria-label="Selected copy">
-            <button type="button" className="text-button back-to-collection" disabled={busy} onClick={backToCollection}>{previousRoute?.screen==='import'?'Back to import':previousRoute?.screen==='add'?'Back to Add an item':phone&&phoneHome?'Back to collections':'Back to collection'}</button>
+            <button type="button" className="text-button back-to-collection" onClick={backToCollection}>{previousRoute?.screen==='import'?'Back to import':previousRoute?.screen==='add'?'Back to Add an item':phone&&phoneHome?'Back to collections':'Back to collection'}</button>
             {selected ? <CopyDetail key={selected} startAt={copyStart} active={detailOpen&&!settingsPanel} guard={detailGuard} saveHeld={copySaveHeld} copyId={selected} runSave={runSave} busy={busy} blocked={false} changed={changed} types={types} movieFields={settings?.movie_fields || ['media_format','studio','edition','notes']} comicFields={settings?.comic_fields || []} recordFields={settings?.record_fields || []} />
               : <div className="record-placeholder"><h2>Open a copy to edit it</h2><p>Choose a saved copy to edit its title, edition, photos and storage.</p></div>}
           </aside>

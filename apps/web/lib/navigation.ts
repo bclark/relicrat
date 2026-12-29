@@ -1,4 +1,4 @@
-// Addresses and history entries for the screens at "/". The rules are in docs/decisions/0014-screen-history.md.
+// Addresses and history entries for the screens at "/". The rules are in docs/decisions/0015-screen-history.md.
 // Nothing here imports the app, so the server pages, the browser and the unit tests all use the same file.
 
 export type Sort = ''|'recent'|'title'|'artist';
@@ -12,7 +12,7 @@ export type Route = {
   batch?: string;
   // Manage collections: new, defaults, a built-in type or custom:<id>.
   part?: string;
-  // Shows results for words that are kept in history state, never in the address.
+  // Shows results for words that are kept for this signed-in visit, never in the address.
   searching?: boolean;
   group?: string;
   sort?: Sort;
@@ -143,9 +143,21 @@ export function groupCode(value: string|null): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-// What Back would leave behind. `hold` refuses and explains; `ask` needs one answer.
-export type Leave = null | { hold: () => void } | { ask: string };
-type Check = { shown: () => boolean; leave: () => Leave };
+// The words of this signed-in visit are in the tab's session storage and an entry only names them. Sign-out, a 401
+// and the sign-in page remove them, so entries from an earlier visit have nothing to read.
+const WORDS = 'relicrat.words';
+export function forgetWords(win: Window = window) { try { win.sessionStorage.removeItem(WORDS); } catch { /* Storage is off, so nothing was kept. */ } }
+
+export type Step = { route: Route; extra: Extra };
+// What a step would leave behind. `hold` refuses and explains. `ask` says what happens to a draft.
+export type Leave = null | { hold: () => void } | { ask: string; question?: string };
+type Check = {
+  shown: () => boolean;
+  // `next` is where the step goes, or null when it only closes something here.
+  leave: (next: Step|null) => Leave;
+  // True when `next` would replace this draft, even while another screen covers it.
+  replaced?: (next: Step) => boolean;
+};
 export type Layer = Check & {
   name: string; open: boolean; close: () => void;
   // True while closing it would lose something that its own controls would not.
@@ -155,20 +167,34 @@ type Entry = { index: number; href: string; trail: string[]; layers: string[]; e
 type Hooks = {
   // Put a screen back.
   show: (place: Place) => void;
-  // A step that would replace something kept elsewhere answers for itself; undefined leaves it to the visible screen.
-  replaces?: (next: Route) => boolean|undefined;
   moved?: (previous: Route|null) => void;
 };
-const QUIET = 60, LOST = 1000, DRAWN = 250, TRAIL = 50;
+const QUIET = 60, LOST = 1000, DRAWN = 250, TRAIL = 50, WORDS_KEPT = 200;
 const actions = ['input','keydown','pointerdown','click'];
+
+type Words = { visit: string; last: number; kept: Record<string, Extra> };
+function readWords(win: Window): Words|null {
+  try {
+    const value = JSON.parse(win.sessionStorage.getItem(WORDS) || 'null');
+    return typeof value?.visit === 'string' && Number.isInteger(value.last) && value.kept && typeof value.kept === 'object' ? value : null;
+  } catch { return null; }
+}
+function saveWords(win: Window, words: Words): boolean {
+  try { win.sessionStorage.setItem(WORDS, JSON.stringify(words)); return true; } catch { return false; }
+}
+function recall(win: Window, name: unknown): Extra {
+  const [visit, key] = typeof name === 'string' ? name.split(':') : [], words = readWords(win), extra: Extra = {};
+  const found = key && words?.visit === visit ? words!.kept[key] : undefined;
+  if (typeof found?.search === 'string') extra.search = found.search;
+  if (typeof found?.storageLabel === 'string') extra.storageLabel = found.storageLabel;
+  return extra;
+}
+const sameExtra = (a: Extra, b: Extra) => (a.search||'') === (b.search||'') && (a.storageLabel||'') === (b.storageLabel||'');
 
 function readState(win: Window): Entry|null {
   const value = win.history.state?.relicrat;
   if (!value || !Number.isInteger(value.index) || !Array.isArray(value.trail) || !Array.isArray(value.layers)) return null;
-  const extra: Extra = {};
-  if (typeof value.extra?.search === 'string') extra.search = value.extra.search;
-  if (typeof value.extra?.storageLabel === 'string') extra.storageLabel = value.extra.storageLabel;
-  return { index: value.index, trail: value.trail.map(String), layers: value.layers.map(String), extra,
+  return { index: value.index, trail: value.trail.map(String), layers: value.layers.map(String), extra: recall(win, value.words),
     href: win.location.pathname + win.location.search, scroll: Number(value.scroll) || 0 };
 }
 
@@ -177,7 +203,9 @@ export function createNavigation() {
   let hooks: Hooks|null = null;
   let cur: Entry;
   let view: { route: Route; extra: Extra }|null = null;
-  let wide = false, replacing = false, arrived = false, agreed = false, queued = false;
+  let wide = false, replacing = false, arrived = false, queued = false, visit = '';
+  // Answers already given. They last until the collector does something else.
+  const agreed = new Set<string>();
   // A move this module asked the browser for. Until it lands, new steps wait.
   let travel: { to: number; restoring: boolean; timer?: ReturnType<typeof setTimeout>; land?: () => void }|null = null;
   let waiting: (() => void)[] = [];
@@ -189,13 +217,24 @@ export function createNavigation() {
   const memory = new Map<number, Entry>();
   const key = (href: string) => { const { route, bad } = parseHref(href); return bad ? 'bad:' + href : routeKey(route, wide); };
   const redraw = () => { clearTimeout(drawing); drawing = setTimeout(() => { drawing = undefined; reconcile(); }, DRAWN); };
-  const same = (a: Extra, b: Extra) => (a.search||'') === (b.search||'') && (a.storageLabel||'') === (b.storageLabel||'');
 
   // Next.js replaces these two methods to follow address changes, and would later write its own copy of the address
   // back over a newer entry. The app has one page there, so the browser's own methods are used and its keys are kept.
   function write(kind: 'pushState'|'replaceState', entry: Entry) {
-    const { href, ...saved } = entry;
-    (win as typeof globalThis).History.prototype[kind].call(win.history, { ...win.history.state, relicrat: saved }, '', href);
+    const { href, extra, ...saved } = entry;
+    (win as typeof globalThis).History.prototype[kind].call(win.history, { ...win.history.state, relicrat: { ...saved, words: nameWords(extra) } }, '', href);
+  }
+  function nameWords(extra: Extra): string|undefined {
+    const words = readWords(win);
+    // Removed or started again since this page opened: that visit is over, so nothing more is kept for it.
+    if (!extra.search && !extra.storageLabel || !words || words.visit !== visit) return undefined;
+    let key = Object.keys(words.kept).find(at => sameExtra(words.kept[at], extra));
+    if (!key) {
+      key = String(++words.last); words.kept[key] = { search: extra.search, storageLabel: extra.storageLabel };
+      delete words.kept[words.last - WORDS_KEPT];
+      if (!saveWords(win, words)) return undefined;
+    }
+    return visit + ':' + key;
   }
   function replace(entry: Entry) { cur = entry; memory.set(cur.index, cur); write('replaceState', cur); }
   function push(href: string, extra: Extra, open: string[]) {
@@ -248,17 +287,22 @@ export function createNavigation() {
     }, QUIET);
   }
 
-  function consult(leave: Leave): boolean {
-    if (!leave) return true;
-    if ('hold' in leave) { leave.hold(); return false; }
-    // One answer covers this draft until the collector does something else.
-    if (!agreed) agreed = win.confirm(leave.ask);
-    return agreed;
+  // Every hold comes before any question, and one question names everything the step would leave.
+  // An on-screen Back leaves the visible drafts unasked, as it always has, but not one it would replace unseen.
+  function mayLeave(list: Check[], next: Step|null, onScreen = false): boolean {
+    const found = list.map(item => ({ shown: item.shown(), replaced: !!next && !!item.replaced?.(next), item }))
+      .filter(({ shown, replaced }) => shown || replaced).map(({ shown, item }) => ({ shown, leave: item.leave(next) }));
+    const holding = found.map(({ leave }) => leave).find(leave => leave && 'hold' in leave);
+    if (holding && 'hold' in holding) { holding.hold(); return false; }
+    const asks = new Map<string, string>();
+    for (const { shown, leave } of found) if (leave && 'ask' in leave && !(onScreen && shown) && !agreed.has(leave.ask)) asks.set(leave.ask, leave.question || 'Leave this screen?');
+    if (!asks.size) return true;
+    const question = asks.size === 1 ? [...asks].flat().join(' ') : [...asks.keys(), 'Leave this screen?'].join('\n\n');
+    if (!win.confirm(question)) return false;
+    for (const ask of asks.keys()) agreed.add(ask);
+    return true;
   }
-  function firstLeave(list: Check[]): Leave {
-    const found = list.filter(item => item.shown()).map(item => item.leave()).filter(leave => leave !== null);
-    return found.find(leave => 'hold' in leave) || found[0] || null;
-  }
+  const everything = () => [...layers.filter(layer => layer.open), ...checks];
 
   function show(entry: Entry) {
     arrived = true; replacing = true;
@@ -287,7 +331,7 @@ export function createNavigation() {
     const sameScreen = key(here.href) === key(cur.href);
     if (sameScreen && back > 0 && back <= cur.layers.length) {
       const closing = layers.filter(layer => layer.open && cur.layers.slice(here.layers.length).includes(layer.name));
-      if (!consult(firstLeave(closing))) { travelTo(cur.index, { restoring: true }); return; }
+      if (!mayLeave(closing, null)) { travelTo(cur.index, { restoring: true }); return; }
       // The list may have been sorted or paged from inside the layer, so keep what is on screen.
       cur = { ...here, scroll: win.scrollY }; remember();
       for (const layer of closing.reverse()) layer.close();
@@ -299,9 +343,7 @@ export function createNavigation() {
       cur = here; arrived = true; schedule();
       return;
     }
-    const next = parseHref(here.href).route;
-    const answer = hooks?.replaces?.(next);
-    if (!(answer ?? consult(firstLeave([...layers.filter(layer => layer.open), ...checks])))) { travelTo(cur.index, { restoring: true }); return; }
+    if (!mayLeave(everything(), { route: parseHref(here.href).route, extra: here.extra })) { travelTo(cur.index, { restoring: true }); return; }
     remember();
     show(here);
   }
@@ -349,7 +391,7 @@ export function createNavigation() {
       const spent = cur.layers.length - kept, added = names.length - kept;
       if (spent > (added ? 1 : 0)) { travelTo(cur.index - spent + (added ? 1 : 0)); return; }
       if (spent) replace({ ...cur, href, extra, layers: names.slice(0, kept + 1) });
-      else if (href !== cur.href || !same(extra, cur.extra)) replace({ ...cur, href, extra });
+      else if (href !== cur.href || !sameExtra(extra, cur.extra)) replace({ ...cur, href, extra });
       for (let depth = cur.layers.length + 1; depth <= names.length; depth++) push(cur.href, cur.extra, names.slice(0, depth));
     }
     replacing = false;
@@ -374,7 +416,7 @@ export function createNavigation() {
       for (const type of taken) win.removeEventListener(type, cancelScroll, true);
     } };
   }
-  function acted() { agreed = false; if (!travel && !scrollTo) cur.scroll = win.scrollY; }
+  function acted() { agreed.clear(); if (!travel && !scrollTo) cur.scroll = win.scrollY; }
   // Closing a menu steps back in history, and a page that starts to load meanwhile would be cancelled by it.
   function followed(event: MouseEvent) {
     if (!travel || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -389,7 +431,9 @@ export function createNavigation() {
   return {
     // Reads the entry the page was opened on. Its state survives a reload but not a copied address.
     start(target: Window & typeof globalThis, use: Hooks): Place {
-      win = target; hooks = use; travel = null; waiting = []; agreed = false; memory.clear(); ignored.clear();
+      win = target; hooks = use; travel = null; waiting = []; agreed.clear(); memory.clear(); ignored.clear();
+      if (!readWords(win)) saveWords(win, { visit: Date.now().toString(36) + Math.random().toString(36).slice(2), last: 0, kept: {} });
+      visit = readWords(win)?.visit || '';
       cur = readState(win) || { index: 0, href: win.location.pathname + win.location.search, trail: [], layers: [], extra: {}, scroll: 0 };
       win.history.scrollRestoration = 'manual';
       write('replaceState', cur); remember();
@@ -419,16 +463,18 @@ export function createNavigation() {
     // The next screen takes this entry's place, because this one is finished.
     replaceNext() { replacing = true; redraw(); },
     // An on-screen Back. It returns to the nearest earlier entry that matches, or else changes this entry.
-    up(match: ((route: Route) => boolean)|undefined, otherwise: () => void, after?: () => void) {
+    // `finished` is for a screen that closes itself after its own save, or gives up what it holds.
+    up(match: ((route: Route) => boolean)|undefined, otherwise: () => void, after?: () => void, finished = false) {
       const step = () => {
         // A screen that opened a moment ago needs its entry before it can be left.
         reconcile();
         if (travel) { waiting.push(step); return; }
-        const at = previous(match);
+        const at = previous(match), back = at < 0 ? null : memory.get(cur.index - (cur.trail.length - at));
+        if (!finished && !mayLeave(everything(), at < 0 ? null : { route: parseHref(cur.trail[at]).route, extra: back?.extra || {} }, true)) return;
         if (at < 0) { replacing = true; redraw(); otherwise(); after?.(); return; }
-        const index = cur.index - (cur.trail.length - at), known = memory.get(index);
+        const index = cur.index - (cur.trail.length - at);
         remember();
-        if (known) { travelTo(index); show({ ...known }); after?.(); }
+        if (back) { travelTo(index); show({ ...back }); after?.(); }
         else travelTo(index, { land: () => { show({ ...cur }); after?.(); } });
       };
       if (travel) waiting.push(step); else step();

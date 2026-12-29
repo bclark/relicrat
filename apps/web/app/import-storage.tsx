@@ -1,11 +1,12 @@
 'use client';
 import {useEffect,useId,useRef,useState} from 'react';
-import {holdHere,useLeaveCheck} from '../lib/use-navigation';
+import {holdHere,keptUntilClosed,useLeaveCheck} from '../lib/use-navigation';
+import type {Step} from '../lib/navigation';
 import {api,ApiError,errorText,jsonSave,type Location,type RunSave} from '../lib/inventory-client';
 type Label={label:string;supported:boolean;copy_count:number;eligible_count:number;preserved_count:number};
 type Labels={labels:Label[];unlabeled_copy_count:number};
 type Plan={label:string;destination:{id:string;name:string};reviewed_token:string;copy_count:number;eligible_count:number;assigned_count:number;previously_moved_count:number;inactive_count:number;copies:{id:string;title:string;issue_number:string|null;edition_label:string|null}[];more:boolean};
-export default function ImportStorage({batchId,locked,runSave,changed}:{batchId:string;locked:boolean;runSave:RunSave;changed:()=>void}){
+export default function ImportStorage({batchId,locked,runSave,changed,replaced}:{batchId:string;replaced?:(next:Step)=>boolean;locked:boolean;runSave:RunSave;changed:()=>void}){
  const id=useId();
  const [labels,setLabels]=useState<Labels|null>(null),[labelPage,setLabelPage]=useState(0),[label,setLabel]=useState('');
  const [locations,setLocations]=useState<Location[]>([]),[locationOffset,setLocationOffset]=useState(0),[moreLocations,setMoreLocations]=useState(true),[destination,setDestination]=useState('');
@@ -14,7 +15,10 @@ export default function ImportStorage({batchId,locked,runSave,changed}:{batchId:
  const pending=useRef(false),mounted=useRef(true);const disabled=locked||working;
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const panel=useRef<HTMLElement>(null);
- useLeaveCheck(panel,()=>creationUncertain?{hold:holdHere}:name.trim()?{ask:'The location name you typed is not saved. Leave this screen?'}:null);
+ // On a list this closes when another list opens; inside Import it stays.
+ useLeaveCheck(panel,next=>creationUncertain||working&&locked?{hold:holdHere}
+  :name.trim()?{ask:'The location name you typed is not saved. '+(next&&replaced?.(next)?'If you leave, it is lost.'
+   :replaced?'If you leave, it is kept until you open another list, or close or reload RelicRat.':keptUntilClosed)}:null,replaced);
  function invalidate(){setPlan(null);setReviewed(false);setPage(0);setError('');setNotice('');}
  async function task(action:()=>Promise<void>){if(pending.current||locked)return;pending.current=true;setWorking(true);setError('');try{await action();}catch(e){if(mounted.current)setError(errorText(e));}finally{pending.current=false;if(mounted.current)setWorking(false);}}
  async function loadLabels(next:number){const result=await api<Labels>(`imports/${batchId}/storage-labels?limit=21&offset=${next*20}`);if(mounted.current){setLabels(result);setLabelPage(next);}}

@@ -10,10 +10,10 @@ import type { SavedCollection } from './custom-collections';
 import ChecklistMatch from './checklist-match';
 import CopyNotes, { noteText } from './copy-notes';
 import { useBackLayer, useLeaveCheck } from '../lib/use-navigation';
-import type { Leave } from '../lib/navigation';
+import type { Leave, Step } from '../lib/navigation';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<(peek?:boolean)=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
 export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
@@ -152,10 +152,12 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   const leaveAccepted=useRef(false),leavingNow=useRef(false);
   const alreadyAsked=()=>leaveAccepted.current&&(leavingNow.current||!!document.querySelector('.owner-controls button:disabled'));
   const unsaved=()=>!!(detailsState.current.dirty||detailsState.current.uncertain||notesDirty||noteReview||otherDirty||file||name||parent);
-  // `peek` only reports whether opening another copy would need an answer.
-  function canLeave(peek=false){
-    if(peek)return !held&&!detailsState.current.uncertain&&!unsaved();
-    if(busy||blocked||review||readBusy||(loading&&copy)||detailsState.current.uncertain){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
+  function canLeave(){
+    const needsReview=review||detailsState.current.uncertain;
+    // Reloading during a save could drop it, so only a save that ended unclearly says to reload.
+    if(saving||busy&&!needsReview){window.alert('A save is still running. Stay on this screen until it finishes.');return false;}
+    if(needsReview){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
+    if(blocked||readBusy||(loading&&copy)){window.alert('This copy is still loading. Wait for it to finish, then try again.');return false;}
     if(!unsaved())return true;
     if(!window.confirm('Discard the unsaved changes to this copy and open another item?'))return false;
     // The brand link unloads the page at once and Sign out does when it finishes, so the browser need not
@@ -166,9 +168,16 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     return true;
   }
   // Back keeps the draft in memory, as Back to item and Back to collection do. A save it cannot leave says so.
-  const leave=():Leave=>held||detailsState.current.uncertain?{hold:()=>{canLeave();}}
-    :unsaved()?{ask:'This copy has unsaved changes. If you leave, they are kept until you open another copy, or close or reload RelicRat. Leave this screen?'}:null;
-  useLeaveCheck(record,leave);
+  const opensAnother=(next:Step)=>next.route.screen==='item'&&next.route.id!==copyId;
+  const leave=(next:Step|null):Leave=>held||detailsState.current.uncertain?{hold:()=>{canLeave();}}
+    :!unsaved()?null:{ask:next&&opensAnother(next)?`${copy?`“${copyName(copy)}”`:'The copy you had open'} has unsaved changes. If you leave, they are lost, because another copy opens.`
+      :'This copy has unsaved changes. If you leave, they are kept until you open another copy, or close or reload RelicRat.'};
+  useLeaveCheck(record,leave,opensAnother);
+  function backToItem(){
+    const stop=leave(null);
+    if(stop&&'hold' in stop){stop.hold();return;}
+    setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());
+  }
   useBackLayer('edit',record,editing,()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus({preventScroll:true}));},{leave});
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
@@ -313,7 +322,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   function reloadCopy(){if(unsaved()&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
   return <section ref={record} className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
+    <div className="detail-trail">{editing&&<button type="button" className="text-button" onClick={backToItem}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
     <div className={`item-lead${!editing&&photos.length?' with-photo':''}`}>
     {copy && <section hidden={editing} className="item-photos" aria-label="Photos of your copy">
       <CopyPhotos lead images={photos} copy={copy} />

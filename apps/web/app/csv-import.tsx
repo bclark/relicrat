@@ -83,7 +83,7 @@ export default function CsvImport({open,close,runSave,locked,changed,openCopy,br
  const input=useRef<HTMLInputElement>(null), heading=useRef<HTMLHeadingElement>(null);
  const pending=useRef(false);const disabled=locked||working;
  const panel=useRef<HTMLElement>(null);
- useLeaveCheck(panel,()=>locked||step==='recover'||retryDecision?{hold:holdHere}
+ useLeaveCheck(panel,()=>locked&&working||step==='recover'||retryDecision?{hold:holdHere}
   :step!=='result'&&(file||recipeText.trim())?{ask:'This import is not finished. '+keptUntilClosed}:null);
  useEffect(()=>{if(open)heading.current?.focus();},[open,step]);
  const duplicateReview=preview?.duplicate_review;

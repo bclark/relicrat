@@ -4,10 +4,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefO
 import { api, ApiError, errorText, jsonSave, type CollectionSettings, type CollectionTypes, type RecordField, type ComicField, type MovieField, type CollectionTypeId, type RunSave } from '../lib/inventory-client';
 
 import { holdHere, keptUntilClosed, useLeaveCheck } from '../lib/use-navigation';
+import type { Step } from '../lib/navigation';
 
-type Props = { offer?:()=>void; focusType?:CollectionTypeId; guard?:RefObject<(peek?:boolean)=>boolean>; preserveDraft?:boolean; open: boolean; close: (finished?:'configured'|'skipped') => void; types: CollectionTypes; settings: CollectionSettings; runSave: RunSave; locked: boolean; saved: (value: CollectionSettings) => void; reload: () => void };
+type Props = { offer?:()=>void; focusType?:CollectionTypeId; guard?:RefObject<()=>boolean>; replaced?:(next:Step)=>boolean; preserveDraft?:boolean; open: boolean; close: (finished?:'configured'|'skipped') => void; types: CollectionTypes; settings: CollectionSettings; runSave: RunSave; locked: boolean; saved: (value: CollectionSettings) => void; reload: () => void };
 
-export default function CollectionSetup({ types, settings, runSave, locked, saved, reload, open, close, offer, focusType, guard, preserveDraft=false }: Props) {
+export default function CollectionSetup({ types, settings, runSave, locked, saved, reload, open, close, offer, focusType, guard, replaced, preserveDraft=false }: Props) {
   const fields = types.record.fields as (typeof types.record.fields[number] & {key: RecordField})[];
   const [step, setStep] = useState(1);
   const [moviesEnabled,setMoviesEnabled] = useState(!!settings.movies_enabled);
@@ -33,9 +34,12 @@ export default function CollectionSetup({ types, settings, runSave, locked, save
   }, [open]);
   const focusedDirty=focusType==='record'?JSON.stringify([...selected].sort())!==JSON.stringify([...settings.record_fields].sort()):focusType==='comic'?JSON.stringify([...comicSelected].sort())!==JSON.stringify([...(settings.comic_fields||[])].sort()):focusType==='movie'?JSON.stringify([...movieSelected].sort())!==JSON.stringify([...(settings.movie_fields||['media_format','studio','edition','notes'])].sort()):false;
   const dirty=focusType?focusedDirty:gamesEnabled!==!!settings.games_enabled||moviesEnabled!==!!settings.movies_enabled||comicsEnabled!==!!settings.comics_enabled||enabled!==settings.records_enabled||defaultType!==settings.default_type||JSON.stringify([...selected].sort())!==JSON.stringify([...settings.record_fields].sort())||JSON.stringify([...comicSelected].sort())!==JSON.stringify([...(settings.comic_fields||['issue_number','publisher','edition','notes'])].sort())||JSON.stringify([...movieSelected].sort())!==JSON.stringify([...(settings.movie_fields||['media_format','studio','edition','notes'])].sort());
-  function canReplace(peek=false){return peek?!review&&!dirty:!(locked||review)&&(!dirty||window.confirm('Discard the unsaved entry preferences?'));}
+  function canReplace(){return !(locked||review)&&(!dirty||window.confirm('Discard the unsaved entry preferences?'));}
   const panel=useRef<HTMLElement>(null);
-  useLeaveCheck(panel,()=>!open?null:locked||review?{hold:holdHere}:dirty?{ask:'Your collection choices are not saved. '+keptUntilClosed}:null);
+  useLeaveCheck(panel,next=>{
+    const lost=!!next&&!!replaced?.(next);
+    return !open&&!lost?null:locked||review?{hold:holdHere}:dirty?{ask:'Your collection choices are not saved. '+(lost?'If you leave, they are lost, because other settings open.':keptUntilClosed)}:null;
+  },replaced);
   useLayoutEffect(()=>{if(guard)guard.current=canReplace;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(dirty||review){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty,review]);
   async function reloadSaved(){if(dirty||review){if(!window.confirm('Reload saved preferences and discard this local draft?'))return;}try{const value=await api<CollectionSettings>('collection-settings');saved(value);start(value);requestAnimationFrame(()=>heading.current?.focus());}catch(problem){setError(errorText(problem));}}

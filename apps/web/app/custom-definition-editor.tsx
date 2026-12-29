@@ -2,16 +2,18 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {api,ApiError,errorText,jsonSave,type RunSave} from '../lib/inventory-client';
 import {holdHere,keptUntilClosed,useLeaveCheck} from '../lib/use-navigation';
+import type {Step} from '../lib/navigation';
 import CustomField,{type CustomTypeDefinition,type CustomFieldDefinition} from './custom-field';
 import type {SavedCollection} from './custom-collections';
 type Review={definition:CustomTypeDefinition;revision:number;affected_collections:number;unchanged:boolean;notice:string};
-export default function CustomDefinitionEditor({collection,locked,runSave,saved,embedded=false,guard}:{collection:SavedCollection;locked:boolean;runSave:RunSave;saved:(collection:SavedCollection)=>void;embedded?:boolean;guard?:RefObject<(peek?:boolean)=>boolean>}){
+export default function CustomDefinitionEditor({collection,locked,runSave,saved,embedded=false,guard,replaced}:{collection:SavedCollection;locked:boolean;runSave:RunSave;saved:(collection:SavedCollection)=>void;embedded?:boolean;guard?:RefObject<()=>boolean>;replaced?:(next:Step)=>boolean}){
  const [draft,setDraft]=useState<CustomTypeDefinition>(collection.proposal.type_definition),[review,setReview]=useState<Review|null>(null),[ack,setAck]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[needsInspection,setNeedsInspection]=useState(false),[inspected,setInspected]=useState<SavedCollection|null>(null);
  const [history,setHistory]=useState<{revision:number;definition:CustomTypeDefinition}[]>([]),[page,setPage]=useState(0),[more,setMore]=useState(false);
  const lock=useRef(false),dirty=JSON.stringify(draft)!==JSON.stringify(collection.proposal.type_definition);
  const editor=useRef<HTMLDivElement>(null);
- useLeaveCheck(editor,()=>needsInspection||busy&&locked?{hold:holdHere}:dirty?{ask:'Your field changes are not saved. '+keptUntilClosed}:null);
- function canReplace(peek=false){return peek?!needsInspection&&!dirty:!(locked||busy||needsInspection)&&(!dirty||window.confirm('Discard the unsaved field-control draft?'));}
+ useLeaveCheck(editor,next=>needsInspection||busy&&locked?{hold:holdHere}
+  :dirty?{ask:'Your field changes are not saved. '+(next&&replaced?.(next)?'If you leave, they are lost, because other settings open.':keptUntilClosed)}:null,replaced);
+ function canReplace(){return !(locked||busy||needsInspection)&&(!dirty||window.confirm('Discard the unsaved field-control draft?'));}
  useLayoutEffect(()=>{if(guard)guard.current=canReplace;return()=>{if(guard)guard.current=()=>true;};});
  useEffect(()=>{function warn(e:BeforeUnloadEvent){if(dirty||needsInspection){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty,needsInspection]);
  function change(index:number,value:Partial<CustomFieldDefinition>){setDraft(d=>({...d,optional_fields:d.optional_fields.map((f,i)=>i===index?{...f,...value}:f)}));setReview(null);setAck(false);setError('');}

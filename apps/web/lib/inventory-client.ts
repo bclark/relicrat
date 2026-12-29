@@ -1,3 +1,4 @@
+import { forgetWords } from './navigation';
 export type BarcodeReading = {value:string;format:string;supplement?:string|null};
 export type CollectionTypeId = 'other'|'record'|'comic'|'movie'|'game';
 export type ComicField = 'issue_number'|'publisher'|'edition'|'notes';
@@ -75,6 +76,16 @@ export class ApiError extends Error {
 
 // Reads sent together all fail when a session ends. Ask to leave once; after a stay, the next action may ask again.
 let openingLogin = false;
+// The last answer said that nobody is signed in. Unsaved work may still be on screen, but no other screen is shown.
+let signedOut = false;
+export const sessionOver = () => signedOut;
+const hide = () => { if (signedOut) document.documentElement.style.visibility = 'hidden'; };
+if (typeof window !== 'undefined') {
+  // Added before any screen's own leave warning. With no question to answer, nothing stays on show while sign-in loads.
+  window.addEventListener('beforeunload', event => { if (signedOut) setTimeout(() => { if (!event.defaultPrevented) hide(); }); }, true);
+  // A browser may keep this page and bring it back for an instant on Back, before it reloads.
+  window.addEventListener('pagehide', hide);
+}
 const actions = ['click', 'input', 'submit'];
 // Going back to the text after a stay is not a new action: suggestions read while typing must not ask again.
 function allowLogin(event: Event) {
@@ -82,14 +93,27 @@ function allowLogin(event: Event) {
   openingLogin = false;
   for (const type of actions) window.removeEventListener(type, allowLogin, true);
 }
-function openLogin() {
+export function openLogin() {
+  signedOut = true; forgetWords();
   if (openingLogin) return;
   openingLogin = true;
   for (const type of actions) window.addEventListener(type, allowLogin, true);
   window.location.replace('/login');
 }
 
+// A screen kept in memory reads nothing when it is shown again, so ask in the background whether the session still
+// stands. Only a 401 acts on the answer; a failed read changes nothing. Quick presses share one question.
+let sessionCheck: ReturnType<typeof setTimeout> | undefined;
+export function checkSession(askAgain = false) {
+  clearTimeout(sessionCheck);
+  sessionCheck = setTimeout(() => {
+    if (askAgain) openingLogin = false;
+    api('collection-settings').catch(() => {});
+  }, 200);
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const wasOver = signedOut;
   let response: Response;
   try {
     response = await fetch(`/api/v1/${path}`, { ...options, cache: 'no-store', signal: options.signal || AbortSignal.timeout(35_000) });
@@ -100,6 +124,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       : 'Cannot reach the inventory. Check the service, then reload.', 0);
   }
   if (response.status === 401) { openLogin(); throw new ApiError('Session ended. Sign in again.', 401); }
+  // Someone signed in again elsewhere. An answer to a request from before the end proves nothing.
+  if (response.ok && wasOver) { signedOut = false; document.documentElement.style.visibility = ''; }
   let body;
   try { body = await response.json(); }
   catch { throw new ApiError('The service returned an unreadable response. Reload before trying again.', response.ok ? 502 : response.status, true); }

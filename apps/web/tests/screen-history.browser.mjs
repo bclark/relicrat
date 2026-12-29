@@ -3,7 +3,7 @@ import {after,before,test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {skipSetup} from './journey-test-helpers.mjs';
+import {openAddPhoto,openMove,skipSetup} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL,shots=process.env.RELICRAT_SCREENSHOTS;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable loopback test stack');
@@ -43,13 +43,14 @@ const api=signedIn?await client(context):null,page=await context.newPage();
   // The phone's Back button, pressed `times` times without waiting in between.
   back:(times=1)=>page.evaluate(n=>{for(let i=0;i<n;i++)history.back();},times),
   forward:()=>page.evaluate(()=>history.forward()),
-  at:async(expected,message)=>{await poll(()=>it.address(),value=>typeof expected==='string'?value===expected:expected.test(value),message||`address ${expected}`);await settled(page);
-   assert.ok(typeof expected==='string'?it.address()===expected:expected.test(it.address()),`the address stayed at ${expected}, not ${it.address()}`);},
+  at:async(expected,message)=>{await poll(()=>it.address(),value=>meets(expected,value),message||`address ${expected}`);await settled(page);
+   assert.ok(meets(expected,it.address()),`the address stayed at ${expected}, not ${it.address()}`);},
   shot:async name=>{if(!shots)return;await mkdir(shots,{recursive:true});await page.screenshot({path:`${shots}/${name}.png`});},
  };
  page.on('dialog',async dialog=>{it.asked.push([dialog.type(),dialog.message()]);if(dialog.type()==='alert'||it.answer)await dialog.accept();else await dialog.dismiss();});
  return it;
 }
+const meets=(expected,value)=>typeof expected==='string'?value===expected:typeof expected==='function'?expected(value):expected.test(value);
 async function poll(read,done,message){
  const end=Date.now()+10000;let value;
  for(;;){value=await read();if(done(value))return value;if(Date.now()>end)assert.fail(`${message}; last value: ${JSON.stringify(value)}`);await new Promise(r=>setTimeout(r,40));}
@@ -59,6 +60,26 @@ const settled=page=>page.waitForTimeout(250);
 const recordsList='/?screen=items&collection=record';
 async function openRecords(it){await it.page.goto(base);await it.heading('Your collections').waitFor();await it.button('Albums').tap();await it.page.locator('.copy-row').first().waitFor();await it.at(recordsList);}
 const rows=it=>it.page.locator('.copy-row:visible');
+const stillRunning=['alert','A save is still running. Stay on this screen until it finishes.'];
+const needsReview=['alert','A save needs review. Reload this copy and inspect the saved record before opening another item.'];
+const holdHere=['alert','A save on this screen is still running or needs checking. Finish it here before you go back.'];
+// The form takes focus a frame after it opens. Typing before that would land in another field.
+async function openEdit(it){
+ await it.button('Edit details').tap();const form=it.page.getByRole('form',{name:'Edit copy details',exact:true});await form.waitFor();
+ await it.page.waitForFunction(()=>!!document.activeElement?.closest('.copy-details-form form'));return form;
+}
+// Holds one kind of save until `finish` says whether it goes through or its answer is lost.
+async function holdSave(page,path){
+ const save={sent:0};let done;const gate=new Promise(resolve=>{done=resolve;});save.finish=answer=>done(answer);
+ await page.route(url=>url.pathname.endsWith(path),async route=>{
+  if(route.request().method()!=='POST')return route.continue();
+  save.sent++;return await gate==='lost'?route.abort('failed'):route.continue();
+ });
+ return save;
+}
+// Several presses of Back, `gap` milliseconds apart.
+const press=(page,times,gap)=>page.evaluate(async([times,gap])=>{for(let i=0;i<times;i++){history.back();if(gap)await new Promise(r=>setTimeout(r,gap));}},[times,gap]);
+const step=(page,by)=>page.evaluate(n=>history.go(n),by);
 
 test('Back and Forward return to the same list with its search, sort, page and scroll',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);
@@ -151,8 +172,7 @@ test('an unfinished item asks once; Stay keeps everything, and leaving keeps the
  // The on-screen control keeps asking nothing.
  await it.button('Back to Albums').tap();await it.at(recordsList);assert.equal(it.asked.length,2);
  // A changed copy: one question closes its form, and the next Back does not repeat it.
- await rows(it).first().tap();await it.at(/item=/);const item=it.address();await it.button('Edit details').tap();
- const form=page.getByRole('form',{name:'Edit copy details',exact:true});await form.getByRole('textbox').first().fill('Changed only here');
+ await rows(it).first().tap();await it.at(/item=/);const item=it.address(),form=await openEdit(it);await form.getByRole('textbox').first().fill('Changed only here');
  it.answer=false;await it.back();await poll(()=>it.asked.length,n=>n===3,'one question for the form');await it.at(item);assert.equal(await form.getByRole('textbox').first().inputValue(),'Changed only here');
  it.answer=true;await it.back();await form.waitFor({state:'hidden'});await it.at(item);assert.equal(it.asked.length,4);
  await it.back();await it.at(recordsList);assert.equal(it.asked.length,4,'the same draft is not asked about twice');
@@ -175,14 +195,15 @@ test('Back during a save and after an unclear save stays put, and nothing is sen
 
 test('Back while an item is saving waits for it, and then asks nothing',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);await rows(it).first().tap();await it.at(/^\/\?item=/);
- const address=it.address(),id=address.slice('/?item='.length);
- await it.button('Edit details').tap();const form=page.getByRole('form',{name:'Edit copy details',exact:true}),title=form.getByRole('textbox').first();
+ const address=it.address(),id=address.slice('/?item='.length),form=await openEdit(it),title=form.getByRole('textbox').first();
  await title.fill(`Saved while leaving ${run}`);
  let sent=0,finish;const held=new Promise(resolve=>{finish=resolve;});
  await page.route(`**/api/v1/inventory/${id}/**`,async route=>{if(route.request().method()==='GET')return route.continue();sent++;await held;return route.continue();});
  await form.locator('button[type="submit"]').tap();await poll(()=>sent,n=>n===1,'the save was sent');
  // Presses that overlap must not cut off the save itself.
- await it.back();await it.at(address);await it.back(2);await it.at(address);await it.back(2);await it.at(address);assert.equal(await title.isVisible(),true,'the form stays while it saves');assert.deepEqual(it.asked.filter(([type])=>type!=='alert'),[]);
+ await it.back();await it.at(address);await it.back(2);await it.at(address);await it.back(2);await it.at(address);assert.equal(await title.isVisible(),true,'the form stays while it saves');
+ // Reloading now could drop the save, so nothing may suggest it.
+ assert.ok(it.asked.length);for(const asked of it.asked)assert.deepEqual(asked,stillRunning);
  const before=it.asked.length;finish();await page.locator('#record-title').filter({hasText:`Saved while leaving ${run}`}).waitFor();await it.at(address);
  assert.equal(sent,1);await it.back();await it.at(recordsList);assert.equal(it.asked.length,before);
 });
@@ -194,7 +215,7 @@ test('a reload or an address opened directly shows that screen, and its on-scree
   [recordsList,'Albums','Back to collections','/'],
   ['/?screen=items','Your collection','Back to collections','/'],
   ['/?screen=locations','Locations','Back to collections','/'],
-  ['/?screen=unassigned','Unassigned copies','All locations','/?screen=locations'],
+  ['/?screen=unassigned','Unassigned','All locations','/?screen=locations'],
   ['/?location='+seed.box.id,seed.box.name,'Back to '+seed.room.name,'/?location='+seed.room.id],
   ['/?screen=check&location='+seed.box.id,seed.box.name,'Close contents check','/?location='+seed.box.id],
   ['/?screen=add&collection=record','Add to Albums',/^Back to /,'/'],
@@ -256,8 +277,194 @@ test('sign-in returns to the address, never to another site, and Back after sign
 test('a printed label address still opens its location, and the label page returns to it',async t=>{
  const it=await phone(t),{page}=it,address='/?location='+seed.box.id;
  await page.goto(base+address);await it.heading(seed.box.name).waitFor();const length=await it.length();
- await page.getByRole('link',{name:'Print QR label',exact:true}).tap();await page.waitForURL('**/location-label/'+seed.box.id);await it.heading(seed.box.name).waitFor();
+ await it.button('More').tap();await page.getByRole('link',{name:'Print QR label',exact:true}).tap();await page.waitForURL('**/location-label/'+seed.box.id);await it.heading(seed.box.name).waitFor();
  await page.getByRole('link',{name:'Back to location',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);assert.equal(await it.length(),length+1,'the label page is not left behind twice');
  // Opened on its own, the label still leads to its location.
  await page.goto(base+'/location-label/'+seed.box.id);await page.getByRole('link',{name:'Back to location',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);
+});
+
+test('on-screen Back obeys a running and an unclear save on an item, with and without an earlier screen',async t=>{
+ for(const [part,back,direct] of [['details','Back to item',true],['notes','Back to collections',true],['notes','Back to collection',false]]){
+  const it=await phone(t),{page}=it;let field;
+  if(direct)await page.goto(base+'/?item='+seed.records[part==='notes'?10:11].id);else{await openRecords(it);await rows(it).nth(12).tap();await it.at(/item=/);}
+  const address=it.address();
+  if(part==='details')field=(await openEdit(it)).getByRole('textbox').first();
+  else{await page.getByRole('button',{name:/^(Add a note|Edit notes)$/}).tap();field=page.locator('#copy-note');}
+  const save=await holdSave(page,'/'+part);await field.fill('Held by a save');await page.locator(part==='details'?'.copy-details-form button[type="submit"]':'.copy-notes-form button[type="submit"]').tap();
+  await poll(()=>save.sent,n=>n===1,'the save was sent');
+  await it.button(back).tap();await it.at(address);assert.deepEqual(it.asked,[stillRunning],back+' while it runs');assert.equal(await field.isVisible(),true);
+  save.finish('lost');await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
+  it.asked.length=0;await it.button(back).tap();await it.at(address);assert.deepEqual(it.asked,[needsReview],back+' when it is unclear');
+  assert.equal(save.sent,1);assert.equal(await field.inputValue(),'Held by a save');
+ }
+});
+
+test('on-screen Back obeys a running and an unclear save in Appearance and Import',async t=>{
+ for(const panel of ['appearance','import']){
+  const it=await phone(t),{page}=it;await openRecords(it);await it.button('Menu').tap();
+  let save;const close=()=>it.button('Back to collection').tap();
+  if(panel==='appearance'){
+   await it.button('Appearance').tap();await it.at('/?screen=appearance');save=await holdSave(page,'/appearance');
+   await it.button('Preview theme').tap();await it.button('Apply theme').tap();
+  }else{
+   await it.button('Collection tools and imports').tap();await it.button('Import CSV').tap();await it.at('/?screen=import');save=await holdSave(page,'/imports/commit');
+   await chooseCsv(it,'Held import');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();
+  }
+  await poll(()=>save.sent,n=>n===1,'the save was sent');const address=it.address();
+  await close();await it.at(address);assert.deepEqual(it.asked,[holdHere],panel+' running');
+  save.finish('lost');await (panel==='appearance'?it.button('Reload appearance'):it.button('Check this exact file')).waitFor();
+  it.asked.length=0;await close();await it.at(address);assert.deepEqual(it.asked,[holdHere],panel+' unclear');
+  it.asked.length=0;await it.back();await it.at(address);assert.deepEqual(it.asked,[holdHere],panel+' browser Back agrees');assert.equal(save.sent,1);
+ }
+});
+async function chooseCsv(it,title){
+ const {page}=it;await page.getByLabel('Export format',{exact:true}).selectOption('clz');
+ await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(['Series,Issue,Publisher,Quantity,Collection Status,Core ComicID,Storage Box',`${title} ${randomUUID()},1,Test Press,1,In Collection,${randomUUID()},Trial Box`].join('\r\n'))});
+ await it.button('Preview import').tap();await page.getByRole('heading',{name:'Review the import',exact:true}).waitFor();
+}
+
+test('a jump over several screens checks a running save first, then asks once about every draft',async t=>{
+ const it=await phone(t,{viewport:{width:1440,height:1000}}),{page}=it;await page.goto(base+'/?screen=items&collection=record&show=copies');await rows(it).nth(3).waitFor();
+ await rows(it).nth(2).tap();await it.at(/item=/);const first=it.address();
+ await page.locator('.collection-sidebar [data-collection="comic"]').tap();await it.at(/collection=comic/);await page.locator('.collection-sidebar [data-collection="record"]').tap();await it.at(/collection=record/);
+ await page.getByLabel('Browse view').selectOption('copies');await rows(it).nth(3).waitFor();await rows(it).nth(3).tap();await it.at(url=>url!==first&&/item=/.test(url));const second=it.address();
+ await (await openEdit(it)).getByRole('textbox').first().fill('Draft on the second item');await it.button('Back to item').tap();
+ await it.button('Appearance').tap();await it.at('/?screen=appearance');
+ const save=await holdSave(page,'/appearance');await it.button('Preview theme').tap();await it.button('Apply theme').tap();await poll(()=>save.sent,n=>n===1,'the save was sent');
+ await step(page,-4);await it.at('/?screen=appearance');assert.deepEqual(it.asked,[holdHere],'the save is explained before any question');
+ save.finish();await page.getByText('Appearance saved.',{exact:false}).waitFor();
+ await page.getByText('Make a theme with AI',{exact:true}).tap();await page.getByLabel('Describe your look',{exact:true}).fill('Quiet blue');
+ it.asked.length=0;it.answer=false;await step(page,-4);await it.at('/?screen=appearance');assert.equal(it.asked.length,1);
+ assert.match(it.asked[0][1],/Your theme changes are not applied\. If you leave, this is kept until/);assert.match(it.asked[0][1],/has unsaved changes\. If you leave, they are lost, because another copy opens\./);
+ assert.equal(await page.getByLabel('Describe your look',{exact:true}).inputValue(),'Quiet blue');
+ it.answer=true;await step(page,-4);await it.at(first);assert.equal(it.asked.length,2);
+ // What the question said is what happened: the theme text is kept and the item's draft is gone.
+ await step(page,3);await it.at(second);await it.button('Edit details').waitFor();await step(page,1);await it.at('/?screen=appearance');
+ assert.equal(it.asked.length,2);await page.getByText('Make a theme with AI',{exact:true}).tap();assert.equal(await page.getByLabel('Describe your look',{exact:true}).inputValue(),'Quiet blue');
+});
+
+test('Forward into a different kept draft asks about the visible one only, and shows the other',async t=>{
+ const it=await phone(t),{page}=it;await openImport(it);const list=it.address();
+ await rows(it).first().tap();await it.at(/item=/);const item=it.address(),form=await openEdit(it);await form.getByRole('textbox').first().fill('Kept while away');
+ await it.button('Back to item').tap();await it.back();await it.at(list);assert.equal(it.asked.length,1);
+ const name=await typeMappingName(it);it.asked.length=0;await it.forward();await it.at(item);
+ assert.deepEqual(it.asked.map(([,text])=>text),['The location name you typed is not saved. If you leave, it is kept until you open another list, or close or reload RelicRat. Leave this screen?']);
+ await it.button('Continue editing').tap();assert.equal(await form.getByRole('textbox').first().inputValue(),'Kept while away');
+ await it.button('Back to item').tap();await it.button('Back to collection').tap();await it.at(list);assert.equal(await name.inputValue(),'Typed box');assert.equal(it.asked.length,1);
+});
+// One imported comic with a storage label, opened as its import's list. Import, then the list, are the newest entries.
+async function openImport(it){
+ const {page}=it;await page.goto(base);if(page.viewportSize().width<760){await it.button('Menu').tap();await it.button('Collection tools and imports').tap();}else await page.locator('.collection-tools > summary').tap();await it.button('Import CSV').tap();await it.at('/?screen=import');
+ await chooseCsv(it,'Mapped comic');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();await it.button('View imported copies').tap();await it.at(/&import=/);await rows(it).first().waitFor();
+}
+async function typeMappingName(it){
+ const {page}=it;await it.button('Map imported storage boxes').tap();const mapping=page.getByRole('region',{name:'Map imported storage boxes',exact:true});
+ await mapping.getByText('Create a physical location',{exact:true}).tap();const name=mapping.getByLabel('New location name',{exact:true});await name.fill('Typed box');return name;
+}
+
+test('the storage mapping question says what happens to the typed name',async t=>{
+ for(const width of [412,1440]){
+  const it=await phone(t,{viewport:{width,height:915}}),{page}=it;
+  await openImport(it);
+  const list=it.address(),name=await typeMappingName(it);
+  // Import covers the list, which keeps the name.
+  await it.back();await it.at('/?screen=import');assert.match(it.asked[0][1],/is kept until you open another list/);
+  await it.forward();await it.at(list);assert.equal(await name.inputValue(),'Typed box');
+  // The first screen is another list, on a phone the list of collections.
+  await name.press('End');it.asked.length=0;await step(page,-2);await it.at('/');assert.equal(it.asked.length,1);
+  assert.match(it.asked[0][1],/is not saved\. If you leave, it is lost\. Leave this screen\?$/);
+  await step(page,2);await it.at(list);await rows(it).first().waitFor();
+  assert.equal(await name.count(),0);
+ }
+});
+
+for(const width of [412,800,1440])for(const kind of ['copy','new item'])test(`quick presses of Back never leave during a running ${kind} save at ${width}px`,async t=>{
+ const it=await phone(t,{viewport:{width,height:915}}),{page}=it;await page.goto(base);
+ // Enough earlier screens for five presses. Past the first one, the browser's own warning is the limit.
+ await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
+ await it.button(seed.box.name).tap();await it.at('/?location='+seed.box.id);await it.button('Check contents').tap();await it.at(/screen=check/);
+ let save,title=`Pressed ${kind} ${width} ${run}`;
+ if(kind==='copy'){
+  await rows(it).first().tap();await it.at(/item=/);const form=await openEdit(it);await settled(page);save=await holdSave(page,'/details');
+  await form.getByRole('textbox').first().fill(title);await form.locator('button[type="submit"]').tap();
+ }else{
+  await it.button('Add an item to '+seed.box.name).tap();await it.at(/screen=add/);save=await holdSave(page,'/api/v1/inventory');
+  await page.locator('#intake-destination').selectOption('record');await page.locator('#find-title').fill(title);await page.locator('.item-intake button[type="submit"].primary').tap();
+ }
+ await poll(()=>save.sent,n=>n===1,'the save was sent');const address=it.address(),depth=await page.evaluate(()=>history.state.relicrat.index);assert.ok(depth>=5);
+ for(const [times,gap] of [[3,0],[5,0],[3,40],[5,40],[5,90]]){
+  await press(page,times,gap);await it.at(address);await poll(()=>page.evaluate(()=>history.state.relicrat.index),at=>at===depth,`${times} presses ${gap} ms apart`);
+ }
+ assert.ok(it.asked.every(asked=>kind==='copy'&&asked[1]===stillRunning[1]),JSON.stringify(it.asked));
+ save.finish();await poll(async()=>(await it.api.get('inventory?limit=5&offset=0&q='+encodeURIComponent(title))).length,n=>n===1,'the save finished');assert.equal(save.sent,1);
+});
+
+test('search words and a storage label end with the visit that typed them',async t=>{
+ const it=await phone(t),{page}=it,words=`History record ${run} 07`;
+ await page.goto(`${base}/?screen=items&storage=${seed.box.id}`);await page.getByText(`${seed.room.name} / ${seed.box.name}`,{exact:true}).filter({visible:true}).first().waitFor();
+ await openRecords(it);await page.getByLabel('Find a copy').fill(words);await it.button('Search').tap();await it.at(recordsList+'&searched=1');await rows(it).first().waitFor();
+ const state=()=>page.evaluate(()=>JSON.stringify(history.state)),stored=()=>page.evaluate(()=>sessionStorage.getItem('relicrat.words'));
+ assert.doesNotMatch(await state(),/History record/);assert.match(await stored(),/History record/);
+ await rows(it).first().tap();await it.at(/item=/);await page.locator('#record-title').waitFor();await page.waitForLoadState('networkidle');
+ await it.button('Menu').tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');assert.equal(await stored(),null);
+ await page.getByLabel('Owner password').fill(password);await it.button('Sign in').tap();await it.heading('Your collections').waitFor();
+ // The item opened last is above it.
+ for(let i=0;i<3&&!it.address().includes('collection=record');i++){await it.back();await settled(page);}
+ await it.at(/collection=record/);await page.getByText('Search words are not kept in the address.',{exact:false}).waitFor();
+ assert.equal(await page.getByLabel('Find a copy').inputValue(),'');assert.doesNotMatch(await state()+await stored()+await page.locator('body').innerText(),new RegExp(words));
+ // The oldest entry named a storage place. Its label is read again, not remembered.
+ for(let i=0;i<4;i++){await it.back();await settled(page);assert.doesNotMatch(await state(),/History/);if(it.address().includes('storage='))break;}
+ assert.match(it.address(),/storage=/);await page.getByText(`${seed.room.name} / ${seed.box.name}`,{exact:true}).filter({visible:true}).first().waitFor();
+ // A session that ends by itself removes them too.
+ await openRecords(it);await page.getByLabel('Find a copy').fill(words);await it.button('Search').tap();await it.at(recordsList+'&searched=1');assert.match(await stored(),/History record/);
+ await it.context.clearCookies();await rows(it).first().tap();await page.waitForURL(url=>url.pathname==='/login');assert.equal(await stored(),null);
+});
+
+test('an expired session stops showing kept screens, and a failed check signs nobody out',async t=>{
+ const it=await phone(t),{page}=it;await openRecords(it);await rows(it).nth(5).tap();await it.at(/item=/);const item=it.address();await page.locator('#record-title').waitFor();
+ let checks=0;await page.route(url=>url.pathname==='/api/v1/collection-settings',route=>{checks++;return route.continue();});
+ // Quick presses share one check.
+ await it.button('Menu').tap();await it.button('Appearance').tap();await it.at('/?screen=appearance');await page.waitForTimeout(400);checks=0;
+ await page.evaluate(async()=>{for(const by of [-1,1,-1,1,-1]){history.go(by);await new Promise(r=>setTimeout(r,60));}});await it.at(item);await page.waitForTimeout(400);assert.equal(checks,1);
+ // The network or the service failing says nothing about the session.
+ for(const fail of [route=>route.abort('failed'),route=>route.fulfill({status:503,json:{detail:'Synthetic outage'}})]){
+  await page.unrouteAll();let asked=0;await page.route(url=>url.pathname==='/api/v1/collection-settings',route=>{asked++;return fail(route);});
+  await it.forward();await it.at('/?screen=appearance');await it.back();await it.at(item);await poll(()=>asked,n=>n>0,'the check ran');await settled(page);
+  assert.equal(it.address(),item);assert.equal(await page.locator('#record-title').isVisible(),true);
+ }
+ await page.unrouteAll();await it.forward();await it.at('/?screen=appearance');await page.waitForTimeout(400);
+ // The item is kept in memory, so only the check can tell that the session ended.
+ let answer;const gate=new Promise(resolve=>{answer=resolve;});await page.route(url=>url.pathname==='/api/v1/collection-settings',async route=>{await gate;return route.continue();});
+ await it.context.clearCookies();await it.back();await it.at(item);await page.waitForTimeout(300);assert.equal(await page.locator('#record-title').isVisible(),true,'the screen is not blanked while the check runs');
+ answer();await page.waitForURL(url=>url.pathname==='/login');assert.deepEqual(it.asked,[]);
+ for(let i=0;i<2;i++){await it.back().catch(()=>{/* The page may already be leaving for sign-in. */});await page.waitForTimeout(400);await page.waitForURL(url=>url.pathname==='/login');await page.getByLabel('Owner password').waitFor();assert.equal(await page.locator('#record-title').count(),0);}
+});
+
+test('unsaved work survives an expired session, and no other screen is shown until sign-in',async t=>{
+ const it=await phone(t),{page}=it;await openRecords(it);await rows(it).nth(6).tap();await it.at(/item=/);const item=it.address();
+ const form=await openEdit(it),box=form.getByRole('textbox').first();await box.fill('Only copy of this text');await it.button('Back to item').tap();
+ await it.button('Menu').tap();await it.button('Appearance').tap();await it.at('/?screen=appearance');await page.waitForTimeout(400);
+ await it.context.clearCookies();it.answer=false;await it.back();await poll(()=>it.asked.length,n=>n===1,'the browser asks before sign-in');assert.equal(it.asked[0][0],'beforeunload');await it.at(item);
+ await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).visibility),'visible');
+ // Nothing else opens: the list behind it stays closed and sign-in is offered again.
+ await it.back();await poll(()=>it.asked.length,n=>n===2,'asked again');await it.at(item);assert.equal(await rows(it).count(),0);
+ await it.button('Continue editing').tap();assert.equal(await box.inputValue(),'Only copy of this text');
+ await page.waitForTimeout(300);it.answer=true;await it.button('Back to item').tap();await it.back();await page.waitForURL(url=>url.pathname==='/login');
+});
+
+test('drafts inside Move, Add photo and More on a location count as unsaved',async t=>{
+ const it=await phone(t),{page}=it,kept=/This copy has unsaved changes\. If you leave, they are kept/;
+ await openRecords(it);await rows(it).nth(7).tap();await it.at(/item=/);const item=it.address();
+ // An open section with nothing typed is not a draft and not a screen.
+ await openMove(page);await it.back();await it.at(recordsList);assert.deepEqual(it.asked,[]);await it.forward();await it.at(item);
+ await openMove(page);await page.getByText('Create a storage location',{exact:true}).tap();await page.locator('#location-name').fill('Typed shelf');
+ it.answer=false;await it.back();await it.at(item);assert.equal(it.asked.length,1);assert.match(it.asked[0][1],kept);assert.equal(await page.locator('#location-name').inputValue(),'Typed shelf');
+ it.answer=true;await it.back();await it.at(recordsList);await it.forward();await it.at(item);assert.equal(await page.locator('#location-name').inputValue(),'Typed shelf');await page.locator('#location-name').fill('');
+ await openAddPhoto(page);await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('synthetic')});
+ it.asked.length=0;it.answer=false;await it.back();await it.at(item);assert.equal(it.asked.length,1);assert.match(it.asked[0][1],kept);await page.getByText('synthetic.png',{exact:false}).first().waitFor();
+ // Rename is a form of its own: Back closes it, and says its text is lost.
+ it.answer=true;await page.goto(base+'/?location='+seed.box.id);await it.button('More').tap();await it.button('Rename or move location').tap();
+ const form=page.getByRole('form',{name:'Edit location',exact:true}),address='/?location='+seed.box.id;await form.waitFor();await settled(page);await form.getByLabel('Location name').fill('Typed name');
+ it.asked.length=0;it.answer=false;await it.back();await it.at(address);assert.equal(it.asked.length,1);assert.match(it.asked[0][1],/what you entered is lost/);assert.equal(await form.getByLabel('Location name').inputValue(),'Typed name');
+ it.answer=true;await it.back();await form.waitFor({state:'detached'});await it.at(address);
 });

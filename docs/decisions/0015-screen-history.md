@@ -1,4 +1,4 @@
-# 0014 — Screen addresses and browser history
+# 0015 — Screen addresses and browser history
 
 Status: Implemented for review from RAT-31, not deployed by this change.
 
@@ -30,9 +30,14 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
 - Addresses hold screen names, IDs and these settings only. Titles, notes, search
   words, group names and location names never go in one. `group` is a short code
   calculated from the group's name.
-- Search words and the storage filter's label are in the entry's history state.
-  They survive Back, Forward and a reload in the same tab. A copied address does
-  not have them: it opens the unfiltered list and says so.
+- Search words and the storage filter's label are in neither the address nor the
+  entry. They are in the tab's session storage under a key for this signed-in visit,
+  and the entry holds only a number that finds them. They survive Back, Forward and a
+  reload in the same tab. Sign-out, a 401 and the sign-in page remove the key, so
+  entries from an earlier visit have nothing to read. They then open the unfiltered
+  list and say so, as a copied address does.
+- Session storage belongs to one tab. Signing out in one tab clears another tab's
+  words when that tab next hears that its session ended.
 - Every address is parsed against fixed names and ID shapes, and sign-in rebuilds
   its destination from the parsed parts. No other address can pass through it.
 - An address that cannot name a screen, and an ID that does not exist, show a
@@ -57,18 +62,47 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
 
 ## Unsaved work
 
-- Back and Forward ask one question when the visible screen has unsaved work. The
-  question says whether the draft is kept until the app closes or is lost. The
-  answer covers further presses until the collector does something else.
+- Every step first looks for a save that is running or unclear, on the visible screen
+  and on any screen whose draft the step would replace. Only then may it ask.
+- Back and Forward ask at most one question. It names the visible screen's unsaved work
+  and each covered draft that the step would replace, and says for each whether it is
+  kept until the app closes or is lost. The answer covers those drafts for further
+  presses until the collector does something else.
 - Staying returns to the same entry, so the address and Forward stay right.
-- A save that is running or unclear refuses Back and shows its own message.
-  Nothing is sent again.
+- A save that is running or unclear refuses Back, Forward and on-screen Back, and shows
+  its own message. While an item's save runs the message says to stay. Only a save that
+  needs review says to reload. Nothing is sent again.
 - After a refused Back the module waits until the presses stop, then makes one
   correction. Overlapping history moves make Chrome drop the page's running
   requests, which could cut off the very save that Back was refused for.
-- On-screen Back controls keep asking nothing, because the draft is kept.
-- Pressing Back past the app's first entry leaves the page. The browser's own
-  warning covers that, as it did before.
+- On-screen Back controls ask nothing about the visible draft. They do ask when the
+  screen they open would replace a covered one.
+- A location name typed for storage mapping, a location form and a move selection close
+  when another list opens, so their questions say they are lost then. An item or a panel
+  over the list keeps them.
+- Opened sections inside a page, such as Move, Add photo and More, have no entry. What
+  is typed in them counts as that page's unsaved work.
+
+### The limit: Back past the first entry
+
+Each quick press uses up one earlier entry before the module can correct the position.
+While RelicRat has an earlier entry for every press, a running save holds however fast
+Back is pressed. When there are more presses than earlier entries, the browser reaches
+the page before RelicRat and shows its own leave warning. Leaving there drops the save.
+For example, opening an item directly from the first screen of a wide window and then
+its edit form gives two earlier entries, so three quick presses reach the warning. No
+extra entry is added to catch this, because it would stop people from leaving the site.
+
+## An ended session
+
+- A kept screen reads nothing when it is shown again. Back, Forward, opening a kept item
+  or panel, and returning to the tab therefore ask the API for the collection settings
+  in the background. Quick presses share one request.
+- The screen stays while the request runs. A failed request or a server error changes
+  nothing. A 401 uses the existing expired-session handling: words are removed, sign-in
+  opens, and the page is hidden while it loads.
+- If unsaved work makes the browser ask first and the collector stays, that screen stays
+  so its text can be copied. No other screen opens until someone is signed in again.
 
 ## Why the History API directly
 
