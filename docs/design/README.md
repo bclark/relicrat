@@ -732,8 +732,9 @@ screen, sheet or draft:
 
 - A new main screen needs an address in `apps/web/lib/navigation.ts`. A sheet, menu
   or form on top of a screen uses `useBackLayer`, and a draft uses `useLeaveCheck`.
-- On-screen Back controls use `navigation.up`, so they and Back agree. Neither leaves a
-  save that is running or unclear. Leave the control enabled then, so pressing it says why.
+- On-screen Back controls use `navigation.up`, so they and Back lead to the same screen.
+  Browser and Android Back do not leave a save that is running or unclear. On-screen
+  controls keep their earlier behavior: the save, its lock and its result are kept.
 - A draft that another screen can replace passes `replaced` to its check, so a jump
   over several screens asks one question that names everything it would lose.
 - Addresses never hold titles, notes, search words or location names.

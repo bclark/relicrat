@@ -168,6 +168,8 @@ type Hooks = {
   // Put a screen back.
   show: (place: Place) => void;
   moved?: (previous: Route|null) => void;
+  // True when nobody is signed in any more, so no other screen may be shown. It asks for sign-in itself.
+  ended?: () => boolean;
 };
 const QUIET = 60, LOST = 1000, DRAWN = 250, TRAIL = 50, WORDS_KEPT = 200;
 const actions = ['input','keydown','pointerdown','click'];
@@ -288,14 +290,16 @@ export function createNavigation() {
   }
 
   // Every hold comes before any question, and one question names everything the step would leave.
-  // An on-screen Back leaves the visible drafts unasked, as it always has, but not one it would replace unseen.
+  // An on-screen Back leaves the visible screen as it is, because that screen keeps its draft, save and result. It
+  // only answers for a covered draft that the step would replace.
   function mayLeave(list: Check[], next: Step|null, onScreen = false): boolean {
+    if (next && hooks?.ended?.()) return false;
     const found = list.map(item => ({ shown: item.shown(), replaced: !!next && !!item.replaced?.(next), item }))
-      .filter(({ shown, replaced }) => shown || replaced).map(({ shown, item }) => ({ shown, leave: item.leave(next) }));
-    const holding = found.map(({ leave }) => leave).find(leave => leave && 'hold' in leave);
+      .filter(({ shown, replaced }) => onScreen ? replaced && !shown : shown || replaced).map(({ item }) => item.leave(next));
+    const holding = found.find(leave => leave && 'hold' in leave);
     if (holding && 'hold' in holding) { holding.hold(); return false; }
     const asks = new Map<string, string>();
-    for (const { shown, leave } of found) if (leave && 'ask' in leave && !(onScreen && shown) && !agreed.has(leave.ask)) asks.set(leave.ask, leave.question || 'Leave this screen?');
+    for (const leave of found) if (leave && 'ask' in leave && !agreed.has(leave.ask)) asks.set(leave.ask, leave.question || 'Leave this screen?');
     if (!asks.size) return true;
     const question = asks.size === 1 ? [...asks].flat().join(' ') : [...asks.keys(), 'Leave this screen?'].join('\n\n');
     if (!win.confirm(question)) return false;
@@ -463,14 +467,13 @@ export function createNavigation() {
     // The next screen takes this entry's place, because this one is finished.
     replaceNext() { replacing = true; redraw(); },
     // An on-screen Back. It returns to the nearest earlier entry that matches, or else changes this entry.
-    // `finished` is for a screen that closes itself after its own save, or gives up what it holds.
-    up(match: ((route: Route) => boolean)|undefined, otherwise: () => void, after?: () => void, finished = false) {
+    up(match: ((route: Route) => boolean)|undefined, otherwise: () => void, after?: () => void) {
       const step = () => {
         // A screen that opened a moment ago needs its entry before it can be left.
         reconcile();
         if (travel) { waiting.push(step); return; }
         const at = previous(match), back = at < 0 ? null : memory.get(cur.index - (cur.trail.length - at));
-        if (!finished && !mayLeave(everything(), at < 0 ? null : { route: parseHref(cur.trail[at]).route, extra: back?.extra || {} }, true)) return;
+        if (!mayLeave(everything(), at < 0 ? { route: { screen: 'home' }, extra: {} } : { route: parseHref(cur.trail[at]).route, extra: back?.extra || {} }, true)) return;
         if (at < 0) { replacing = true; redraw(); otherwise(); after?.(); return; }
         const index = cur.index - (cur.trail.length - at);
         remember();

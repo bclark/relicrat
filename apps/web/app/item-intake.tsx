@@ -266,7 +266,7 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
  }
  function suggestion(key:string){return candidate?.fields[key]?<label className="lookup-field"><input type="checkbox" checked={chosen.includes(key)} onChange={e=>toggleField(key,e.target.checked)}/><span>Use catalog suggestion: {candidate.fields[key]}</span></label>:null;}
  return <section ref={task} className="item-intake" hidden={!visible} aria-labelledby="add-find">
- <button type="button" className="text-button" onClick={close}>Back to {scope&&scope===target?name:scopeName}</button>
+ <button type="button" className="text-button" disabled={busy} onClick={close}>Back to {scope&&scope===target?name:scopeName}</button>
  <h2 id="add-find" ref={heading} tabIndex={-1}>{completed?`${copyName(completed)} added.`:scope?`Add to ${name}`:'Add an item'}</h2>
  {completed?confirmation(completed):<>
  <p>{scope?'Start with a title. Everything else is optional.':'Choose a collection and start with a title. Everything else is optional.'}</p>

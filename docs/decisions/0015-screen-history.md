@@ -62,26 +62,38 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
 
 ## Unsaved work
 
-- Every step first looks for a save that is running or unclear, on the visible screen
-  and on any screen whose draft the step would replace. Only then may it ask.
+- Back and Forward first look for a save that is running or unclear, on the visible
+  screen and on any screen whose draft the step would replace. Only then may they ask.
 - Back and Forward ask at most one question. It names the visible screen's unsaved work
   and each covered draft that the step would replace, and says for each whether it is
   kept until the app closes or is lost. The answer covers those drafts for further
   presses until the collector does something else.
 - Staying returns to the same entry, so the address and Forward stay right.
-- A save that is running or unclear refuses Back, Forward and on-screen Back, and shows
-  its own message. While an item's save runs the message says to stay. Only a save that
+- A save that is running or unclear refuses browser and Android Back and Forward, and
+  explains itself. While an item's save runs the message says to stay. Only a save that
   needs review says to reload. Nothing is sent again.
 - After a refused Back the module waits until the presses stop, then makes one
   correction. Overlapping history moves make Chrome drop the page's running
   requests, which could cut off the very save that Back was refused for.
-- On-screen Back controls ask nothing about the visible draft. They do ask when the
-  screen they open would replace a covered one.
+- On-screen Back controls keep the rules they had before this change. They leave the
+  visible draft or save as it is, without a question, or are disabled while that
+  screen's save runs. A covered draft or save that the step would replace still asks
+  or refuses.
 - A location name typed for storage mapping, a location form and a move selection close
   when another list opens, so their questions say they are lost then. An item or a panel
   over the list keeps them.
 - Opened sections inside a page, such as Move, Add photo and More, have no entry. What
   is typed in them counts as that page's unsaved work.
+
+### Why the two kinds of Back differ during a save
+
+An on-screen Back control goes to one known RelicRat screen. The screen it leaves stays
+loaded: the request keeps running, and the result, or the lock on an unclear save, is
+there on return. Leaving and returning is existing, tested behavior and loses nothing.
+
+Browser and Android Back do not have that certainty. Presses can overlap, which can make
+the browser drop running requests, and further presses can leave RelicRat, where the save
+and its result are lost. They therefore stay on the screen until the save is settled.
 
 ### The limit: Back past the first entry
 
@@ -89,6 +101,8 @@ Each quick press uses up one earlier entry before the module can correct the pos
 While RelicRat has an earlier entry for every press, a running save holds however fast
 Back is pressed. When there are more presses than earlier entries, the browser reaches
 the page before RelicRat and shows its own leave warning. Leaving there drops the save.
+Appearance and Import have never had that warning, for a reload either, so there the
+browser leaves without asking. This change does not add one.
 For example, opening an item directly from the first screen of a wide window and then
 its edit form gives two earlier entries, so three quick presses reach the warning. No
 extra entry is added to catch this, because it would stop people from leaving the site.

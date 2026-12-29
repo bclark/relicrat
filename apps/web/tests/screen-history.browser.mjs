@@ -283,38 +283,62 @@ test('a printed label address still opens its location, and the label page retur
  await page.goto(base+'/location-label/'+seed.box.id);await page.getByRole('link',{name:'Back to location',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);
 });
 
-test('on-screen Back obeys a running and an unclear save on an item, with and without an earlier screen',async t=>{
- for(const [part,back,direct] of [['details','Back to item',true],['notes','Back to collections',true],['notes','Back to collection',false]]){
-  const it=await phone(t),{page}=it;let field;
-  if(direct)await page.goto(base+'/?item='+seed.records[part==='notes'?10:11].id);else{await openRecords(it);await rows(it).nth(12).tap();await it.at(/item=/);}
-  const address=it.address();
-  if(part==='details')field=(await openEdit(it)).getByRole('textbox').first();
-  else{await page.getByRole('button',{name:/^(Add a note|Edit notes)$/}).tap();field=page.locator('#copy-note');}
-  const save=await holdSave(page,'/'+part);await field.fill('Held by a save');await page.locator(part==='details'?'.copy-details-form button[type="submit"]':'.copy-notes-form button[type="submit"]').tap();
+// Opens a settings panel over whatever is on screen.
+async function openPanel(it,name){
+ const {page}=it,phone=page.viewportSize().width<760;
+ if(name==='Import CSV'){if(phone){await it.button('Menu').tap();await it.button('Collection tools and imports').tap();}else if(!await it.button(name).isVisible())await page.locator('.collection-tools > summary').tap();}
+ else if(phone)await it.button('Menu').tap();
+ await it.button(name).tap();await it.at({'Import CSV':'/?screen=import',Appearance:'/?screen=appearance','Manage collections':'/?screen=manage'}[name]);
+}
+// Four screens that can hold a save: how each is opened, saves, and shows a result or an unclear save.
+const holders={
+ appearance:{path:'/appearance',open:it=>openPanel(it,'Appearance'),over:'Manage collections',refuses:()=>[holdHere],
+  save:async it=>{await it.button('Preview theme').tap();await it.button('Apply theme').tap();},
+  result:it=>it.page.getByText('Appearance saved.',{exact:false}),lock:it=>it.button('Reload appearance')},
+ import:{path:'/imports/commit',open:it=>openPanel(it,'Import CSV'),over:'Appearance',refuses:()=>[holdHere],
+  save:async it=>{await chooseCsv(it,'Held import');await it.page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();},
+  result:it=>it.button('View imported copies'),lock:it=>it.button('Check this exact file')},
+ // These two disable their own Back while the save runs, so only another screen can cover them then.
+ 'Add an item':{path:'/api/v1/inventory',open:it=>it.button('Add an item').tap(),over:'Appearance',disabled:true,back:/^Back to /,refuses:()=>[],
+  save:async it=>{await it.page.locator('#find-title').fill(it.typed='Held item '+randomUUID());await it.page.locator('.item-intake button[type="submit"].primary').tap();},
+  result:it=>it.page.locator('.item-intake').getByText(it.typed+' added.',{exact:false}).first(),lock:it=>it.page.locator('.item-intake').getByText('Saving needs confirmation.',{exact:false}).first(),
+  draft:it=>it.page.locator('#find-title')},
+ 'an item':{path:'/notes',open:it=>rows(it).nth(5).tap(),over:'Appearance',disabled:true,back:/^Back to collection$/,refuses:state=>[state==='running'?stillRunning:needsReview],
+  save:async it=>{await it.page.getByRole('button',{name:/^(Add a note|Edit notes)$/}).tap();await it.page.locator('#copy-note').fill(it.typed='Held note '+randomUUID());await it.page.locator('.copy-notes-form button[type="submit"]').tap();},
+  result:it=>it.page.getByRole('status').filter({hasText:'Note saved.'}),lock:it=>it.page.getByRole('region',{name:'Save recovery',exact:true}),
+  draft:it=>it.page.locator('#copy-note')},
+};
+for(const [place,holder] of Object.entries(holders))for(const state of ['running','unclear'])test(`leaving ${place} on screen during a ${state} save keeps the save, and each way back shows it`,async t=>{
+ for(const width of [412,1440])for(const way of ['its own control','Forward','Back']){
+  const at=`${way} at ${width}`,it=await phone(t,{viewport:{width,height:915}}),{page}=it;
+  await page.goto(base+recordsList+'&show=copies');await rows(it).nth(6).waitFor();await settled(page);const list=it.address();
+  await holder.open(it);await it.at(value=>value!==list);const address=it.address(),save=await holdSave(page,holder.path);await holder.save(it);
   await poll(()=>save.sent,n=>n===1,'the save was sent');
-  await it.button(back).tap();await it.at(address);assert.deepEqual(it.asked,[stillRunning],back+' while it runs');assert.equal(await field.isVisible(),true);
-  save.finish('lost');await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
-  it.asked.length=0;await it.button(back).tap();await it.at(address);assert.deepEqual(it.asked,[needsReview],back+' when it is unclear');
-  assert.equal(save.sent,1);assert.equal(await field.inputValue(),'Held by a save');
- }
-});
-
-test('on-screen Back obeys a running and an unclear save in Appearance and Import',async t=>{
- for(const panel of ['appearance','import']){
-  const it=await phone(t),{page}=it;await openRecords(it);await it.button('Menu').tap();
-  let save;const close=()=>it.button('Back to collection').tap();
-  if(panel==='appearance'){
-   await it.button('Appearance').tap();await it.at('/?screen=appearance');save=await holdSave(page,'/appearance');
-   await it.button('Preview theme').tap();await it.button('Apply theme').tap();
-  }else{
-   await it.button('Collection tools and imports').tap();await it.button('Import CSV').tap();await it.at('/?screen=import');save=await holdSave(page,'/imports/commit');
-   await chooseCsv(it,'Held import');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();
+  if(state==='unclear'){save.finish('lost');await holder.lock(it).waitFor();}
+  // The browser's own Back stays here and says why.
+  await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
+  const own=page.getByRole('button',{name:holder.back||'Back to collection'}).filter({visible:true}),covered=state==='running'&&holder.disabled;
+  if(covered){assert.equal(await own.isDisabled(),true);await openPanel(it,holder.over);if(way==='Forward'){await step(page,-2);await it.at(list);}}
+  else{await own.tap();await it.at(list);}
+  assert.deepEqual(it.asked,[],at);
+  // Nothing in between replaces what is held.
+  if(place==='an item'&&it.address()===list){
+   const another=rows(it).nth(2);
+   if(state==='running')assert.equal(await another.isDisabled(),true);
+   else{await another.tap();await it.at(list);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;}
   }
-  await poll(()=>save.sent,n=>n===1,'the save was sent');const address=it.address();
-  await close();await it.at(address);assert.deepEqual(it.asked,[holdHere],panel+' running');
-  save.finish('lost');await (panel==='appearance'?it.button('Reload appearance'):it.button('Check this exact file')).waitFor();
-  it.asked.length=0;await close();await it.at(address);assert.deepEqual(it.asked,[holdHere],panel+' unclear');
-  it.asked.length=0;await it.back();await it.at(address);assert.deepEqual(it.asked,[holdHere],panel+' browser Back agrees');assert.equal(save.sent,1);
+  if(holder.draft){
+   it.answer=false;await page.evaluate(()=>{setTimeout(()=>location.reload());});await poll(()=>it.asked.length,n=>n===1,'the reload asked');assert.equal(it.asked[0][0],'beforeunload');it.answer=true;it.asked.length=0;
+  }else if(way!=='Forward'&&state==='unclear'){await rows(it).nth(2).tap();await it.at(/item=/);await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await it.at(list);}
+  if(way==='Back'&&!covered){await holder.open(it);await it.at(address);await openPanel(it,holder.over);}
+  if(state==='running'){const done=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith(holder.path));save.finish();assert.ok((await done).ok());}
+  if(way==='Forward')await it.forward();else if(way==='Back')await it.back();else if(covered)await it.button('Back to collection').tap();else await holder.open(it);
+  await it.at(address);await holder[state==='running'?'result':'lock'](it).waitFor();
+  if(state==='unclear'){
+   if(holder.draft)assert.equal(await holder.draft(it).inputValue(),it.typed);
+   await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at+' is still held');
+  }else assert.deepEqual(it.asked,[],at);
+  assert.equal(save.sent,1,at);await it.context.close();
  }
 });
 async function chooseCsv(it,title){

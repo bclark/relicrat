@@ -173,11 +173,6 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     :!unsaved()?null:{ask:next&&opensAnother(next)?`${copy?`“${copyName(copy)}”`:'The copy you had open'} has unsaved changes. If you leave, they are lost, because another copy opens.`
       :'This copy has unsaved changes. If you leave, they are kept until you open another copy, or close or reload RelicRat.'};
   useLeaveCheck(record,leave,opensAnother);
-  function backToItem(){
-    const stop=leave(null);
-    if(stop&&'hold' in stop){stop.hold();return;}
-    setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());
-  }
   useBackLayer('edit',record,editing,()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus({preventScroll:true}));},{leave});
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
@@ -322,7 +317,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   function reloadCopy(){if(unsaved()&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
   return <section ref={record} className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" onClick={backToItem}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
+    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
     <div className={`item-lead${!editing&&photos.length?' with-photo':''}`}>
     {copy && <section hidden={editing} className="item-photos" aria-label="Photos of your copy">
       <CopyPhotos lead images={photos} copy={copy} />

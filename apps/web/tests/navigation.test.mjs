@@ -64,10 +64,10 @@ function browser(href='/',{delay=3}={}){
  return {win,fire,entries,hrefs:()=>entries.map(e=>e.href),at:()=>at,act:()=>fire('click')};
 }
 // The smallest app: one screen, drawn a moment after it changes.
-function app(page){
+function app(page,hooks={}){
  const nav=createNavigation(),shown=[];let route;
  const draw=(next,extra={})=>{route=next;return Promise.resolve().then(()=>nav.set({route:next,extra},false));};
- const place=nav.start(page.win,{show:p=>{shown.push(p);void draw(p.route,p.extra);}});route=place.route;nav.set({route,extra:place.extra},false);
+ const place=nav.start(page.win,{show:p=>{shown.push(p);void draw(p.route,p.extra);},...hooks});route=place.route;nav.set({route,extra:place.extra},false);
  const layer=(name,extra={})=>{const it={name,open:false,shown:()=>true,close(){it.open=false;nav.schedule();},leave:()=>null,loses:()=>false,...extra};nav.layer(it);return {it,open(){nav.opened(it);it.open=true;nav.schedule();},close(){it.close();}};};
  return {nav,shown,layer,go:async(next,extra)=>{page.act();await draw(next,extra);await wait(0);},draw,route:()=>route,back:async(n=1)=>{for(let i=0;i<n;i++)page.win.history.go(-1);await wait(250);}};
 }
@@ -144,15 +144,21 @@ test('Stay and then Back again asks each time and keeps the entry',async()=>{
  for(let i=1;i<=5;i++){await it.back();assert.deepEqual([page.at(),page.win.asked.length,it.route()],[2,i,item]);}
  assert.equal(page.win.asked[0],'Not saved. Leave this screen?');
 });
-test('an on-screen Back refuses a held save, also without an earlier entry, and asks nothing about a draft it keeps',async()=>{
- const page=browser(),it=app(page);let held=0,leave={hold:()=>held++},over=0;it.nav.check({shown:()=>it.route().screen==='item',leave:()=>leave});
- await it.go(items);await it.go(item);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route(),held],[2,item,1]);
- leave={ask:'Not saved.'};it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route(),page.win.asked],[1,items,[]]);
- const direct=browser('/?item='+a),only=app(direct);let hold=true;only.nav.check({shown:()=>true,leave:()=>hold?{hold:()=>held++}:null});
- only.nav.up(undefined,()=>over++);await wait(20);assert.deepEqual([held,over],[2,0]);
- // A screen that finished its own save closes itself.
- only.nav.up(undefined,()=>{over++;void only.draw(items);},undefined,true);await wait(20);assert.deepEqual([held,over],[2,1]);
- hold=false;only.nav.up(undefined,()=>over++);await wait(20);assert.equal(over,2);
+test('an on-screen Back leaves the visible save and draft as they are, and still guards a covered one',async()=>{
+ const page=browser(),it=app(page);let held=0,over=0,leave={hold:()=>held++};
+ it.nav.check({shown:()=>it.route().screen==='item',leave:()=>leave,replaced:({route})=>route.screen==='items'&&it.route().screen==='appearance'});
+ await it.go(items);await it.go(item);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route(),held],[1,items,0]);
+ leave={ask:'Not saved.'};page.act();page.win.history.go(1);await wait(250);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([it.route(),page.win.asked],[items,[]]);
+ // Covered by another screen, and replaced by the step.
+ leave={hold:()=>held++};page.win.history.go(1);await wait(250);await it.go({screen:'appearance'});
+ it.nav.up(route=>route.screen==='items',()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([it.route().screen,held],['appearance',1]);
+ const direct=browser('/?item='+a),only=app(direct);only.nav.check({shown:()=>true,leave:()=>({hold:()=>held++})});
+ only.nav.up(undefined,()=>over++);await wait(20);assert.deepEqual([held,over],[1,1]);
+});
+test('no other screen is shown once the session has ended',async()=>{
+ const page=browser();let ended=false;const it=app(page,{ended:()=>ended});await it.go(items);await it.go(item);ended=true;
+ await it.back();assert.deepEqual([page.at(),it.route()],[2,item]);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route()],[2,item]);
+ ended=false;await it.back();assert.deepEqual(it.route(),items);
 });
 test('every hold comes before a question, and one question names each draft the step would lose',async()=>{
  const page=browser(),it=app(page),other={screen:'item',id:b};let held=0,saving=true;
