@@ -2960,3 +2960,31 @@ All runs used synthetic data, disposable PostgreSQL 17 databases and Chromium on
 
 Not run: the backup and restore script, the Linux install browser file, the Linux
 container web checks, a physical phone, iOS, and WebKit.
+
+#### After review · December 30, 2026
+
+Two reviews asked for changes. Each problem was reproduced by a failing test first.
+
+- More could cover a running or unclear save. Everything in it except Sign out now uses
+  the same leave check as the four buttons, and so does Import CSV.
+- Item titles in lists were 14px and in a contents check 14.4px. They are 17px, and
+  `look.mjs` measures them. Its 150% runs had not enlarged anything; they now check the
+  root size first and include 800px. Titles were the only problem found.
+- A field and its label could stay under the top bar after a sideways keyboard closed.
+  A test covers it, and three fields on the Android 17 emulator came back into view.
+- A failed sign-out could go unseen behind a full-screen task or a closed More.
+- `theme-transfer` passed its export and import phases on two clean disposable stacks,
+  not on the Linux install. The saved and exported theme has the derived frame `#0E1727`.
+- The app follows Android's text size setting. A desktop browser's own default text size
+  does not change it, because the root size is fixed at 16px.
+
+`npm run lint` and `npm run build` passed. `npm test`: 79 passed, and the known symlink
+case failed. No API file changed, so the API suite was not repeated. Browser files with no
+failures: app-frame 42, look 3, after-save 56, appearance 18, browse-sort 3, bulk-move 16,
+checklist-intake 4, collection-management 9, first-run 27, groups 3, import 21,
+item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43, item-page 17,
+location-audit 25, location-browse 14, screen-history 38, storage-mapping 4. The eight
+files that fail on the base fail in the same cases and numbers as above. All but one stop
+at the same line; the page-local type counts case in inventory gets further than on the
+base. Two inventory cases fail now and then: owner login, and focus after a phone edit.
+The second also failed in one of two runs of the unchanged base.

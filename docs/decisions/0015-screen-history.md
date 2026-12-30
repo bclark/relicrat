@@ -57,7 +57,8 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
   screen, that screen takes over the entry.
 - An on-screen Back moves to the earlier entry it names. When there is none, as
   after opening an address directly, it changes the current entry instead.
-- Home, Items, Add and Places use `navigation.go`. It asks and refuses as `open` does,
+- Home, Items, Add, Places, and everything inside More except Sign out use
+  `navigation.go`. It asks and refuses as `open` does,
   adds an entry for the screen, and does nothing when that screen is already showing.
 - An item opened from a finished Add an item screen takes that screen's entry.
 - First-time setup opens without a tap, so it has no entry. Browsers may skip
@@ -78,6 +79,9 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
 - After a refused Back the module waits until the presses stop, then makes one
   correction. Overlapping history moves make Chrome drop the page's running
   requests, which could cut off the very save that Back was refused for.
+- A destination, inside More or not, is held by a save that is running or unclear on the
+  visible screen, so a panel never covers one. Back is still the way off such a screen
+  wherever it is allowed.
 - There is one on-screen Back control, the arrow in the top bar. On most screens it took
   over a text link, with its target and rules. A contents check and choosing items to
   move had no such link. There the arrow does what Close contents check and Cancel
@@ -126,8 +130,8 @@ extra entry is added to catch this, because it would stop people from leaving th
 - If unsaved work makes the browser ask first and the collector stays, that screen stays
   so its text can be copied. No other screen opens until someone is signed in again.
 - That rule is in `lib/navigation.ts`. Controls that go back use `navigation.up`. Every
-  other control that shows another screen, list or record uses `navigation.open`. When
-  the session is over, both leave the screen as it is and check again, which offers
+  other control that shows another screen, list or record uses `navigation.open`, or
+  `navigation.go` for a destination. When the session is over, all leave the screen as it is and check again, which offers
   sign-in or lifts the rule. A new control that opens a screen must use one of them.
 - One exception: while an Add an item save is running or unclear, the RelicRat link and
   the Add destination return to that draft, as they do with a session. On a phone the
