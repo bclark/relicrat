@@ -1,7 +1,8 @@
 // Text size, contrast, touch targets and filled buttons on the main screens, in light and dark, at normal and 150% text.
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
-import {base,client,launch,password,seed} from './frame-fixture.mjs';
+import {base,client,enlarge,launch,password,seed} from './frame-fixture.mjs';
+import {chooseLocation} from './journey-test-helpers.mjs';
 import {look} from './look.mjs';
 let browser,things;
 after(()=>browser?.close());
@@ -22,9 +23,8 @@ before(async()=>{
  raw.type_definition.id=raw.collection.type_id=raw.collection.id='look-'+things.run;raw.collection.name='Synthetic checklist '+things.run;things.custom=await post('custom-collections',raw);
  await context.close();
 });
-const enlarge=(page,text)=>text===100?null:page.addStyleTag({content:`html{font-size:${text}%}`});
 async function check(page,name,found,text){
- await enlarge(page,text);await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(80);
+ if(text)await enlarge(page,text);await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(80);
  // A button that was just enabled fades to its color.
  await page.waitForFunction(()=>document.getAnimations().every(motion=>motion.playState!=='running'));
  for(const problem of await look(page))found.push(`${name}: ${problem}`);
@@ -36,13 +36,13 @@ for(const mode of ['light','dark'])test(`every main screen is readable and easy 
  const save=async(wanted)=>{const now=await get('appearance');await post('appearance',{theme:wanted,expected_revision:now.revision});};
  await save(theme);
  const signedIn=await context.storageState(),found=[];
- await Promise.all([[412,100],[412,150],[800,100],[1440,100],[1440,150]].map(async([width,text])=>{
+ await Promise.all([[412,100],[412,150],[800,100],[800,150],[1440,100],[1440,150]].map(async([width,text])=>{
   const at=`${width}px, ${text}% text, `,here=await browser.newContext({viewport:{width,height:915},storageState:signedIn,colorScheme:mode}),page=await here.newPage();
   for(const [name,address] of Object.entries(screens())){
    await page.goto(base+address);await page.waitForLoadState('networkidle');
    await check(page,at+name,found,text);
    // Everything a screen keeps folded away.
-   await page.evaluate(()=>{for(const part of document.querySelectorAll('main details'))part.open=true;});await check(page,`${at}${name} with every section open`,found,100);
+   await page.evaluate(()=>{for(const part of document.querySelectorAll('main details'))part.open=true;});await check(page,`${at}${name} with every section open`,found);
   }
   // One group of copies, inside its list.
   await page.goto(base+'/?screen=items&collection=comic&show=groups');await page.locator('.collection-group-toggle').first().click();await page.locator('.collection-group-members .copy-row').first().waitFor();await check(page,at+'an open group',found,text);
@@ -53,6 +53,9 @@ for(const mode of ['light','dark'])test(`every main screen is readable and easy 
   await page.goto(base+'/?item='+things.copies[0].id);await page.locator('#copy-move').click();await check(page,at+'moving one item',found,text);
   await page.locator('#copy-add-photo').click();await check(page,at+'adding a photo',found,text);
   await page.getByRole('button',{name:'Edit details',exact:true}).click();await check(page,at+'editing an item',found,text);
+  // The last look at a move, before anything is saved.
+  await page.goto(base+'/?screen=move&show=copies');await page.locator('.selectable-copy input[type=checkbox]').first().check();await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),things.empty.id);
+  await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('.bulk-move-review li').first().waitFor();await check(page,at+'reviewing a move',found,text);
   // Loading and a failed list.
   let release;const held=new Promise(resolve=>{release=resolve;});await page.route('**/api/v1/inventory?**',async route=>{await held;return route.fulfill({status:503,json:{detail:'Synthetic outage'}});});
   await page.goto(base+'/?screen=items&show=copies');await page.locator('#collection-title').waitFor();await page.waitForFunction(mode=>getComputedStyle(document.querySelector('.themed-app')).colorScheme===mode,mode);await check(page,at+'a list that is loading',found,text);

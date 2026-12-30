@@ -477,7 +477,7 @@ export function createNavigation() {
       show();
       return true;
     },
-    // Home, Items, Add and Places. `next` is where the step leads, so drafts it would replace can be asked about once.
+    // Home, Items, Add, Places and everything inside More except Sign out. `next` is where the step leads, so drafts it would replace can be asked about once.
     // `toDraft` is the same exception as in `open`.
     go(next: Step, show: () => void, toDraft = false) {
       if (hooks?.ended?.()) { if (toDraft) hooks.rescue?.(); return; }

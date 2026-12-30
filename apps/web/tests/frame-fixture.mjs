@@ -9,6 +9,11 @@ export const launch=()=>chromium.launch({executablePath:process.env.RELICRAT_TES
 export const password='synthetic-only-owner-password';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
 
+// Bigger text, as the root size sets it. The app fixes that size on :root, so a weaker rule would change nothing.
+export async function enlarge(page,text){
+ if(text!==100)await page.addStyleTag({content:`:root{font-size:${text}%!important}`});
+ assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).fontSize),`${16*text/100}px`,'the root text size');
+}
 export async function client(context){
  const headers={Origin:base},read=async response=>{assert.ok(response.ok(),`${response.url()} ${response.status()} ${await response.text()}`);return response.json();};
  const post=async(path,data)=>read(await context.request.post(`${base}/api/v1/${path}`,{headers,data})),get=async path=>read(await context.request.get(`${base}/api/v1/${path}`));

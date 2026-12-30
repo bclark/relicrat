@@ -301,11 +301,13 @@ const copyQuestion='confirm: Discard the unsaved changes to this copy and open a
 const unclearQuestion='confirm: Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?';
 const leaving={
  'Sign out':async page=>{if(!await button(page,'Sign out').isVisible())await moreTab(page).click();await button(page,'Sign out').click();},
- // On a phone the link is on Home. A copy save that is running or needs review already holds the way there.
+ // On a phone the link is on Home. A copy save that needs review holds the way there. A running one disables it, so
+ // then the phone is turned sideways, where the link is beside the destinations.
  RelicRat:async page=>{
-  const link=page.getByRole('link',{name:'RelicRat',exact:true});
-  if(!await link.isVisible()){const home=mainTab(page,'Home');if(await home.isDisabled())return;await home.click();if(!await link.isVisible())return;}
-  await link.click();
+  const link=page.getByRole('link',{name:'RelicRat',exact:true}),home=mainTab(page,'Home');
+  if(await link.isVisible())return link.click();
+  if(await home.isDisabled()){const size=page.viewportSize();await page.setViewportSize({...size,width:900});await link.click();return page.setViewportSize(size);}
+  await home.click();if(await link.isVisible())await link.click();
  },
  reload:page=>page.evaluate(()=>{setTimeout(()=>location.reload(),0);}),
 };
@@ -365,7 +367,7 @@ for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'
   if(unsaved){
    // Staying, each way. Every warning still applies afterwards.
    await leave(page,'Sign out',expected('Sign out'));await intact();await warned();
-   await leave(page,'RelicRat',copyState==='a running save'&&width<760?[]:expected('RelicRat'));
+   await leave(page,'RelicRat',expected('RelicRat'));
    if(!held&&itemState!=='an unclear save'&&width<760)await page.goBack();
    await intact();
    if(!held&&itemState==='an unclear save'){
@@ -411,7 +413,7 @@ for(const width of [1440,390])for(const kind of ['location','photo','catalog'])t
   for(let i=0;i<50&&!stopped.sent.length;i++)await page.waitForTimeout(50);
   if(state==='review')await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
   await mark(page);
-  const refused=[state==='running'?running:refusal];await leave(page,'Sign out',refused);await leave(page,'RelicRat',state==='running'&&width<760?[]:refused);await leave(page,'reload',['beforeunload']);
+  const refused=[state==='running'?running:refusal];await leave(page,'Sign out',refused);await leave(page,'RelicRat',refused);await leave(page,'reload',['beforeunload']);
   assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Unfinished item');assert.equal(stopped.sent.length,1);
   if(state==='running'){const done=page.waitForResponse(response=>response.url().includes(copy.id)&&response.request().method()==='POST');stopped.release();assert.ok((await done).ok());await page.waitForFunction(()=>!document.querySelector('#copy-edit')?.disabled);await closeMenu(page);}
  }

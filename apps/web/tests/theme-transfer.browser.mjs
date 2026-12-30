@@ -12,6 +12,10 @@ assert.ok(new URL(origin).origin === origin && new URL(origin).hostname === '127
 const source = phase === 'export';
 const example = await readFile(new URL('../../../packages/themes/examples/blueprint.json', import.meta.url), 'utf8');
 const factory = await readFile(new URL('../../../packages/themes/relicrat-default.json', import.meta.url), 'utf8');
+// A theme file from before the frame color still imports. The app adds the color it derives, and saves and exports it.
+const old = JSON.parse(example);
+assert.equal('frame' in old.colors, false);
+const filled = {...old, colors: {...old.colors, frame: '#0E1727'}};
 const browser = await chromium.launch();
 
 try {
@@ -32,8 +36,13 @@ try {
   const waitForColor = hex => page.waitForFunction(color =>
     document.querySelector('.themed-app')?.style.getPropertyValue('--page') === color, hex);
   const openAppearance = async () => {
-    await moreTab(page).click();
-    await button('Appearance').press('Enter');
+    // A reload stays on Appearance.
+    if (new URL(page.url()).searchParams.get('screen') !== 'appearance') {
+      // A clean install opens first-time setup by itself, which takes the focus and closes an open menu.
+      await page.getByRole('heading', {name: 'Set up your collection', exact: true}).waitFor();
+      await moreTab(page).click();
+      await button('Appearance').press('Enter');
+    }
     await page.getByLabel('Theme name', {exact: true}).waitFor();
   };
   const apply = async () => {
@@ -50,7 +59,7 @@ try {
   await openAppearance();
   await page.getByText('Import or export a theme', {exact: true}).click();
   const input = source ? example : await readFile(transferFile, 'utf8');
-  assert.deepEqual(JSON.parse(input), JSON.parse(example));
+  assert.deepEqual(JSON.parse(input), source ? old : filled);
   await page.getByLabel('Theme JSON (up to 8 KB)', {exact: true}).fill(input);
   await button('Import and preview').click();
   await page.getByRole('status').filter({hasText: 'Preview ready'}).waitFor();
@@ -59,7 +68,7 @@ try {
   await apply();
   await page.reload();
   await waitForColor(JSON.parse(example).colors.page);
-  assert.deepEqual((await saved()).theme, JSON.parse(example));
+  assert.deepEqual((await saved()).theme, filled);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await openAppearance();
   if (process.env.RELICRAT_THEME_SCREENSHOTS) {
@@ -72,7 +81,7 @@ try {
     const downloaded = page.waitForEvent('download');
     await button('Export current draft').click();
     await (await downloaded).saveAs(transferFile);
-    assert.deepEqual(JSON.parse(await readFile(transferFile, 'utf8')), JSON.parse(example));
+    assert.deepEqual(JSON.parse(await readFile(transferFile, 'utf8')), filled);
   } else {
     await button('Restore default draft').click();
     await button('Preview theme').click();

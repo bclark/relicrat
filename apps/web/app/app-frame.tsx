@@ -57,8 +57,42 @@ function useKeyboard(){
   return open;
 }
 
+// When an on-screen keyboard closes, the bars return over a page that did not move. If that covers the field in use
+// or its label, bring both back between the bars. Anything else on the page, and a page being scrolled, stays put.
+function useFieldInView(frame:{current:HTMLElement|null},bar:{current:HTMLElement|null}){
+  useEffect(()=>{
+    let width=window.innerWidth,lowest=window.innerHeight,touching=false,scrolled=-Infinity,timer:ReturnType<typeof setTimeout>|undefined;
+    const uncover=()=>{
+      timer=undefined;lowest=window.innerHeight;
+      const field=document.activeElement;
+      if(touching||performance.now()-scrolled<1000||!frame.current||!bar.current)return;
+      if(!(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)||field.closest('.app-frame,dialog'))return;
+      const own=field.getBoundingClientRect(),fixed=getComputedStyle(bar.current).position==='fixed'&&bar.current.offsetHeight>0;
+      const top=frame.current.getBoundingClientRect().bottom,bottom=fixed?bar.current.getBoundingClientRect().top:window.innerHeight;
+      // Scrolled out of the window by hand, or as tall as the space there is.
+      if(own.bottom<=0||own.top>=window.innerHeight||own.height>bottom-top-16)return;
+      const label=field.labels?.[0]?.checkVisibility()?field.labels[0].getBoundingClientRect():own;
+      const all={top:Math.min(own.top,label.top),bottom:Math.max(own.bottom,label.bottom)},box=all.bottom-all.top>bottom-top-16?own:all;
+      if(box.top<top)window.scrollBy({top:box.top-top-8,behavior:'instant'});
+      else if(box.bottom>bottom)window.scrollBy({top:box.bottom-bottom+8,behavior:'instant'});
+    };
+    const resized=()=>{
+      if(window.innerWidth!==width){width=window.innerWidth;lowest=window.innerHeight;}
+      lowest=Math.min(lowest,window.innerHeight);
+      // The window can grow in steps, and the bars are drawn again after it, so wait until it is still.
+      if(timer||window.innerHeight-lowest>120){clearTimeout(timer);timer=setTimeout(uncover,100);}
+    };
+    const touch=(event:TouchEvent)=>{touching=event.touches.length>0;if(event.type==='touchmove')scrolled=performance.now();};
+    const wheel=()=>{scrolled=performance.now();};
+    const touches=['touchstart','touchmove','touchend','touchcancel'] as const;
+    window.addEventListener('resize',resized);window.addEventListener('wheel',wheel,{passive:true});
+    for(const type of touches)window.addEventListener(type,touch,{passive:true});
+    return()=>{clearTimeout(timer);window.removeEventListener('resize',resized);window.removeEventListener('wheel',wheel);for(const type of touches)window.removeEventListener(type,touch);};
+  },[frame,bar]);
+}
+
 // The top bar, and the five destinations: a bottom bar on phones, inside the top bar on wider screens.
-export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,addButton,screenMenu,moreButton,moreOpen,setMoreOpen,children}:{
+export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,addButton,screenMenu,moreButton,moreOpen,setMoreOpen,notice,children}:{
   // Home shows the lettering at every width. Other screens show their title on phones.
   home:boolean;
   // A task that takes the whole phone screen, so the bottom bar is hidden there.
@@ -76,10 +110,13 @@ export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,add
   moreButton:{current:HTMLButtonElement|null};
   moreOpen:boolean;
   setMoreOpen:(open:boolean)=>void;
+  // More is open to show a message, so the bottom bar shows with it even over a task or a keyboard.
+  notice:boolean;
   children:ReactNode;
 }){
   const frame=useRef<HTMLElement>(null),bar=useRef<HTMLElement>(null),more=useRef<HTMLDivElement>(null),keyboard=useKeyboard();
   useBarSpace(frame,bar);
+  useFieldInView(frame,bar);
   useEffect(()=>{
     if(!moreOpen)return;
     const dismiss=(event:PointerEvent)=>{if(!more.current?.contains(event.target as Node))setMoreOpen(false);};
@@ -87,7 +124,7 @@ export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,add
     return()=>document.removeEventListener('pointerdown',dismiss);
   },[moreOpen]);
   const current=(tab:Tab|'more')=>here?.tab===tab?here.exact?'page' as const:'true' as const:undefined;
-  return <header ref={frame} className="app-frame" data-home={home} data-task={task} data-keyboard={keyboard}>
+  return <header ref={frame} className="app-frame" data-home={home} data-task={task} data-keyboard={keyboard} data-notice={notice}>
     <div className="frame-bar">
       {back&&<button type="button" id="screen-back" className="quiet frame-button" aria-label="Back" disabled={back.disabled} onClick={back.run}><Icon name="back"/></button>}
       <a className="brand" href="/"><Rat/><Lettering/></a>

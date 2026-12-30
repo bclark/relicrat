@@ -427,9 +427,10 @@ test('screens stay in collector language and show a code only for copies that re
  await page.getByText('Not identified',{exact:true}).waitFor();await page.getByText(single.id,{exact:true}).waitFor();
 });
 
-// A panel can cover an open review. The page must stay usable, and the review must come back as it was.
+// A panel can cover an open review. The page must stay usable, and the review must come back as it was. A move that is
+// being saved, or is unclear, stays in front instead.
 for(const width of [1440,390])for(const state of ['open review','move being saved','unclear move'])
-test(`Import covers and returns an ${state} across 760px, starting at ${width}px`.replace('an move','a move'),async t=>{
+test(`${state==='open review'?'Import covers and returns an':'Import does not cover an'} ${state} across 760px, starting at ${width}px`.replace('an move','a move'),async t=>{
  const size=value=>({width:value,height:value<760?844:1050});
  const context=await browser.newContext({viewport:size(width)});t.after(()=>context.close());
  const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
@@ -474,35 +475,39 @@ test(`Import covers and returns an ${state} across 760px, starting at ${width}px
  // The sheet is modal on a phone, so a panel can only be opened over a review from a wider page.
  await wide();await kept();
  await page.locator('.collection-tools > summary').click();
- // Opened and closed before the browser has reported the dialog closing.
- await page.evaluate(async()=>{
-  document.getElementById('import-control').click();
-  // Let the panel render, but stay ahead of the dialog's queued close event.
-  await new Promise(resolve=>queueMicrotask(resolve));
-  document.getElementById('screen-back').click();
-  await new Promise(resolve=>setTimeout(resolve,200));
- });
- await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
- await press('Import CSV');
- for(const cross of [narrow,wide,narrow]){
-  await cross();
-  assert.equal(await dialog.evaluate(node=>node.open),false);
-  // A real click, on a control that stays available during a save, shows the page is not frozen.
-  const history=page.getByText('Import history',{exact:true}),open=await history.evaluate(node=>node.parentElement.open);
-  await history.click();assert.equal(await history.evaluate(node=>node.parentElement.open),!open);
-  await page.waitForFunction(()=>[...document.querySelectorAll('h1')].filter(node=>node.checkVisibility()).map(node=>node.textContent).join()==='Import a collection');
- }
- if(state==='open review'){
+ if(state!=='open review'){
+  await press('Import CSV');await page.waitForTimeout(150);await kept();assert.equal(await page.locator('.csv-import').isVisible(),false);
+  if(state==='unclear move')await page.waitForFunction(()=>document.activeElement?.matches('.move-review [role=alert]'));
+  await narrow();await kept();await wide();await kept();
+ }else{
+  // Opened and closed before the browser has reported the dialog closing.
+  await page.evaluate(async()=>{
+   document.getElementById('import-control').click();
+   // Let the panel render, but stay ahead of the dialog's queued close event.
+   await new Promise(resolve=>queueMicrotask(resolve));
+   document.getElementById('screen-back').click();
+   await new Promise(resolve=>setTimeout(resolve,200));
+  });
+  await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+  await press('Import CSV');
+  for(const cross of [narrow,wide,narrow]){
+   await cross();
+   assert.equal(await dialog.evaluate(node=>node.open),false);
+   // A real click, on a control that stays available during a save, shows the page is not frozen.
+   const history=page.getByText('Import history',{exact:true}),open=await history.evaluate(node=>node.parentElement.open);
+   await history.click();assert.equal(await history.evaluate(node=>node.parentElement.open),!open);
+   await page.waitForFunction(()=>[...document.querySelectorAll('h1')].filter(node=>node.checkVisibility()).map(node=>node.textContent).join()==='Import a collection');
+  }
   // A finished import must not read the list again underneath the review.
   await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
   await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'covered.csv',mimeType:'text/csv',buffer:Buffer.from(`Title,Artist,Format,release_id\n${prefix} album,Synthetic band,CD,${width}`)});
   await press('Preview import');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await press('Import 1 copy');
   await page.getByRole('heading',{name:'Import complete',exact:true}).waitFor();
+  if(width===1440)await wide();
+  await press('Back');await kept();
+  if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+  else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
  }
- if(width===1440)await wide();
- await press('Back');await kept();
- if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
- else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/covered-${state.replaceAll(' ','-')}-${width}.png`});}
  await (width===1440?narrow:wide)();await kept();
  if(state==='unclear move'){

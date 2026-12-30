@@ -29,20 +29,28 @@ export function look(page){
    const under=ground(node),color=over(parse(style.color),under),[a,b]=[light(color),light(under)].sort((x,y)=>y-x),contrast=(a+.05)/(b+.05);
    if(contrast<(size>=24||size>=18.66&&+style.fontWeight>=700?3:4.5))problems.add(`“${text.data.trim().slice(0,40)}” has contrast ${round(contrast)}`);
   }
+  // The names of things in a list, in rows and under covers. The root size scales the range with bigger text.
+  const rem=parseFloat(getComputedStyle(document.documentElement).fontSize)/16;
+  for(const node of document.querySelectorAll('.copy-row strong,.collection-group-toggle strong,.audit-copy-check span,.bulk-move-review strong')){
+   const size=parseFloat(getComputedStyle(node).fontSize)/rem;
+   if(visible(node)&&(size<16||size>17))problems.add(`the title “${node.textContent.trim().slice(0,40)}” is ${round(size)}px`);
+  }
+  // The limits are 48px and 8px. The browser places boxes on a grid of 1/64px, so the two edges of one can each be off by that much.
+  const least=48-2/64,between=8-2/64;
   const targets=[];
   for(const node of document.querySelectorAll('button,a[href],input,select,textarea,summary')){
    if(!visible(node)||getComputedStyle(node).display==='inline')continue;
    const small=node.matches('[type=checkbox],[type=radio]'),target=small?node.closest('label')||node:node,box=target.getBoundingClientRect();
    if(!box.width||!box.height)continue;
    targets.push({node:target,box,name:name(target)});
-   if(box.height<47.9||box.width<47.9)problems.add(`${name(target)} is ${round(box.width)} by ${round(box.height)}px`);
+   if(box.height<least||box.width<least)problems.add(`${name(target)} is ${round(box.width)} by ${round(box.height)}px`);
   }
   // A bar or an open menu lies over the page, so only controls in the same layer are neighbors.
   const layer=node=>node.closest('.account-actions,.frame-menu .location-more,.tab-bar,.app-frame,dialog')||document.body;
   for(const [at,one] of targets.entries())for(const two of targets.slice(at+1)){
    if(one.node.contains(two.node)||two.node.contains(one.node)||layer(one.node)!==layer(two.node))continue;
    const apart=Math.max(two.box.top-one.box.bottom,one.box.top-two.box.bottom,two.box.left-one.box.right,one.box.left-two.box.right);
-   if(apart<7.9)problems.add(`${one.name} and ${two.name} are ${round(apart)}px apart`);
+   if(apart<between)problems.add(`${one.name} and ${two.name} are ${round(apart)}px apart`);
   }
   const filled=[...document.querySelectorAll('.primary')].filter(node=>visible(node)&&!node.closest('.theme-preview'));
   if(filled.length>1)problems.add(`${filled.length} filled buttons: ${filled.map(name).join(', ')}`);

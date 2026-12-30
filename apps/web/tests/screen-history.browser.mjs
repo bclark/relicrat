@@ -284,12 +284,15 @@ test('a printed label address still opens its location, and the label page retur
  await page.goto(base+'/location-label/'+seed.box.id);await page.getByRole('link',{name:'Back',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);
 });
 
-// Opens a settings panel over whatever is on screen.
-async function openPanel(it,name){
+// Presses the way to a settings panel from whatever is on screen.
+async function pressPanel(it,name){
  const {page}=it,phone=page.viewportSize().width<760;
  if(name==='Import CSV'){if(phone){await moreTab(it.page).tap();await it.button('Collection tools and imports').tap();}else if(!await it.button(name).isVisible())await page.locator('.collection-tools > summary').tap();}
  else await moreTab(it.page).tap();
- await it.button(name).tap();await it.at({'Import CSV':'/?screen=import',Appearance:'/?screen=appearance','Manage collections':'/?screen=manage'}[name]);
+ await it.button(name).tap();
+}
+async function openPanel(it,name){
+ await pressPanel(it,name);await it.at({'Import CSV':'/?screen=import',Appearance:'/?screen=appearance','Manage collections':'/?screen=manage'}[name]);
 }
 // Four screens that can hold a save: how each is opened, saves, and shows a result or an unclear save.
 const holders={
@@ -299,7 +302,7 @@ const holders={
  import:{path:'/imports/commit',open:it=>openPanel(it,'Import CSV'),over:'Appearance',refuses:()=>[holdHere],
   save:async it=>{await chooseCsv(it,'Held import');await it.page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();},
   result:it=>it.button('View imported copies'),lock:it=>it.button('Check this exact file')},
- // These two disable their own Back while the save runs, so only another screen can cover them then.
+ // These two disable their own Back while the save runs, so nothing on screen leaves them then.
  'Add an item':{path:'/api/v1/inventory',open:it=>addControl(it.page).tap(),over:'Appearance',disabled:true,refuses:()=>[],
   save:async it=>{await it.page.locator('#find-title').fill(it.typed='Held item '+randomUUID());await it.page.locator('.item-intake button[type="submit"].primary').tap();},
   result:it=>it.page.locator('.item-intake').getByText(it.typed+' added.',{exact:false}).first(),lock:it=>it.page.locator('.item-intake').getByText('Saving needs confirmation.',{exact:false}).first(),
@@ -319,31 +322,28 @@ for(const [place,holder] of Object.entries(holders))for(const state of ['running
   // The browser's own Back stays here and says why.
   await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
   const own=page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}),covered=state==='running'&&holder.disabled;
-  // On a phone Add an item takes the whole screen, so nothing can cover its running save.
-  const whole=place==='Add an item'&&width<760;
-  if(whole){
-   assert.equal(await page.getByRole('navigation',{name:'Main',exact:true}).isVisible(),false);
-   if(state==='running'){
-    assert.equal(await own.isDisabled(),true);await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at);
-    save.finish();await holder.result(it).waitFor();assert.equal(save.sent,1,at);await it.context.close();continue;
-   }
+  // Nor does another panel. On a phone Add an item takes the whole screen, so there is no way to press one.
+  const adding=place==='Add an item',whole=adding&&width<760;
+  const refused=async()=>{await pressPanel(it,holder.over);await settled(page);await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at+' refuses '+holder.over);it.asked.length=0;};
+  if(whole)assert.equal(await page.getByRole('navigation',{name:'Main',exact:true}).isVisible(),false);else await refused();
+  if(covered){
+   assert.equal(await own.isDisabled(),true);await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
+   it.answer=false;await page.evaluate(()=>{setTimeout(()=>location.reload());});await poll(()=>it.asked.length,n=>n===1,'the reload asked');assert.equal(it.asked[0][0],'beforeunload');
+   save.finish();await holder.result(it).waitFor();assert.equal(save.sent,1,at);await it.context.close();continue;
   }
-  if(covered){assert.equal(await own.isDisabled(),true);await openPanel(it,holder.over);if(way==='Forward'){await step(page,-2);await it.at(list);}}
-  else{await own.tap();await it.at(list);}
+  await own.tap();await it.at(list);
   assert.deepEqual(it.asked,[],at);
   // Nothing in between replaces what is held.
   if(place==='an item'&&it.address()===list){
-   const another=rows(it).nth(2);
-   if(state==='running')assert.equal(await another.isDisabled(),true);
-   else{await another.tap();await it.at(list);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;}
+   await rows(it).nth(2).tap();await it.at(list);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
   }
   if(holder.draft){
    it.answer=false;await page.evaluate(()=>{setTimeout(()=>location.reload());});await poll(()=>it.asked.length,n=>n===1,'the reload asked');assert.equal(it.asked[0][0],'beforeunload');it.answer=true;it.asked.length=0;
   }else if(way!=='Forward'&&state==='unclear'){await rows(it).nth(2).tap();await it.at(/item=/);await page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await it.at(list);}
-  if(way==='Back'&&!covered){await holder.open(it);await it.at(address);
-   if(whole){await it.button('Check collection').tap();await it.at(value=>value!==address);}else await openPanel(it,holder.over);}
+  // Only an unclear item has another way off its screen than Back. The others are held when they are opened again too.
+  if(way==='Back'){await holder.open(it);await it.at(address);if(adding){await it.button('Check collection').tap();await it.at(value=>value!==address);}else await refused();}
   if(state==='running'){const done=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith(holder.path));save.finish();assert.ok((await done).ok());}
-  if(way==='Forward')await it.forward();else if(way==='Back')await it.back();else if(covered)await it.button('Back').tap();else await holder.open(it);
+  if(way==='Forward')await it.forward();else if(way==='Back'){if(adding)await it.back();}else await holder.open(it);
   await it.at(address);await holder[state==='running'?'result':'lock'](it).waitFor();
   if(state==='unclear'){
    if(holder.draft)assert.equal(await holder.draft(it).inputValue(),it.typed);
@@ -567,8 +567,8 @@ for(const width of [412,1440])for(const state of ['unclear','running'])test(`aft
  await page.locator('#find-title').fill(title);await page.locator('.item-intake button[type="submit"].primary').tap();await poll(()=>save.sent,n=>n===1,'the save was sent');
  const draft=page.locator('.item-intake');
  if(state==='unclear'){save.finish('lost');await draft.getByText('Saving needs confirmation.',{exact:false}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).tap();await rows(it).nth(8).waitFor();}
- // On a phone Add an item takes the whole screen, so nothing can cover its running save.
- else if(width>=760)await openPanel(it,'Appearance');
+ // Nothing covers its running save. On a phone it takes the whole screen, so there is no panel to press.
+ else if(width>=760){await pressPanel(it,'Appearance');await settled(page);await it.at(/screen=add/);}
  const whole=state==='running'&&width<760;
  await page.waitForTimeout(500);const list=it.address();
  it.answer=false;await it.context.clearCookies();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await poll(()=>it.asked.length,n=>n===1,'the browser asks before sign-in');await settled(page);

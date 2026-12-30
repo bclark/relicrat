@@ -172,13 +172,17 @@ for(const width of [1440,390]){
   await visit();assert.ok(await page.locator('#find-title').isVisible());assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
   let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
   await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{if(route.request().method()!=='POST')return route.continue();sends++;await held;return route.fulfill({status:502,json:{detail:'Synthetic lost save'}});});
-  await button(page,'Save item').click();await button(page,'Saving…').waitFor();await visit();await button(page,'Saving…').waitFor();
-  await openAppearance();release();await page.locator('.item-intake [role=alert]').filter({hasText:'Saving needs confirmation'}).waitFor({state:'attached'});
+  await button(page,'Save item').click();await button(page,'Saving…').waitFor();
+  // Appearance does not cover it, while it runs or once it is unclear. On a phone the check is made with the phone turned sideways.
+  const refused=async()=>{await openOver(page,async()=>{await control('Appearance');await page.waitForTimeout(150);});await quiet();assert.equal(await page.locator('#find-title').isVisible(),true);};
+  await refused();await button(page,'Saving…').waitFor();release();await page.locator('.item-intake').getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();await refused();
+  // Back leaves it for the location, where Appearance opens.
+  await button(page,'Back').click();await openAppearance();
   dialogs.length=0;await control('Sign out');
   assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Your last Add an item save is not confirmed/);
   // On a phone the declined Sign out leaves Menu open.
   if(width<760)await page.keyboard.press('Escape');
-  await button(page,'Back').click();
+  await mainTab(page,'Add').click();
   await page.locator('.item-intake').getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');assert.equal(sends,1);
   assert.equal((await get('inventory?limit=10&q='+encodeURIComponent('Unfinished synthetic item'))).length,0);
  });

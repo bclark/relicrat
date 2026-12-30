@@ -137,7 +137,8 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     else if(settingsPanel!=='appearance')setFirstRun(false);
   },[settingsPanel]);
   useLayoutEffect(()=>{if(settingsPanel)window.scrollTo({top:0});},[settingsPanel]);
-  function openPanel(panel: Panel) { navigation.open(() => showPanel(panel)); }
+  // The panels are destinations too, so a save that is running or unclear holds them like the four buttons.
+  function openPanel(panel: Panel) { navigation.go({route:{screen:panel==='collection'?'manage':panel},extra:{}},() => showPanel(panel)); }
   function showPanel(panel: Panel) {
     // On a phone, closing the panel should show this screen again, not the collection list.
     if(!phone)setPhoneHome(false);
@@ -481,6 +482,9 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(route.searching&&!extra.search)setMoveNotice(wordsGone);
     return ()=>navigation.stop();
   },[]);
+  // A failed sign-out opens More, which holds its message, on whatever screen is showing by then.
+  const [signOutFailed,setSignOutFailed]=useState(false);
+  useEffect(()=>{if(!menuOpen)setSignOutFailed(false);},[menuOpen]);
   const accountActions=useRef<HTMLDivElement>(null),browseOptions=useRef<HTMLDivElement>(null);
   useBackLayer('menu',accountActions,menuOpen,()=>{setMenuOpen(false);menuButton.current?.focus({preventScroll:true});});
   useBackLayer('filters',browseOptions,phone&&filtersOpen,()=>{setFiltersOpen(false);phoneFilters.current?.focus({preventScroll:true});});
@@ -656,18 +660,20 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
         heading?.focus();heading?.scrollIntoView({block:'start'});
       }}>Skip to main content</a>
       <AppFrame home={atHome} title={title} back={backControl()} here={here()} busy={busy} itemHeld={itemHeld} go={goTo} addButton={addTab} screenMenu={setScreenMenu}
-        task={listShown?selecting||auditing:intakeVisible&&!settingsPanel&&!detailOpen} moreButton={menuButton} moreOpen={menuOpen} setMoreOpen={setMenuOpen}>
+        task={listShown?selecting||auditing:intakeVisible&&!settingsPanel&&!detailOpen} moreButton={menuButton} moreOpen={menuOpen} setMoreOpen={setMenuOpen} notice={menuOpen&&signOutFailed}>
         <div id="account-actions" ref={accountActions} className="account-actions" data-open={menuOpen}>
           <button id="appearance-control" className="quiet" type="button" aria-expanded={settingsPanel === 'appearance'} aria-controls="appearance-editor" onClick={() => toggleSettings('appearance')}>{settingsPanel === 'appearance' ? 'Close appearance' : 'Appearance'}</button>
           <button id="collection-control" className="quiet" type="button" disabled={busy} aria-expanded={settingsPanel === 'collection'} aria-controls="collection-management" onClick={() => toggleSettings('collection')}>Manage collections</button>
           <button type="button" className="quiet" onClick={()=>{
             if(importing){toggleSettings('import');return;}
-            if(settingsPanel)closeSettings();
             setMenuOpen(false);
-            if(toolsPanel.current)toolsPanel.current.open=true;
-            requestAnimationFrame(()=>toolsPanel.current?.querySelector('summary')?.focus());
+            navigation.go({route:{screen:'import'},extra:{}},()=>{
+              if(settingsPanel)closeSettings();
+              if(toolsPanel.current)toolsPanel.current.open=true;
+              requestAnimationFrame(()=>toolsPanel.current?.querySelector('summary')?.focus());
+            });
           }}>{importing?'Close imports':'Collection tools and imports'}</button>
-          <SignOut />
+          <SignOut failed={()=>{setSignOutFailed(true);setMenuOpen(true);}} />
         </div>
       </AppFrame>
       <main className="collection-main">

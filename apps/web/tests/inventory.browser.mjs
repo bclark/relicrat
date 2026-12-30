@@ -966,7 +966,7 @@ test('Records setup previews without ownership writes and saves durable choices;
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   await page.getByRole('heading',{name:'Preview your entry form',exact:true}).waitFor();
   assert.equal(state.writes.length,0);
-  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Previous step',exact:true}).click();
   assert.equal(await page.getByRole('checkbox',{name:'Notes',exact:true}).isChecked(),false);
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   if(process.env.RELICRAT_SCREENSHOTS) {

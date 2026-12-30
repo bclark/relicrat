@@ -760,7 +760,8 @@ h3 {
 /* Dense physical-copy rows; catalog group toggles retain their own interaction. */
 .inventory-results .copy-row { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.95fr) minmax(0,.9fr); gap:12px; min-height:48px; padding:4px 8px; line-height:22px; border-radius:var(--radius); font-weight:400; }
 .inventory-results .copy-row .copy-identity { display:contents; }
-.inventory-results .copy-row :is(strong,.copy-edition,.copy-location) { display:block; min-width:0; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.875rem; }
+.inventory-results .copy-row :is(strong,.copy-edition,.copy-location) { display:block; min-width:0; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.inventory-results .copy-row :is(.copy-edition,.copy-location) { font-size:.875rem; }
 .inventory-results .copy-row strong { font-weight:600; font-size:1.0625rem; color:var(--ink); }
 .inventory-results .copy-row[aria-pressed=true],.inventory-results .copy-row[aria-pressed=true]:hover:not(:disabled) { background:var(--soft); color:var(--ink); box-shadow:none; }
 .inventory-results.bricks .inventory-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 20px; }
@@ -1177,7 +1178,7 @@ h3 {
 .location-audit fieldset li { padding-block:4px; }
 .audit-copy-check { display:flex; align-items:center; gap:12px; min-height:48px; margin-top:0; cursor:pointer; }
 .audit-copy-check input[type=checkbox] { accent-color:var(--accent); width:20px; min-height:20px; height:20px; flex:0 0 20px; margin:0; padding:0; }
-.audit-copy-check span { min-width:0; overflow-wrap:anywhere; }
+.audit-copy-check span { min-width:0; font-size:1.0625rem; overflow-wrap:anywhere; }
 
 .location-audit li,.location-audit button,.location-audit h4 { overflow-wrap:anywhere; }
 
@@ -1225,7 +1226,7 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .app-frame:not([data-home=true]) .frame-title { display:block; }
  .frame-title:first-child,.frame-bar>.brand:first-child~.frame-title { padding-left:8px; }
  .tab-bar { position:fixed; inset:auto 0 0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); margin:0; padding:4px max(8px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); color:var(--ink); background:var(--paper); border-top:1px solid var(--rule); }
- .app-frame:is([data-task=true],[data-keyboard=true]) .tab-bar { display:none; }
+ .app-frame:is([data-task=true],[data-keyboard=true]):not([data-notice=true]) .tab-bar { display:none; }
  .tab-more { position:static; display:grid; }
  /* The labels grow with the text size until five of them would no longer fit side by side. */
  .tab-bar .tab { flex-direction:column; gap:2px; min-height:56px; padding:4px 0; font-size:min(.8125rem,5.6vw); line-height:1.3; }

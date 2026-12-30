@@ -331,7 +331,7 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
   check:async()=>{await page.getByRole('button',{name:'Check collection',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
   browse:async()=>{await chooseCollection(page,'movie');},
   copy:async()=>{await chooseCollection(page,target);if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');await page.getByRole('button',{name:new RegExp(title)}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();},
-  settings:async()=>{await leaveTask(page);await moreTab(page).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
+  settings:async()=>{await page.getByRole('button',{name:'Back',exact:true}).click();await moreTab(page).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
  };
  for(const go of Object.values(from)){
   await go();await (await brandLink(page)).click();
@@ -477,7 +477,6 @@ async function openDirtyCopy(page,context,title){
  await page.locator('#copy-title').fill('Unsaved copy edit');
  await page.getByRole('button',{name:'Back',exact:true}).click();
 }
-// More holds the message about a failed sign-out, so an upright phone shows it again with More.
 const pressSignOut=page=>openOver(page,async()=>{const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await moreTab(page).click();await button.click();});
 async function stayOnReload(page,dialogs){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);}
 for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const state of ['saving','unclear'])
@@ -490,7 +489,7 @@ test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at $
  await pressSignOut(page);
  assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await draftsKept();
  control.accept=true;await pressSignOut(page);
- await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor({state:width<760?'attached':'visible'});
+ await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
  assert.deepEqual(dialogs.splice(0),[question]);await draftsKept();
  control.accept=false;await stayOnReload(page,dialogs);await draftsKept();
  control.accept=true;await pressSignOut(page);
@@ -503,7 +502,7 @@ for(const width of [1440,390])for(const kind of ['built-in','custom'])
 test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as they were at ${width}px`,async t=>{
  const {page,title,dialogs,control,release}=await pendingSave(t,width,kind,'saving',openDirtyCopy);
  let fail=true;await page.route('**/api/v1/auth/logout',route=>fail?route.fulfill({status:503,json:{}}):route.continue());
- control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor({state:width<760?'attached':'visible'});
+ control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
  assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
  release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
  control.accept=false;await stayOnReload(page,dialogs);

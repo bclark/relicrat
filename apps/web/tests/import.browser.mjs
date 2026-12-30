@@ -522,13 +522,14 @@ for(const width of [1440,390]){
    sends++;await held;return route.fulfill({status:502,json:{detail:'Synthetic lost save'}});
   });
   await button(page,'Save item').click();await button(page,'Saving…').waitFor();
-  await openImport();assert.equal(await page.getByLabel('CSV file',{exact:true}).isDisabled(),true);
-  release();await page.locator('#csv-file:enabled').waitFor();
-  await button(page,'Back').click();
+  // Import does not cover it in either state. On a phone the check is made with the phone turned sideways.
+  const refused=async()=>{await openOver(page,async()=>{await showTools(page);await button(page,'Import CSV').click();await page.waitForTimeout(150);});assert.equal(await page.locator('.csv-import').isVisible(),false);assert.equal(await page.locator('#find-title').isVisible(),true);};
+  await refused();release();
   await page.locator('.item-intake').getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();
   assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
-  // Sign out from inside the panel asks the one question from RAT-15.
-  await openImport();dialogs.length=0;
+  await refused();
+  // Back leaves it for the location, where Import opens. Sign out from inside the panel asks the one question from RAT-15.
+  await button(page,'Back').click();await openImport();dialogs.length=0;
   await moreTab(page).click();
   await button(page,'Sign out').click();
   assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Your last Add an item save is not confirmed/);

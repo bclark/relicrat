@@ -144,14 +144,14 @@ for(const width of [1440,390]){
   // Leaving now would lose the answer.
   const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});
   await page.evaluate(()=>{window.samePage=true;});
-  if(width<760){
-   // A phone has only Back here, and it waits too.
-   assert.equal(await screenBack(page).isDisabled(),true);assert.equal(await page.getByRole('link',{name:'RelicRat',exact:true}).isVisible(),false);assert.equal(await moreTab(page).isVisible(),false);
-  }else{
-   await page.getByRole('link',{name:'RelicRat',exact:true}).click();
+  // An upright phone has only Back here, and it waits too. Turned sideways, it has every way out.
+  assert.equal(await screenBack(page).isDisabled(),true);
+  if(width<760){assert.equal(await page.getByRole('link',{name:'RelicRat',exact:true}).isVisible(),false);assert.equal(await moreTab(page).isVisible(),false);}
+  await openOver(page,async()=>{
+   await page.getByRole('link',{name:'RelicRat',exact:true}).click();await page.waitForTimeout(150);assert.deepEqual(dialogs,[]);
    await moreTab(page).click();await button(page,'Sign out').click();
-   assert.deepEqual(dialogs,['This copy is still being placed. Wait for it to finish, then sign out.']);
-  }
+  });
+  assert.deepEqual(dialogs,['This copy is still being placed. Wait for it to finish, then sign out.']);
   assert.equal(await page.evaluate(()=>window.samePage),true);
   release();await page.locator('.item-intake [role=status]').getByText(`Saved in Comics. This copy is now in ${place.name}.`,{exact:true}).waitFor();
   assert.equal(await button(page,'Place in '+place.name).count(),0);assert.equal(await button(page,'Place in a box or shelf').count(),0);
