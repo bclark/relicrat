@@ -170,7 +170,8 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   await page.getByRole('button',{name:'Save item',exact:true}).click();
   await page.getByRole('heading',{name:'Synthetic first comic added.',exact:true}).waitFor();
   await waitLinks(page,[...unfinished,'Comics']);
-  await page.reload();
+  // RAT-31: a reload opens Add an item again, so start from the first screen.
+  await page.goto(base);
   await page.getByRole('button',{name:'Comics 1 copy · Browse collection',exact:true}).waitFor();
   await waitLinks(page,[...unfinished,'Comics']);
   assert.equal(await wizard(page).count(),0);

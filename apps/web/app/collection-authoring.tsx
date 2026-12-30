@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import CustomField,{type CustomTypeDefinition} from './custom-field';
 import {type RunSave} from '../lib/inventory-client';
+import {holdHere,keptUntilClosed,useLeaveCheck} from '../lib/use-navigation';
 
 type Proposal = {
   draft_format: 'relicrat-collection-proposal-1'; status: 'proposal-not-installable';
@@ -32,6 +33,8 @@ export default function CollectionAuthoring({runSave,locked,onCreated,embedded=f
   const heading = useRef<HTMLHeadingElement>(null);
   const taskHeading = useRef<HTMLHeadingElement>(null);
   useEffect(()=>{if(embedded&&taskHeading.current?.offsetParent!==null)taskHeading.current?.focus();},[embedded,phase]);
+  useLeaveCheck(taskHeading,()=>creationUncertain||busy&&locked?{hold:holdHere}
+    :!created&&(description.trim()||text.trim())?{ask:'This collection has not been created. '+keptUntilClosed}:null);
   function canReplace(){return !(busy||creationUncertain)&&((created||(!description.trim()&&!text.trim()))||window.confirm('Leave this page and discard the unsaved collection setup?'));}
   useLayoutEffect(()=>{if(guard)guard.current=canReplace;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(!created&&(description.trim()||text.trim()||creationUncertain)){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[description,text,created,creationUncertain]);

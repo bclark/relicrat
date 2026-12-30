@@ -2,12 +2,14 @@
 
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import CollectionRows from './collection-rows';
+import {keptUntilClosed,useBackLayer,useLeaveCheck} from '../lib/use-navigation';
+import type {Step} from '../lib/navigation';
 import {copyCodes,api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
 // `startAt` is a location's path, outermost first, chosen as the destination before copies are.
-type Props={startAt?:Location[];active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
+type Props={replaced:(next:Step)=>boolean;startAt?:Location[];active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
 
-export default function BulkMoveCopies({startAt=[],active,items:listed,busy,runSave,types,selected,open,reload,close,done}:Props){
+export default function BulkMoveCopies({replaced,startAt=[],active,items:listed,busy,runSave,types,selected,open,reload,close,done}:Props){
  const id=useId(),reviewDialog=useRef<HTMLDialogElement>(null);
  const selectionHeading=useRef<HTMLHeadingElement>(null),reviewHeading=useRef<HTMLHeadingElement>(null),errorMessage=useRef<HTMLParagraphElement>(null);
  const [picked,setCopies]=useState<InventoryCopy[]>([]);
@@ -89,12 +91,16 @@ export default function BulkMoveCopies({startAt=[],active,items:listed,busy,runS
   if(!panel||panel.open||!active)return;
   if(busy||blocked)panel.showModal();else changeSelection();
  }
+ const panel=useRef<HTMLElement>(null);
+ // The sheet already says what the save is doing, so a refused Back only returns to those words.
+ useBackLayer('move-review',reviewDialog,!!review,changeSelection,{leave:()=>busy||blocked?{hold:()=>(errorMessage.current||reviewHeading.current)?.focus()}:null});
+ useLeaveCheck(panel,next=>copies.length?{ask:`You have ${copies.length} ${copies.length===1?'copy':'copies'} selected and nothing has moved. ${!next||replaced(next)?'If you leave, the selection is lost.':keptUntilClosed}`}:null,replaced);
  // Count places by identity: two boxes can share a name.
  const places=new Map(copies.filter(copy=>copy.storage_location_id).map(copy=>[copy.storage_location_id,copy.storage_location_name||'Assigned location']));
  const loose=copies.filter(copy=>!copy.storage_location_id).length;
  const assigned=places.size===1?[...places.values()][0]:`${places.size} places`;
  const from=!places.size?'Unassigned':`${assigned}${loose?`, and ${loose} unassigned ${loose===1?'copy':'copies'}`:''}`;
- return <section className="bulk-move" data-reviewing={!!review} aria-label="Move selected copies">
+ return <section ref={panel} className="bulk-move" data-reviewing={!!review} aria-label="Move selected copies">
   {!review?<>
    <div className="bulk-move-actions"><h3 ref={selectionHeading} tabIndex={-1}>{copies.length} {copies.length===1?'copy':'copies'} selected</h3><button type="button" disabled={busy} onClick={cancelSelection}>Cancel selection</button></div>
    <p>Select individual copies on this page. Changing the search, filters or page clears the selection.</p>

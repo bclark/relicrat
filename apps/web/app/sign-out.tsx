@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { openLogin } from '../lib/inventory-client';
 export default function SignOut() {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,7 @@ export default function SignOut() {
     try {
       const response = await fetch('/api/v1/auth/logout', { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(20_000) });
       if (!response.ok) throw new Error();
-      window.location.replace('/login');
+      openLogin();
     } catch { setError('Sign out could not be confirmed. Try again.'); pending.current = false; setBusy(false); }
   }
   return <div className="owner-controls"><button type="button" className="quiet" disabled={busy} onClick={signOut}>{busy ? 'Signing out…' : 'Sign out'}</button>{error && <p className="error" role="alert">{error}</p>}</div>;

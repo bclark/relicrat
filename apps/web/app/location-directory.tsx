@@ -4,14 +4,18 @@ import {locationCountText,useLocationCopyCounts} from './location-copy-counts';
 
 const PAGE_SIZE = 20;
 
-export default function LocationDirectory({parentId,open,busy,refresh,excludedId}:{
+export default function LocationDirectory({parentId,open,busy,refresh,excludedId,page:shownPage,onPage}:{
   parentId?:string;
   excludedId?:string;
   open:(location:Location)=>void;
   busy:boolean;
   refresh:number;
+  // Set together to keep the page number with the screen, so Back returns to it.
+  page?:number;
+  onPage?:(page:number)=>void;
 }){
-  const [page,setPage]=useState(0);
+  const [ownPage,setOwnPage]=useState(0);
+  const page=shownPage??ownPage,setPage=onPage??setOwnPage;
   const [locations,setLocations]=useState<Location[]|null>(null);
   const [error,setError]=useState('');
   const [retry,setRetry]=useState(0);

@@ -1,6 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {api,ApiError,copyName,errorText,jsonSave,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
+import {holdHere,useLeaveCheck} from '../lib/use-navigation';
+import type {Step} from '../lib/navigation';
 import AuditResolution,{type Finding,type Resolution} from './audit-resolution';
 
 type Copy = {id:string;title:string;edition:string|null;storage_revision:number;title_is_description?:boolean} & Partial<Pick<InventoryCopy,'collection_type'|'record_details'|'comic_details'>>;
@@ -89,7 +91,7 @@ function resolutionLabel(resolution:RecordedResolution){
   return `Added ${copyTitle(resolution)} to ${resolution.location_name}`;
 }
 
-export default function LocationAudit({box,busy,runSave,changed}:{box:Location;busy:boolean;runSave:RunSave;changed:()=>void}){
+export default function LocationAudit({box,busy,runSave,changed,replaced}:{box:Location;replaced:(next:Step)=>boolean;busy:boolean;runSave:RunSave;changed:()=>void}){
   const path=`storage-locations/${box.id}/audits`;
   const [finding,setFinding]=useState<Finding|null>(null);
   const [resolutionError,setResolutionError]=useState('');
@@ -145,6 +147,13 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
     }
     setDraftReady(true);
   },[draftKey]);
+
+  const panel=useRef<HTMLElement>(null);
+  useLeaveCheck(panel,()=>busy||retry&&!resume?{hold:holdHere}:!draft||resume?null
+    :{ask:memoryOnly.current||draftError?'This check is not saved, and this browser could not keep a copy of it. If you leave, your answers are lost.'
+      :'This check is not saved yet. If you leave, your answers are kept in this browser so you can finish later.'},
+    // Answers this browser could not keep go when another list opens over this one.
+    next=>(memoryOnly.current||!!draftError)&&replaced(next));
 
   function checkStoredDraft(){
     let raw:string|null;
@@ -297,7 +306,7 @@ export default function LocationAudit({box,busy,runSave,changed}:{box:Location;b
   const savedMissingList=useMemo(()=><ul>{selectedMissing.map(copy=><li key={copy.id}>{selectedLabels.get(copy.id)}
     {resolutionControl(`missing:${copy.id}`,{kind:'missing',id:copy.id,title:selectedLabels.get(copy.id)!})}
   </li>)}</ul>,[selectedMissing,selectedLabels,selected,busy]);
-  return <section aria-label="Check location contents" className="item-section location-audit">
+  return <section ref={panel} aria-label="Check location contents" className="item-section location-audit">
     <h3>Check contents</h3>
     <details>
       <summary>Audit history</summary>

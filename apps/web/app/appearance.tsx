@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, ApiError, errorText, jsonSave } from '../lib/inventory-client';
+import { holdHere, keptUntilClosed, useLeaveCheck } from '../lib/use-navigation';
 
 type Theme = {
   schema_version: 1; name: string; mode: 'light' | 'dark';
@@ -41,6 +42,9 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
   const [reopened, setReopened] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const lock = useRef(false);
+  const panel = useRef<HTMLElement>(null), saving = useRef(false), typed = useRef(false);
+  useLeaveCheck(panel, () => saving.current || review ? {hold: holdHere}
+    : typed.current || preview || draft && settings && JSON.stringify(draft) !== JSON.stringify(settings.theme) ? {ask: 'Your theme changes are not applied. ' + keptUntilClosed} : null);
   useLayoutEffect(() => {
     // A message the owner has seen goes with the panel. One that arrives while it is closed waits,
     // and shows above the form on return because focus starts at the heading.
@@ -71,15 +75,15 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
   }
   async function save() {
     if (!settings || !preview || review || lock.current) return;
-    lock.current = true; setReopened(false); setBusy(true); setError(''); setNotice('');
+    lock.current = true; saving.current = true; setReopened(false); setBusy(true); setError(''); setNotice('');
     try {
       const result = await api<Saved>('appearance', jsonSave({theme:preview.theme,expected_revision:settings.revision}));
       setSettings({...settings,...result}); setDraft(result.theme); setPreview(null);
-      applied(result.styles); setNotice('Appearance saved. It applies in every browser you sign in to.');
+      typed.current = false; applied(result.styles); setNotice('Appearance saved. It applies in every browser you sign in to.');
     } catch (problem) {
       setError(errorText(problem));
       setReview(problem instanceof ApiError && (problem.uncertain || problem.status === 409));
-    } finally { lock.current = false; setBusy(false); }
+    } finally { lock.current = false; saving.current = false; setBusy(false); }
   }
   function importTheme() {
     try {
@@ -104,7 +108,7 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
     {review && <p>Reload appearance to check what was saved before making another change.</p>}
     <p role="status" className="notice">{notice}</p>
   </div>;
-  return <section className="appearance" hidden={!open} aria-label="Appearance">
+  return <section ref={panel} className="appearance" hidden={!open} aria-label="Appearance">
     {open && <div id="appearance-editor">
       <button className="text-button" type="button" onClick={close}>{back}</button>
       <h1 ref={heading} tabIndex={-1}>Appearance</h1>
@@ -145,13 +149,13 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
         </div>
         <details><summary>Make a theme with AI</summary>
           <p>Use your own AI app. RelicRat sends it nothing automatically. The prompt contains your visual preferences and theme settings.</p>
-          <label htmlFor="theme-description">Describe your look</label><textarea id="theme-description" maxLength={2000} value={description} onChange={event=>{setDescription(event.target.value);setPrompt('');}} placeholder="Dark background, blue accents, roomy lists…" />
+          <label htmlFor="theme-description">Describe your look</label><textarea id="theme-description" maxLength={2000} value={description} onChange={event=>{typed.current=true;setDescription(event.target.value);setPrompt('');}} placeholder="Dark background, blue accents, roomy lists…" />
           <button type="button" onClick={makePrompt}>Create AI prompt</button>
           {prompt && <><label htmlFor="theme-prompt">Copy this prompt into your AI app</label><textarea id="theme-prompt" rows={7} value={prompt} readOnly onFocus={event=>event.target.select()} /><button type="button" onClick={()=>download(prompt,'text/markdown','relicrat-theme-guidelines.md')}>Download AI guidelines (.md)</button></>}
         </details>
         <details><summary>Import or export a theme</summary>
           <p>Paste a theme JSON object, including the response from your AI app. Importing validates it and opens a preview.</p>
-          <label htmlFor="theme-import">Theme JSON (up to 8 KB)</label><textarea id="theme-import" maxLength={8192} rows={6} value={importText} onChange={event=>setImportText(event.target.value)} />
+          <label htmlFor="theme-import">Theme JSON (up to 8 KB)</label><textarea id="theme-import" maxLength={8192} rows={6} value={importText} onChange={event=>{typed.current=true;setImportText(event.target.value);}} />
           <div className="setup-actions"><button type="button" disabled={!importText.trim()} onClick={importTheme}>Import and preview</button><button type="button" onClick={exportTheme}>Export current draft</button></div>
         </details>
       </fieldset>}

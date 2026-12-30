@@ -437,7 +437,8 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
   // A rejected save leaves an ordinary unfinished draft, which is asked about until it is emptied.
   assert.equal(await page.evaluate(()=>window.warnedAtResult),outcome==='rejected');
   if(outcome==='rejected'){await tryReload();assert.equal(await page.locator('#find-title').inputValue(),title);await page.locator('#find-title').fill('');}
-  await page.reload();
+  // RAT-31: the confirmation closes the phone menu, which steps back in history. Let that finish first.
+  await page.waitForTimeout(150);await page.reload();
  }
  assert.deepEqual(dialogs,[]);assert.equal(sends,1);
  const rows=await(await context.request.get(base+'/api/v1/inventory?limit=100&q='+encodeURIComponent(title))).json();
@@ -517,7 +518,8 @@ test(`an expired session asks once when the collector ${choice} with an unclear 
   if(route.request().method()!=='GET'||!delay||choice==='leaves')return route.fallback();
   delay=false;const response=await route.fetch();await new Promise(resolve=>setTimeout(resolve,1000));await route.fulfill({response});finished();
  });
- await context.clearCookies();
+ // The delayed artist suggestions of the form are a read of their own, which would ask before the button is pressed.
+ await page.waitForTimeout(600);await context.clearCookies();
  control.accept=choice==='leaves';
  await page.getByRole('button',{name:'Check collection',exact:true}).click();
  if(choice==='leaves'){await page.waitForURL('**/login');assert.deepEqual(dialogs,['beforeunload']);assert.equal(sends(),1);return;}

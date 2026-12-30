@@ -1411,7 +1411,8 @@ test('real theme apply persists after reload, rejects stale saves, and restores 
   await page.getByRole('status').filter({hasText:'Appearance saved'}).waitFor();
   const stale=await context.request.post(base+'/api/v1/appearance',{data:{theme:original.default_theme,expected_revision:original.revision},headers:{Origin:new URL(base).origin}});
   assert.equal(stale.status(),409);
-  await page.reload(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+  // RAT-31: a reload opens Appearance again.
+  await page.reload(); await page.getByRole('button',{name:'Back to collection',exact:true}).click(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.themed-app')).backgroundColor==='rgb(244, 239, 228)');
   await page.getByRole('button',{name:'Appearance',exact:true}).click();
   assert.equal(await page.getByLabel('Theme name',{exact:true}).inputValue(),'Archive');

@@ -292,6 +292,7 @@ for(const width of [1440,390]){
 }
 
 // Leaving with something open on the copy page, in Add an item, or in both.
+const running='alert: A save is still running. Stay on this screen until it finishes.';
 const refusal='alert: A save needs review. Reload this copy and inspect the saved record before opening another item.';
 const itemQuestion=way=>`confirm: Your unfinished item in Add an item is not saved. Choose OK to ${way} and lose it, along with any other unsaved changes. Choose Cancel to stay and keep it.`;
 const copyQuestion='confirm: Discard the unsaved changes to this copy and open another item?';
@@ -349,7 +350,7 @@ for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'
    assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),itemState==='nothing'?'':item);
    if(copyState!=='nothing')assert.equal(await box.inputValue(),'Copy draft');
   };
-  const expected=way=>held?[refusal]:itemState==='an unclear save'?way==='Sign out'?[unclearQuestion]:[]
+  const expected=way=>held?[copyState==='a running save'?running:refusal]:itemState==='an unclear save'?way==='Sign out'?[unclearQuestion]:[]
    :itemState==='a draft'?[itemQuestion(way==='Sign out'?'sign out':'leave this page')]:copyState==='a draft'?[copyQuestion]:[];
   const unsaved=copyState!=='nothing'||itemState!=='nothing';
   const warned=()=>leave(page,'reload',['beforeunload']);
@@ -401,7 +402,7 @@ for(const width of [1440,390])for(const kind of ['location','photo','catalog'])t
   for(let i=0;i<50&&!stopped.sent.length;i++)await page.waitForTimeout(50);
   if(state==='review')await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
   await mark(page);
-  await leave(page,'Sign out',[refusal]);await leave(page,'RelicRat',[refusal]);await leave(page,'reload',['beforeunload']);
+  const refused=[state==='running'?running:refusal];await leave(page,'Sign out',refused);await leave(page,'RelicRat',refused);await leave(page,'reload',['beforeunload']);
   assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Unfinished item');assert.equal(stopped.sent.length,1);
   if(state==='running'){const done=page.waitForResponse(response=>response.url().includes(copy.id)&&response.request().method()==='POST');stopped.release();assert.ok((await done).ok());await page.waitForFunction(()=>!document.querySelector('#copy-edit')?.disabled);await closeMenu(page);}
  }
@@ -418,7 +419,7 @@ for(const width of [1440,390])test(`leaving at ${width}: an accepted sign-out do
  await noteBox(page).press('Tab');await page.keyboard.press('Enter');await button(page,'Saving…').waitFor();
  await leave(page,'reload',['beforeunload']);assert.equal(await samePage(page),true);
  answerSignOut();await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
- await leave(page,'Sign out',[refusal]);
+ await leave(page,'Sign out',[running]);
  stopped.release();await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();
  await leave(page,'reload',['beforeunload']);assert.equal((await saved(context,copy)).description,'Started late');
 });

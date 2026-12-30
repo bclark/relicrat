@@ -97,7 +97,8 @@ for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pend
  let audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).waitFor();
  assert.equal(posts,0);
  assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),draft);
- await page.reload();await page.getByRole('button',{name:'Check contents',exact:true}).click();audit=page.getByRole('region',{name:'Check location contents',exact:true});
+ // RAT-31: a reload opens the contents check again.
+ await page.reload();audit=page.getByRole('region',{name:'Check location contents',exact:true});
  await audit.getByRole('button',{name:'Resume audit',exact:true}).click();assert.equal(posts,0);
  if(pending==='none'){
   await audit.getByRole('checkbox',{name:'Synthetic legacy series #7',exact:true}).waitFor();

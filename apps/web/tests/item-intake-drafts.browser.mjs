@@ -220,11 +220,13 @@ for(const width of widths)test(`RAT-28: one question covers an item draft and an
 });
 for(const width of widths)test(`RAT-28: browser Back asks once, and a page restored afterwards does not ask again at ${width}px`,async t=>{
  const {page}=await setup(t,width),{dialogs,control}=watch(page);await page.goto(base+'/login?from=synthetic');await page.goto(base);await add(page,'comic');await page.locator('#find-title').fill('Synthetic Back draft');await mark(page);
- await tryLeave(page,()=>history.back());assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic Back draft');
+ // RAT-31: Back to the previous screen has its own question. Back out of the app keeps the browser's.
+ await page.evaluate(()=>setTimeout(()=>history.back(),0));await page.waitForTimeout(400);assert.deepEqual(dialogs.splice(0),['confirm: Your unfinished item is not saved. If you leave, this is kept until you close or reload RelicRat. Leave this screen?']);assert.match(page.url(),/screen=add/);
+ const leaveApp=()=>history.go(-1-history.state.relicrat.index);await tryLeave(page,leaveApp);assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic Back draft');
  // The browser may bring back the page whose draft was given up. Its own reload is not another choice.
  control.accept=true;await page.evaluate(()=>setTimeout(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})),0));
  await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');assert.deepEqual(dialogs,[]);
- await add(page,'comic');await page.locator('#find-title').fill('Synthetic Back draft');await mark(page);await tryLeave(page,()=>history.back());await page.waitForFunction(()=>!window.samePage);assert.deepEqual(dialogs,['beforeunload']);
+ await add(page,'comic');await page.locator('#find-title').fill('Synthetic Back draft');await mark(page);await tryLeave(page,leaveApp);await page.waitForFunction(()=>!window.samePage);assert.deepEqual(dialogs,['beforeunload']);
 });
 for(const width of widths)for(const choice of ['stays','leaves'])test(`RAT-28: an expired session does not trap a draft when the collector ${choice} at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),{dialogs,control}=watch(page);let refused=0;page.on('response',r=>{if(r.status()===401)refused++;});
@@ -300,7 +302,7 @@ for(const width of widths)test(`RAT-29: a custom collection can be typed in whil
 for(const width of widths)test(`RAT-29: opening Add an item still starts at its heading, also when settings are late, at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();const onHeading=()=>page.waitForFunction(()=>document.activeElement?.id==='add-find');
  await add(page,'comic');await onHeading();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:settings});});
- await page.reload();await button(page,'Add an item').click();await page.locator('#find-title').waitFor();release();await onHeading();
+ await page.goto(base);await button(page,'Add an item').click();await page.locator('#find-title').waitFor();release();await onHeading();
 });
 for(const width of widths)test(`RAT-29: late settings do not move keyboard focus off the Collection choice at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());

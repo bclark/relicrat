@@ -45,7 +45,8 @@ A draft is unfinished once it has any text, custom field, game contents, chosen 
 
 - A save on the open copy that is running or needs review comes before everything else here. The RelicRat link and Sign out then explain that and do not leave. See [leaving an open copy](item-editing.md#leaving-with-unsaved-changes).
 - The RelicRat link and Sign out ask one question that says what is lost and what each choice does. It covers every other unsaved change too, such as an open copy's edits, so no second question follows. Opening the RelicRat link in another tab does not ask.
-- Reload, closing the tab, browser Back and links that leave the app use the browser's own warning.
+- Browser or Android Back to an earlier screen asks one question of its own. It says the draft is kept until RelicRat is closed or reloaded, because it is. A running or unclear save refuses Back and shows its message.
+- Reload, closing the tab, Back out of the app and links that leave the app use the browser's own warning.
 - Staying keeps the draft. After a click or tap, focus returns to the field being used; after a key press it stays on the control. If signing out fails, every warning applies again.
 - A save that is running or unclear keeps its own behavior above and comes before an ordinary draft. While another save runs, leaving is refused as before.
 - Back to the collection, browsing, panels, setup and opening a copy keep the draft and do not ask.

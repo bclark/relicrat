@@ -1,14 +1,18 @@
 import {useId,useRef,useState,type FormEvent} from 'react';
 import {api,ApiError,errorText,jsonSave,type Location,type RunSave} from '../lib/inventory-client';
 import LocationDirectory from './location-directory';
+import {holdHere,useBackLayer} from '../lib/use-navigation';
+import type {Step} from '../lib/navigation';
 
-export default function LocationEditor({path,location,busy,runSave,onSaved,onCancel}:{
+export default function LocationEditor({path,location,busy,runSave,onSaved,onCancel,replaced}:{
   path:Location[];
   location?:Location;
   busy:boolean;
   runSave:RunSave;
   onSaved:(path:Location[])=>void;
   onCancel:()=>void;
+  // True when Back or Forward would close this form by showing another list.
+  replaced:(next:Step)=>boolean;
 }){
   const id=useId();
   const [name,setName]=useState(location?.name||'');
@@ -20,6 +24,10 @@ export default function LocationEditor({path,location,busy,runSave,onSaved,onCan
   const parentId=destination.at(-1)?.id??null;
   const disabled=busy||uncertain;
   const unchanged=location?.name===name.trim()&&location?.parent_id===parentId;
+
+  const form=useRef<HTMLFormElement>(null),edited=name.trim()!==(location?.name||'')||parentId!==(path.at(-1)?.id??null);
+  useBackLayer('location-form',form,true,onCancel,{loses:()=>edited||uncertain,leave:()=>busy||uncertain?{hold:holdHere}
+    :edited?{ask:'This location is not saved. If you leave its form, what you entered is lost.',question:'Leave the form?'}:null,replaced});
 
   async function save(event:FormEvent){
     event.preventDefault();
@@ -40,7 +48,7 @@ export default function LocationEditor({path,location,busy,runSave,onSaved,onCan
     }finally{pending.current=false;}
   }
 
-  return <form aria-label={location?'Edit location':'Create location'} onSubmit={save}>
+  return <form ref={form} aria-label={location?'Edit location':'Create location'} onSubmit={save}>
     <label htmlFor={id}>Location name</label>
     <input id={id} value={name} onChange={event=>setName(event.target.value)} maxLength={250} required autoFocus disabled={disabled}/>
     {location&&<button type="button" className="text-button" disabled={disabled} onClick={()=>setPicker(picker?null:[])} aria-expanded={picker!==null}>Choose a different parent</button>}
