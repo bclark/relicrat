@@ -2988,3 +2988,29 @@ files that fail on the base fail in the same cases and numbers as above. All but
 at the same line; the page-local type counts case in inventory gets further than on the
 base. Two inventory cases fail now and then: owner login, and focus after a phone edit.
 The second also failed in one of two runs of the unchanged base.
+
+#### After the second review · December 30, 2026
+
+Each problem was first reproduced by a failing test in the full app.
+
+- A failed sign-out opened More behind an open move review, or was cut off beside a
+  keyboard. It is now a small modal dialog. Tests hit-test its first and last line over a
+  review at 412x915, 360x640, 740x360, 412x97, 740x97 and 915x126, at 100% and 150% text,
+  and over whole-screen tasks, a draft, and a move that is running or ends meanwhile.
+- Turning a phone while its keyboard closed left the field or its label covered in 22 of
+  48 tried positions, and now in none. A turn with nothing covered moves nothing.
+- Closing More or turning the phone while sign-in loaded after Sign out left a blank page.
+  Tests delay `/login` through a click outside More, a turn, a narrower window, Escape,
+  one Back and two, and send one logout.
+- A `screen-history` test typed before the field had focus. It waits now.
+- On an Android 17 emulator the message covered the review, Back removed only it, and a
+  field came back into view after a turn. Back needs real taps there: Android skips
+  history entries made without one.
+
+`npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+case failed. `theme-transfer` passed both phases. Files with no failures have the counts
+above, except app-frame, which now has 51. The eight files that fail on the base fail in
+the same cases, and inventory's owner login case failed as well: on a fresh database it
+races the first-run setup offer, on the base too (3 of 6 runs), and it passes 8 of 8 on
+both once setup is skipped. The 390px sign-out after a save and the changed
+`screen-history` case each passed 15 of 15.
