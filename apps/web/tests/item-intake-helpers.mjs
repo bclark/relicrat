@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {chooseCollection,skipSetup} from './journey-test-helpers.mjs';
+import {addControl,chooseCollection,skipSetup} from './journey-test-helpers.mjs';
 export const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 export async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1100}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.collection-sidebar [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
 // A custom collection's own title label replaces the generic one only once its fields have loaded.
@@ -17,7 +17,7 @@ async function intakeReady(page,target){
    ||intake.textContent.includes('Saving needs confirmation')||[...document.querySelectorAll('.collection-main>p')].some(p=>/Reload settings|Loading collection settings/.test(p.textContent));
  },target);
 }
-export async function add(page,target,{fields=true}={}){await chooseCollection(page,target);await page.getByRole('button',{name:'Add an item',exact:true}).click();await page.locator('.item-intake').waitFor();await intakeReady(page,target);if(fields&&target.startsWith('custom:'))await fieldsLoaded(page);}
+export async function add(page,target,{fields=true}={}){await chooseCollection(page,target);await addControl(page).click();await page.locator('.item-intake').waitFor();await intakeReady(page,target);if(fields&&target.startsWith('custom:'))await fieldsLoaded(page);}
 export async function newCustomCollection(context,label,fields=[]){
  const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));
  const suffix=crypto.randomUUID().slice(0,8);

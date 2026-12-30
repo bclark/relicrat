@@ -47,11 +47,11 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await search();
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[0].name}`,{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   // Rows alternate their fill, so check the last-opened state on both.
   for(const copy of copies){
    const row=page.locator(`#copy-row-${copy.id}`);
-   if(copy!==copies[0]){await row.click();await page.getByRole('button',{name:'Back to collection',exact:true}).click();}
+   if(copy!==copies[0]){await row.click();await page.getByRole('button',{name:'Back',exact:true}).click();}
    assert.equal(await row.getAttribute('aria-pressed'),'true');
    const ratios=await row.evaluate(readableRatios);
    assert.ok(ratios.length>=2&&ratios.every(item=>item.ratio>=4.5),`Last-opened row stays readable: ${JSON.stringify(ratios)}`);
@@ -100,7 +100,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.getByRole('status').filter({hasText:`Moved 2 copies to ${boxes[1].name}.`}).waitFor();
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[1].name}`,{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.reload();await chooseCollection(page,'other');await search();
   for(const copy of copies){
    const saved=await get(`inventory/${copy.id}`);assert.equal(saved.id,copy.id);assert.equal(saved.storage_location_id,boxes[1].id);
@@ -111,7 +111,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const movement=page.locator('details.movement-history').filter({has:page.locator('summary').filter({hasText:/^Movement history/})});
   await openMore(page);await movement.locator('summary').click();
   assert.equal(await movement.locator('li').count(),2);
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await select(boxes[0]);
   await post(`inventory/${copies[1].id}/location`,{storage_location_id:boxes[0].id,expected_storage_revision:2});
   let submissions=0;page.on('request',r=>{if(r.url().endsWith('/move-copies')&&r.method()==='POST')submissions++;});
@@ -479,7 +479,7 @@ test(`Import covers and returns an ${state} across 760px, starting at ${width}px
   document.getElementById('import-control').click();
   // Let the panel render, but stay ahead of the dialog's queued close event.
   await new Promise(resolve=>queueMicrotask(resolve));
-  document.querySelector('.csv-import > button').click();
+  document.getElementById('screen-back').click();
   await new Promise(resolve=>setTimeout(resolve,200));
  });
  await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
@@ -500,7 +500,7 @@ test(`Import covers and returns an ${state} across 760px, starting at ${width}px
   await page.getByRole('heading',{name:'Import complete',exact:true}).waitFor();
  }
  if(width===1440)await wide();
- await press('Back to collection');await kept();
+ await press('Back');await kept();
  if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
  else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/covered-${state.replaceAll(' ','-')}-${width}.png`});}
@@ -527,7 +527,7 @@ test('returning from a panel leaves focus on its opener when no review is open',
  await page.getByRole('checkbox',{name:new RegExp(copy.title)}).check();
  await page.locator('.collection-tools > summary').click();
  await page.getByRole('button',{name:'Import CSV',exact:true}).click();
- await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
  await page.waitForFunction(()=>document.activeElement?.id==='import-control');await page.waitForTimeout(100);
  assert.equal(await page.evaluate(()=>document.activeElement.id),'import-control');
  await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();

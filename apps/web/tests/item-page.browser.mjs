@@ -124,7 +124,7 @@ for(const width of [412,1440]){
   await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await shot(page,`photo-${width}`);
   await button(page,'Add photo').click();assert.equal(await page.locator('#photo').isVisible(),false);
   await page.getByText('synthetic.png is chosen but not saved. Use Add photo to finish.',{exact:true}).waitFor();
-  const title=page.locator('#record-title');await button(page,'Back to collection').click();await find(page,'');
+  const title=page.locator('#record-title');await button(page,'Back').click();await find(page,'');
   await page.locator(`.copy-row:not(#copy-row-${copy.id})`).filter({visible:true}).first().click();assert.deepEqual(asked,['confirm']);
   await find(page,copy.title);await page.locator('#copy-row-'+copy.id).click();assert.match(await title.innerText(),/^Photo choice/);
   await openAddPhoto(page);assert.equal(await page.locator('#photo').evaluate(input=>input.files[0]?.name),'synthetic.png');assert.equal(uploads,0);

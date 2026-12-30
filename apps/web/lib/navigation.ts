@@ -294,10 +294,13 @@ export function createNavigation() {
   // Every hold comes before any question, and one question names everything the step would leave.
   // An on-screen Back leaves the visible screen as it is, because that screen keeps its draft, save and result. It
   // only answers for a covered draft that the step would replace.
-  function mayLeave(list: Check[], next: Step|null, onScreen = false): boolean {
+  // A destination in the app's frame keeps drafts the same way, so it asks only about one it would replace. It can be
+  // pressed from anywhere, so a save that is running or unclear on the visible screen also holds it.
+  function mayLeave(list: Check[], next: Step|null, by: 'browser'|'back'|'frame' = 'browser'): boolean {
     if (next && hooks?.ended?.()) return false;
     const found = list.map(item => ({ shown: item.shown(), replaced: !!next && !!item.replaced?.(next), item }))
-      .filter(({ shown, replaced }) => onScreen ? replaced && !shown : shown || replaced).map(({ item }) => item.leave(next));
+      .filter(({ shown, replaced }) => by === 'back' ? replaced && !shown : shown || replaced)
+      .map(({ replaced, item }) => { const leave = item.leave(next); return by === 'frame' && !replaced && leave && 'ask' in leave ? null : leave; });
     const holding = found.find(leave => leave && 'hold' in leave);
     if (holding && 'hold' in holding) { holding.hold(); return false; }
     const asks = new Map<string, string>();
@@ -474,6 +477,12 @@ export function createNavigation() {
       show();
       return true;
     },
+    // Home, Items, Add and Places. `next` is where the step leads, so drafts it would replace can be asked about once.
+    // `toDraft` is the same exception as in `open`.
+    go(next: Step, show: () => void, toDraft = false) {
+      if (hooks?.ended?.()) { if (toDraft) hooks.rescue?.(); return; }
+      if (mayLeave(everything(), next, 'frame')) show();
+    },
     // The next screen takes this entry's place, because this one is finished.
     replaceNext() { replacing = true; redraw(); },
     // An on-screen Back. It returns to the nearest earlier entry that matches, or else changes this entry.
@@ -483,7 +492,7 @@ export function createNavigation() {
         reconcile();
         if (travel) { waiting.push(step); return; }
         const at = previous(match), back = at < 0 ? null : memory.get(cur.index - (cur.trail.length - at));
-        if (!mayLeave(everything(), at < 0 ? { route: { screen: 'home' }, extra: {} } : { route: parseHref(cur.trail[at]).route, extra: back?.extra || {} }, true)) return;
+        if (!mayLeave(everything(), at < 0 ? { route: { screen: 'home' }, extra: {} } : { route: parseHref(cur.trail[at]).route, extra: back?.extra || {} }, 'back')) return;
         if (at < 0) { replacing = true; redraw(); otherwise(); after?.(); return; }
         const index = cur.index - (cur.trail.length - at);
         remember();

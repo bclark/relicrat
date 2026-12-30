@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium, devices} from 'playwright';
+import {moreTab} from './journey-test-helpers.mjs';
 
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1');
 const [phase, transferFile] = process.argv.slice(2);
@@ -31,7 +32,7 @@ try {
   const waitForColor = hex => page.waitForFunction(color =>
     document.querySelector('.themed-app')?.style.getPropertyValue('--page') === color, hex);
   const openAppearance = async () => {
-    if (await button('Menu').isVisible()) await button('Menu').click();
+    await moreTab(page).click();
     await button('Appearance').press('Enter');
     await page.getByLabel('Theme name', {exact: true}).waitFor();
   };

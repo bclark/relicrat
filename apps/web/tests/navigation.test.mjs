@@ -155,6 +155,22 @@ test('an on-screen Back leaves the visible save and draft as they are, and still
  const direct=browser('/?item='+a),only=app(direct);only.nav.check({shown:()=>true,leave:()=>({hold:()=>held++})});
  only.nav.up(undefined,()=>over++);await wait(20);assert.deepEqual([held,over],[1,1]);
 });
+test('a destination in the bars keeps drafts, asks only about one it would replace, and waits for any save on show',async()=>{
+ const page=browser(),it=app(page),home={route:{screen:'home'},extra:{}},records={route:{screen:'items',collection:'record'},extra:{}};let held=0,shown=0,leave={ask:'The form on this list is lost.'};
+ await it.go(items);it.nav.check({shown:()=>it.route().screen==='items',leave:()=>leave,replaced:({route})=>route.screen==='items'});
+ it.nav.go(home,()=>shown++);assert.deepEqual([shown,page.win.asked],[1,[]]);
+ page.win.answer=false;it.nav.go(records,()=>shown++);assert.deepEqual([shown,page.win.asked],[1,['The form on this list is lost. Leave this screen?']]);
+ page.act();page.win.answer=true;it.nav.go(records,()=>shown++);assert.deepEqual([shown,page.win.asked.length],[2,2]);
+ // A running or unclear save on show holds every destination, also one that replaces nothing. One left behind does not.
+ leave={hold:()=>held++};page.act();it.nav.go(home,()=>shown++);assert.deepEqual([shown,held],[2,1]);
+ await it.go({screen:'appearance'});it.nav.go(home,()=>shown++);assert.deepEqual([shown,held],[3,1]);
+ it.nav.go(records,()=>shown++);assert.deepEqual([shown,held],[3,2]);
+});
+test('a destination in the bars shows nothing once the session has ended, except a kept draft',async()=>{
+ const page=browser();let ended=true,rescued=0,shown=0;const it=app(page,{ended:()=>ended,rescue:()=>rescued++}),next={route:{screen:'home'},extra:{}};
+ it.nav.go(next,()=>shown++);assert.deepEqual([shown,rescued],[0,0]);it.nav.go(next,()=>shown++,true);assert.deepEqual([shown,rescued],[0,1]);
+ ended=false;it.nav.go(next,()=>shown++);assert.deepEqual([shown,rescued],[1,1]);
+});
 test('no other screen is shown once the session has ended',async()=>{
  const page=browser();let ended=false,rescued=0;const it=app(page,{ended:()=>ended,rescue:()=>rescued++});await it.go(items);await it.go(item);ended=true;
  await it.back();assert.deepEqual([page.at(),it.route()],[2,item]);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route()],[2,item]);

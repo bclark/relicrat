@@ -48,7 +48,7 @@ const collections={clz:'Comics',discogs:'Albums',bluray:'Movies',game_recipe:'Vi
 const collectionTypes = { clz: 'comic', discogs: 'record', bluray: 'movie', game_recipe: 'game' } as const;
 const steps = ['Choose export', 'Review', 'Result'] as const;
 type Step = 'choose' | 'review' | 'result' | 'recover';
-export default function CsvImport({open,close,runSave,locked,changed,openCopy,browse}:{open:boolean;close:()=>void;runSave:RunSave;locked:boolean;changed:()=>void;openCopy:(id:string)=>void;browse:(type:CollectionTypeId,batchId?:string)=>void}){
+export default function CsvImport({open,runSave,locked,changed,openCopy,browse}:{open:boolean;runSave:RunSave;locked:boolean;changed:()=>void;openCopy:(id:string)=>void;browse:(type:CollectionTypeId,batchId?:string)=>void}){
  const [format,setFormat]=useState<Format>('clz'),[file,setFile]=useState<File|null>(null);
  const source = format === 'custom_recipe' ? 'game_recipe' : format;
  const [recipeText,setRecipeText] = useState('');
@@ -204,7 +204,6 @@ export default function CsvImport({open,close,runSave,locked,changed,openCopy,br
   });
  }
  return <section ref={panel} className="collection-setup csv-import task-panel" hidden={!open} aria-label="CSV imports">
-  <button type="button" className="text-button" onClick={close}>Back to collection</button>
   <div id="csv-task">
    <h1 id="import-title" ref={step==='choose'?heading:undefined} tabIndex={-1}>Import a collection</h1>
    <p>Review the file before adding copies to your collection.</p>

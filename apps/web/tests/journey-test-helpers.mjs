@@ -1,32 +1,54 @@
+// The five destinations are in one place, called Main, at every width.
+export const mainTab=(page,name)=>page.getByRole('navigation',{name:'Main',exact:true}).getByRole('button',{name,exact:true});
+export const moreTab=page=>mainTab(page,'More');
+export const screenBack=page=>page.getByRole('banner').getByRole('button',{name:'Back',exact:true});
+// A phone starts an item from Add in the bottom bar. A wide list also has its own button for the collection it shows.
+export const addControl=page=>page.getByRole('button',{name:/^Add( an item)?$/}).filter({visible:true}).last();
+const mainBar=page=>page.getByRole('navigation',{name:'Main',exact:true});
+// A phone hides the five destinations on a full-screen task, which is left with Back first.
+export async function leaveTask(page){if(!await mainBar(page).isVisible()){await screenBack(page).click();await mainBar(page).waitFor();}}
+// The RelicRat link is in the top bar at every wide width, and on Home on a phone. Home keeps every draft.
+export async function brandLink(page){
+ const link=page.getByRole('link',{name:'RelicRat',exact:true});
+ if(!await link.isVisible()){await leaveTask(page);if(!await link.isVisible())await mainTab(page,'Home').click();}
+ return link;
+}
+// Nothing opens over a full-screen task on a phone, but turning the phone sideways and back does it.
+export async function openOver(page,open){
+ const size=page.viewportSize(),turned=!await mainBar(page).isVisible();
+ if(turned){await page.setViewportSize({...size,width:900});await mainBar(page).waitFor();}
+ await open();
+ if(turned)await page.setViewportSize(size);
+}
+// The link from wherever the collector is: sideways over a full-screen task, otherwise by way of Home.
+export async function pressBrand(page){
+ if(await mainBar(page).isVisible())await (await brandLink(page)).click();
+ else await openOver(page,()=>page.getByRole('link',{name:'RelicRat',exact:true}).click());
+}
 // Choose from the desktop rail or the phone's collection home.
 export async function chooseCollection(page,value){
  const nav=page.getByRole('navigation',{name:'Collections',exact:true});
- if(!(await nav.isVisible())){
-  const intake=page.locator('.item-intake');
-  const detailBack=page.locator('.back-to-collection');
-  if(await intake.isVisible())await intake.getByRole('button',{name:/^Back to /}).click();
-  if(await detailBack.isVisible())await detailBack.click();
-  if(!(await nav.isVisible()))await page.locator('.phone-back').click();
- }
+ // On a phone, one Back for each screen above the home list.
+ for(let step=0;step<4&&!(await nav.isVisible());step++)await screenBack(page).click();
  const choice=typeof value==='object'?nav.getByRole('button',{name:value.label,exact:true}):nav.locator('[data-collection='+JSON.stringify(value)+']');
  await choice.click();
 }
 export async function showIntake(page){
- const back=page.locator('.back-to-collection');if(await back.isVisible())await back.click();
+ if(await page.locator('.copy-inspector').isVisible())await screenBack(page).click();
  const intake=page.locator('.item-intake');
- if(!(await intake.isVisible())){await page.getByRole('button',{name:'Add an item',exact:true}).click();await intake.getByRole('form',{name:'Add an item',exact:true}).waitFor();}
+ if(!(await intake.isVisible())){await addControl(page).click();await intake.getByRole('form',{name:'Add an item',exact:true}).waitFor();}
  await intake.waitFor();
 }
 export async function showTools(page){
  const summary=page.locator('.collection-tools > summary');
- if(!await summary.isVisible()&&await page.getByRole('button',{name:'Menu',exact:true}).isVisible()){
-  await page.getByRole('button',{name:'Menu',exact:true}).click();
+ if(!await summary.isVisible()){
+  await moreTab(page).click();
   await page.getByRole('button',{name:'Collection tools and imports',exact:true}).click();
  }
  if(await summary.count()&&!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
 }
 export async function editCopy(page){
- if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+ if(await page.locator('.item-intake').isVisible())await screenBack(page).click();
  if(!(await page.locator('.copy-inspector').isVisible()))await page.locator('.copy-row[aria-pressed="true"]').click();
  const form=page.getByRole('form',{name:'Edit copy details',exact:true});
  if(!(await form.isVisible()))await page.getByRole('button',{name:/^(Edit details|Continue editing)$/,exact:true}).click();
