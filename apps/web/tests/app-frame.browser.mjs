@@ -188,17 +188,119 @@ test('an ended session keeps the screen, whichever destination is pressed',async
  await moreTab(page).click();await button(page,'Sign out').click();await kept('Sign out');assert.equal(dialogs.filter(kind=>kind!=='beforeunload').length,1);
 });
 
-// The message is inside More, and a full-screen task on a phone hides the bar that More is in.
+// A failed sign-out can arrive long after the press, whatever is on screen by then.
 const outFailed='Sign out could not be confirmed. Try again.';
-for(const [name,address] of [['Add an item','/?screen=add'],['a contents check','check'],['moving copies','/?screen=move&show=copies'],['a list','/?screen=items&show=copies']])for(const narrow of [true,false])test(`a failed sign-out is seen on ${name} ${narrow?'after the window becomes narrow':'with More closed'}`,async t=>{
- const {page,go}=await start(t,{width:900,height:915}),heading=page.locator(name==='Add an item'?'#add-find':'#collection-title');await go(address==='check'?'/?screen=check&location='+things.box.id:address);
- let fail;const answer=new Promise(resolve=>{fail=resolve;});await page.route('**/api/v1/auth/logout',async route=>{await answer;return route.fulfill({status:503,json:{}});});
- await moreTab(page).click();await button(page,'Sign out').click();await button(page,'Signing out…').waitFor();
- if(narrow)await page.setViewportSize(phoneSize);else await heading.click();
- await page.waitForTimeout(100);fail();const words=page.getByText(outFailed,{exact:true});await words.waitFor();
- assert.ok(await words.evaluate(node=>{const box=node.getBoundingClientRect(),top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);return box.top>=0&&box.bottom<=innerHeight&&node.contains(top);}));
- // It goes away with More, and the task has the whole screen again.
- await heading.click();await words.waitFor({state:'hidden'});assert.equal(await bar(page).isVisible(),!narrow||name==='a list');
+async function failLater(page){
+ let answer;await page.unroute('**/api/v1/auth/logout');await page.route('**/api/v1/auth/logout',async route=>{await new Promise(resolve=>{answer=resolve;});return route.fulfill({status:503,json:{}});});
+ await moreTab(page).click();await button(page,'Sign out').click();await page.waitForFunction(()=>!!document.querySelector('.owner-controls button:disabled'));
+ return ()=>answer();
+}
+// The first and last line can each be brought into view, whole and with nothing over them.
+async function readable(page,where){
+ const words=page.getByText(outFailed,{exact:true});await words.waitFor();await page.waitForTimeout(150);
+ const lines=await words.evaluate(node=>{
+  const text=document.createRange();text.selectNodeContents(node);let box=node.parentElement;while(box&&!(box.scrollHeight>box.clientHeight&&/auto|scroll/.test(getComputedStyle(box).overflowY)))box=box.parentElement;
+  const whole=[...text.getClientRects()].every(line=>line.top>=0&&line.bottom<=innerHeight);
+  return [0,-1].map(at=>{
+   if(box&&!whole)box.scrollTop=at?box.scrollHeight:0;
+   const line=[...text.getClientRects()].at(at),hit=[line.top+1,line.bottom-1].map(y=>document.elementFromPoint(line.left+line.width/2,y));
+   return {top:line.top,bottom:line.bottom,height:innerHeight,over:hit.map(found=>found===node?'':found?.outerHTML.slice(0,60)??'nothing').join('')};
+  });
+ });
+ for(const line of lines)assert.ok(line.top>=0&&line.bottom<=line.height&&!line.over,`${where}: ${JSON.stringify(lines)}`);
+ return words;
+}
+// More closes when the message opens, so it and its entry are not counted.
+const entry=page=>page.evaluate(()=>{const {index,layers}=history.state.relicrat,kept=layers.filter(name=>name!=='menu');return {index:index-(layers.length-kept.length),layers:kept,address:location.search};});
+async function openReview(page,go){
+ await go('/?screen=items&collection=comic&show=copies');await button(page,'Select copies to move').click();await page.locator('.selectable-copy input[type=checkbox]').first().check();
+ await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),things.shelf.id);
+ const review=page.locator('.move-review'),confirm=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
+ return {review,confirm,open:async()=>{await button(page,'Review move').click();await confirm.check();}};
+}
+const shortWindows=[[412,915],[360,640],[740,360],[412,97],[740,97],[915,126]];
+for(const text of [100,150])test(`a failed sign-out can be read over a move review in every window at ${text}% text`,async t=>{
+ const {page,go}=await start(t,{width:900,height:1000}),{review,confirm,open}=await openReview(page,go);await enlarge(page,text);await open();
+ for(const [width,height] of shortWindows){
+  const where=`${width}x${height} at ${text}%`;await page.setViewportSize({width:900,height:1000});const fail=await failLater(page);
+  await page.setViewportSize({width,height});await page.waitForTimeout(100);const modal=width<=760;assert.equal(await review.evaluate(node=>node.matches(':modal')),modal,where);
+  await confirm.focus();await page.waitForTimeout(100);const before=await entry(page);fail();const words=await readable(page,where);
+  // Turning the phone redraws the review, and the message stays above it.
+  if(height===360){await page.setViewportSize({width:900,height:1000});await readable(page,'turned wide');await page.setViewportSize({width,height});await readable(page,'turned back');}
+  if(height%2)await button(page,'Close').click();else await page.goBack();
+  await words.waitFor({state:'hidden'});await page.waitForTimeout(150);
+  assert.equal(await review.isVisible(),true,where);assert.equal(await confirm.isChecked(),true,where);assert.deepEqual(await entry(page),before,where);
+  if(height!==360)assert.equal(await confirm.evaluate(node=>node===document.activeElement),true,where);
+ }
+});
+
+test('a review opened while sign-out waits, and a move that runs meanwhile, both stay under the message',async t=>{
+ const {page,go,dialogs}=await start(t,{width:900,height:1000}),{review,confirm,open}=await openReview(page,go);
+ // The review's path arrives after the message.
+ let fail=await failLater(page),read;await page.route(url=>url.pathname.endsWith('/storage-locations/'+things.shelf.id),async route=>{await new Promise(resolve=>{read=resolve;});return route.continue();});
+ await page.setViewportSize(phoneSize);await button(page,'Review move').click();for(let i=0;i<60&&!read;i++)await page.waitForTimeout(50);
+ fail();let words=await readable(page,'before the review');read();await page.waitForFunction(()=>!!document.querySelector('.move-review:modal'));await readable(page,'after the review');
+ await page.keyboard.press('Escape');await words.waitFor({state:'hidden'});assert.equal(await review.isVisible(),true);await confirm.check();
+ // A running move is held as before, and Back takes only the message away.
+ await page.setViewportSize({width:900,height:1000});fail=await failLater(page);const save=await hold(page,'/move-copies');await button(page,'Move 1 copy').click();await save.waiting();
+ await page.setViewportSize(phoneSize);await page.waitForTimeout(100);const before=await entry(page);fail();words=await readable(page,'over a running move');
+ await page.goBack();await words.waitFor({state:'hidden'});await page.waitForTimeout(150);assert.deepEqual(await entry(page),before);assert.equal(await review.isVisible(),true);
+ await page.goBack();await page.waitForTimeout(200);assert.equal(await review.isVisible(),true,'the move is still held');assert.equal(save.sent,1);
+ // The move ends and changes the screen while the message is up.
+ await page.setViewportSize({width:900,height:1000});fail=await failLater(page);await page.setViewportSize(phoneSize);fail();words=await readable(page,'before the move ends');
+ save.finish();await page.getByText(/^Moved 1 copy to /).waitFor();await readable(page,'after the move ends');const address=(await entry(page)).address;assert.doesNotMatch(address,/screen=move/);
+ await page.goBack();await words.waitFor({state:'hidden'});await page.waitForTimeout(150);assert.equal((await entry(page)).address,address);assert.deepEqual((await entry(page)).layers,[]);assert.deepEqual(dialogs,[]);assert.equal(save.sent,1);
+});
+
+for(const [name,address] of [['Add an item','/?screen=add'],['a contents check','check'],['moving copies','/?screen=move&show=copies'],['a list','/?screen=items&show=copies']])test(`a failed sign-out is read over ${name} and leaves it as it was`,async t=>{
+ const {page,go,dialogs}=await start(t,{width:900,height:915}),heading=page.locator(name==='Add an item'?'#add-find':'#collection-title');await go(address==='check'?'/?screen=check&location='+things.box.id:address);
+ for(const [way,size] of [['Close',phoneSize],['Back',phoneSize],['Escape',{width:900,height:915}]]){
+  await page.setViewportSize({width:900,height:915});const fail=await failLater(page);if(size.width>760)await heading.click();await page.setViewportSize(size);await page.waitForTimeout(150);
+  const shown=await bar(page).isVisible();assert.equal(shown,size.width>760||name==='a list');
+  const before=await entry(page);fail();const words=await readable(page,`${name} ${way}`);
+  if(way==='Close')await button(page,'Close').click();else if(way==='Back')await page.goBack();else await page.keyboard.press('Escape');
+  await words.waitFor({state:'hidden'});await page.waitForTimeout(150);assert.equal(await bar(page).isVisible(),shown);
+  assert.deepEqual(await entry(page),before,way);
+ }
+ assert.deepEqual(dialogs,[]);
+});
+
+test('a failed sign-out keeps the draft and the field that were in use with the keyboard open',async t=>{
+ const {page,go,control}=await start(t,{width:900,height:915});await go('/?item='+things.copies[12].id);await button(page,'Edit details').click();const field=page.locator('#copy-title');await field.fill('Synthetic draft under a message');
+ for(const [width,height] of [[412,520],[740,97],[915,126]]){
+  await page.setViewportSize({width:900,height:915});
+  // The copy form asks before sign-out, and this collector agrees.
+  control.accept=true;const fail=await failLater(page);
+  await page.setViewportSize({width,height:915});await field.click();await page.setViewportSize({width,height});await page.waitForTimeout(150);const before=await entry(page);
+  fail();const words=await readable(page,`${width}x${height}`);await page.goBack();await words.waitFor({state:'hidden'});await page.waitForTimeout(150);
+  assert.deepEqual(await entry(page),before);assert.equal(await field.inputValue(),'Synthetic draft under a message');assert.equal(await field.evaluate(node=>node===document.activeElement),true);
+ }
+});
+
+// Sign-in can load slowly. Nothing pressed or turned meanwhile may leave a blank page behind.
+for(const [way,size] of [['a click outside More',phoneSize],['a click outside More',{width:1440,height:900}],['a rotation',phoneSize],['a narrower window',{width:900,height:915}],['Escape',{width:1440,height:900}],['Back',phoneSize],['Back twice',phoneSize]])
+test(`sign-in still opens after ${way} while it loads at ${size.width}px`,async t=>{
+ const {page,go}=await start(t,size);await go('/?screen=items');await mainTab(page,'Places').click();await at(page,'/?screen=locations');
+ let outs=0,asked=0,answer,open,turned;const answered=new Promise(resolve=>{answer=resolve;}),opened=new Promise(resolve=>{open=resolve;});
+ await page.route('**/api/v1/auth/logout',async route=>{outs++;await answered;return route.continue();});
+ await page.route(url=>url.pathname==='/login',async route=>{asked++;await opened;return route.continue().catch(()=>{});});
+ await moreTab(page).click();await button(page,'Sign out').click();for(let i=0;i<60&&!outs;i++)await page.waitForTimeout(50);if(way==='Escape')await moreTab(page).focus();
+ answer();for(let i=0;i<100&&!asked;i++)await page.waitForTimeout(50);assert.equal(asked,1);await page.waitForTimeout(100);
+ if(way.startsWith('a click'))await page.mouse.click(size.width/2,300);
+ else if(way==='Escape')await page.keyboard.press('Escape');
+ else if(way.startsWith('Back'))for(let i=0;i<(way==='Back'?1:2);i++){await page.goBack({timeout:400}).catch(()=>{});}
+ // The page turns at once, but this call answers only when the load has ended.
+ else turned=page.setViewportSize(way==='a rotation'?{width:915,height:412}:phoneSize);
+ await page.waitForTimeout(1300);open();await turned;
+ await page.waitForURL(url=>url.pathname==='/login',{timeout:5000});await page.getByRole('heading',{name:'Sign in to your collection',exact:true}).waitFor();assert.equal(outs,1);
+});
+
+test('sign-in opens after an ended session is left with a draft, whatever closes More meanwhile',async t=>{
+ const {context,page,go,dialogs,control}=await start(t);await go('/?item='+things.copies[6].id);await button(page,'Edit details').click();await page.locator('#copy-title').fill('Synthetic copy given up');
+ let asked=0,open;const opened=new Promise(resolve=>{open=resolve;});await page.route(url=>url.pathname==='/login',async route=>{asked++;await opened;return route.continue().catch(()=>{});});
+ await moreTab(page).click();await context.clearCookies();control.accept=true;await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ for(let i=0;i<100&&!asked;i++)await page.waitForTimeout(50);assert.deepEqual(dialogs,['beforeunload']);await page.waitForTimeout(100);
+ await page.mouse.click(200,300);await page.waitForTimeout(1300);open();await page.waitForURL(url=>url.pathname==='/login',{timeout:5000});assert.equal(asked,1);
 });
 
 // Back does what the screen's own closing control does on the two tasks that sit on a list.
@@ -298,6 +400,26 @@ test('closing the keyboard brings a covered field and its label back into view, 
  for(const place of [126-30,-200]){const before=await openAt(place);await close();if(place<0||(await parts())[0].top>=top)assert.equal(await page.evaluate(()=>scrollY),before,'at '+place);}
  // A person who is scrolling keeps the page.
  const before=await openAt(39);await page.mouse.move(400,60);await page.mouse.wheel(0,3);await page.waitForTimeout(60);const moved=await page.evaluate(()=>scrollY);assert.notEqual(moved,before);await close();assert.equal(await page.evaluate(()=>scrollY),moved);
+});
+
+test('closing the keyboard while the phone turns brings the field and its label back too',async t=>{
+ const {page,go}=await start(t,{width:915,height:412}),parts=field=>field.evaluate(node=>[node.labels[0],node].map(part=>{const box=part.getBoundingClientRect(),hit=y=>part.contains(document.elementFromPoint(box.left+8,y));return {top:box.top,bottom:box.bottom,seen:hit(box.top+2)&&hit(box.bottom-2)};}));
+ const clear=async(field,where)=>{const {top,bottom}=await covered(page);for(const part of await parts(field))assert.ok(part.seen&&part.top>=top&&part.bottom<=bottom,where+' '+JSON.stringify(part));assert.equal(await field.evaluate(node=>node===document.activeElement),true,where);};
+ await go('/?item='+things.copies[11].id);await button(page,'Edit details').click();
+ for(const top of [30,59])for(const id of ['#copy-title','#copy-artist'])for(const [from,to] of [[[915,126],[412,915]],[[412,520],[915,412]],[[740,97],[360,640]]]){
+  const field=page.locator(id),where=`${id} at ${top}, ${from} to ${to}`;
+  await page.setViewportSize({width:from[0],height:from[0]>from[1]&&from[1]<200?412:915});await page.waitForTimeout(150);await field.click();await page.setViewportSize({width:from[0],height:from[1]});await page.waitForTimeout(150);
+  await field.evaluate((node,top)=>scrollBy(0,node.getBoundingClientRect().top-top),top);await page.waitForTimeout(50);
+  await page.setViewportSize({width:to[0],height:to[1]});await page.waitForTimeout(400);await clear(field,where);
+ }
+ // With no keyboard, a turn moves the page only for a covered field.
+ const field=page.locator('#copy-artist');const turn=async(top,[width,height])=>{
+  await field.evaluate((node,top)=>scrollBy(0,node.getBoundingClientRect().top-top),top);await page.waitForTimeout(50);
+  await page.evaluate(()=>{window.moves=[];const real=window.scrollBy;window.scrollBy=(...args)=>{window.moves.push(args);real.apply(window,args);};});
+  await page.setViewportSize({width,height});await page.waitForTimeout(400);return page.evaluate(()=>window.moves.length);
+ };
+ await page.setViewportSize(phoneSize);await field.click();await page.waitForTimeout(150);assert.equal(await turn(200,[915,412]),0,'a field in view');await clear(field,'after a turn');
+ await field.evaluate(node=>node.blur());await page.setViewportSize(phoneSize);await page.waitForTimeout(400);assert.equal(await turn(20,[915,412]),0,'no field in use');
 });
 
 test('the bars leave room for a phone’s own system bars and cutouts',async t=>{

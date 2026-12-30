@@ -162,6 +162,8 @@ export type Layer = Check & {
   name: string; open: boolean; close: () => void;
   // True while closing it would lose something that its own controls would not.
   loses: () => boolean;
+  // Shown above whatever screen there is, so it moves with it and is never closed for it.
+  above?: boolean;
 };
 type Entry = { index: number; href: string; trail: string[]; layers: string[]; extra: Extra; scroll: number };
 type Hooks = {
@@ -172,6 +174,8 @@ type Hooks = {
   ended?: () => boolean;
   // Shows the Add an item draft whose save is running or unclear, and nothing else. Does nothing without one.
   rescue?: () => void;
+  // True while another page loads in place of this one. A step in history would cancel that.
+  leaving?: () => boolean;
 };
 const QUIET = 60, LOST = 1000, DRAWN = 250, TRAIL = 50, WORDS_KEPT = 200;
 const actions = ['input','keydown','pointerdown','click'];
@@ -263,8 +267,9 @@ export function createNavigation() {
     if (options.restoring) { settle(); return; }
     travel.timer = setTimeout(lost, LOST);
     if (index === here) { land(); return; }
-    win.history.go(index - here);
+    step(index - here);
   }
+  function step(by: number) { if (!hooks?.leaving?.()) win.history.go(by); }
   function land() {
     const done = travel; if (!done) return;
     clearTimeout(done.timer); travel = null;
@@ -287,7 +292,7 @@ export function createNavigation() {
       const here = readState(win)?.index;
       if (!travel || here === undefined || here === travel.to) { land(); return; }
       travel.timer = setTimeout(lost, LOST);
-      win.history.go(travel.to - here);
+      step(travel.to - here);
     }, QUIET);
   }
 
@@ -365,7 +370,7 @@ export function createNavigation() {
 
   // Make the current entry match what is on screen.
   function reconcile() {
-    if (!hooks || travel || drawing || !cur) return;
+    if (!hooks || travel || drawing || !cur || hooks.leaving?.()) return;
     const route = view?.route, href = route ? routeHref(route) : cur.href, extra = view?.extra || cur.extra;
     const open = layers.filter(layer => layer.open);
     for (const layer of [...ignored]) if (!layer.open) ignored.delete(layer);
@@ -373,7 +378,7 @@ export function createNavigation() {
     const changing = key(href) !== key(cur.href);
     if (changing || arrived) {
       // Opened with the screen rather than by a tap on it, so it gets no entry of its own.
-      for (const layer of shown) if (changing || !cur.layers.includes(layer.name)) {
+      for (const layer of shown) if (!layer.above) if (changing || !cur.layers.includes(layer.name)) {
         ignored.add(layer);
         if (!layer.loses()) layer.close();
       }
@@ -388,12 +393,14 @@ export function createNavigation() {
       } else {
         // A closed menu or panel gives its entry to the screen it opened. One that is only covered keeps it.
         let kept = 0;
-        while (kept < depth && open.some(layer => layer.name === cur.layers[kept])) kept++;
+        while (kept < depth && open.some(layer => !layer.above && layer.name === cur.layers[kept])) kept++;
         if (depth > kept + 1) { travelTo(cur.index - (depth - kept - 1)); return; }
         if (depth > kept) replace({ ...cur, href, extra, layers: [], scroll: 0 });
         else push(href, extra, []);
         cancelScroll();
       }
+      // One above the screens gets its entry on the new screen.
+      if (names.length) schedule();
     } else {
       let kept = 0;
       while (kept < cur.layers.length && cur.layers[kept] === names[kept]) kept++;

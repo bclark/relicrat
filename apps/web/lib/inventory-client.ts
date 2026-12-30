@@ -79,10 +79,19 @@ let openingLogin = false;
 // The last answer said that nobody is signed in. Unsaved work may still be on screen, but no other screen is shown.
 let signedOut = false;
 export const sessionOver = () => signedOut;
+// Sign-in is loading in place of this page, which nobody refused.
+let loading = false;
+export const loginLoading = () => loading;
 const hide = () => { if (signedOut) document.documentElement.style.visibility = 'hidden'; };
 if (typeof window !== 'undefined') {
   // Added before any screen's own leave warning. With no question to answer, nothing stays on show while sign-in loads.
-  window.addEventListener('beforeunload', event => { if (signedOut) setTimeout(() => { if (!event.defaultPrevented) hide(); }); }, true);
+  window.addEventListener('beforeunload', event => { if (signedOut) setTimeout(() => {
+    if (!event.defaultPrevented) hide();
+    // Without this event the answer is unknown, so take it as a stay.
+    else if (!('navigation' in window)) loading = false;
+  }); }, true);
+  // Back while sign-in loads cancels it, and would leave a hidden page.
+  window.addEventListener('popstate', event => { if (loading) { event.stopImmediatePropagation(); loadLogin(); } }, true);
   // A browser may keep this page and bring it back for an instant on Back, before it reloads.
   window.addEventListener('pagehide', hide);
 }
@@ -95,10 +104,18 @@ function allowLogin(event: Event) {
 }
 export function openLogin() {
   signedOut = true; forgetWords();
-  if (openingLogin) return;
+  if (openingLogin || loading) return;
   openingLogin = true;
   for (const type of actions) window.addEventListener(type, allowLogin, true);
+  loadLogin();
+}
+function loadLogin() {
+  // A refusal is reported before `replace` returns.
+  const pages = (window as { navigation?: EventTarget }).navigation, stayed = () => { loading = false; };
+  loading = true;
+  pages?.addEventListener('navigateerror', stayed);
   window.location.replace('/login');
+  pages?.removeEventListener('navigateerror', stayed);
 }
 
 // A screen kept in memory reads nothing when it is shown again, so ask in the background whether the session still

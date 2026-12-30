@@ -512,7 +512,7 @@ for(const width of [412,1440])test(`after a 401 and Stay, Menu and Appearance ke
  assert.equal(it.checks,1);it.check=route=>route.abort('failed');answer();await poll(()=>it.checks,n=>n===2,'the presses are not lost');await page.waitForTimeout(500);await refused();
  assert.deepEqual([it.checks,it.most,it.asked.length],[2,1,0],'a failure signs nobody out and is not repeated');
  // The draft can still be opened, edited and closed on this screen.
- await it.button('Continue editing').tap();assert.equal(await it.box.inputValue(),'Only copy of this text');await it.box.fill('Edited after the session ended');
+ await it.button('Continue editing').tap();await page.waitForFunction(()=>!!document.activeElement?.closest('.copy-details-form form'));assert.equal(await it.box.inputValue(),'Only copy of this text');await it.box.fill('Edited after the session ended');
  // The form's own suggestions are refused too. That question is dismissed like the first.
  await page.waitForTimeout(500);it.asked.length=0;it.answer=true;await it.back();await it.at(item);assert.equal(await it.box.isVisible(),false);assert.match(it.asked[0][1],/If you leave, they are kept/);it.answer=false;it.asked.length=0;
  await moreTab(it.page).tap();await it.back();await settled(page);assert.equal(await it.button('Appearance').isVisible(),false);

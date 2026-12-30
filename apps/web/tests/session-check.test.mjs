@@ -8,9 +8,9 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),checked=()=>wait(260
 let copies=0;
 // A page whose requests wait for an answer. `asked` counts how often sign-in was opened; the collector always stays.
 async function page(){
- const it={sent:[],asked:0,open:0,most:0};
+ const it={stays:true,sent:[],asked:0,open:0,most:0};
  globalThis.document={documentElement:{style:{}}};
- globalThis.window=Object.assign(new EventTarget(),{location:{replace(){it.asked++;}}});
+ globalThis.window=Object.assign(new EventTarget(),{navigation:new EventTarget(),location:{replace(){it.asked++;if(it.stays)window.navigation.dispatchEvent(new Event('navigateerror'));}}});
  globalThis.fetch=()=>new Promise((resolve,reject)=>{
   it.most=Math.max(it.most,++it.open);
   it.sent.push(answer=>{it.open--;if(answer)resolve({status:answer,ok:answer===200,json:async()=>({})});else reject(new TypeError('Synthetic outage'));});
@@ -48,4 +48,11 @@ test('asking again during a check from before the end still offers sign-in',asyn
 });
 test('signing in again elsewhere ends the restriction',async()=>{
  const it=await stayed();it.client.checkSession(true);await it.answer(200);assert.equal(it.client.sessionOver(),false);await checked();assert.deepEqual([it.asked,it.sent.length],[1,2]);
+});
+test('sign-in that is loading is not asked for again, and Back while it loads starts it again',async()=>{
+ const it=await page();it.stays=false;assert.equal(it.client.loginLoading(),false);it.client.openLogin();assert.deepEqual([it.client.loginLoading(),it.asked],[true,1]);
+ window.dispatchEvent(new Event('submit'));it.client.openLogin();assert.equal(it.asked,1);
+ window.dispatchEvent(new Event('popstate'));assert.deepEqual([it.client.loginLoading(),it.asked],[true,2]);
+ // Refused this time, so history belongs to the page again.
+ it.stays=true;window.dispatchEvent(new Event('popstate'));assert.deepEqual([it.client.loginLoading(),it.asked],[false,3]);window.dispatchEvent(new Event('popstate'));assert.equal(it.asked,3);
 });

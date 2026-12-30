@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {mainTab,moreTab,chooseCollection,chooseLocation,openDisclosure,skipSetup,openMove,openAddPhoto,openMore} from './journey-test-helpers.mjs';
+import {closeSignOutFailed,mainTab,moreTab,chooseCollection,chooseLocation,openDisclosure,skipSetup,openMove,openAddPhoto,openMore} from './journey-test-helpers.mjs';
 import {add,assertUnclear} from './item-intake-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.collection-sidebar [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
@@ -282,7 +282,7 @@ for(const width of [1440,390]){
   await page.unroute('**/api/v1/inventory/**');await browserWarns();
   // An accepted sign-out that fails protects the draft again at once.
   await page.route('**/api/v1/auth/logout',route=>route.fulfill({status:502,json:{detail:'Unavailable'}}));
-  await asks(true,['confirm'],async()=>{await signOut();await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();});
+  await asks(true,['confirm'],async()=>{await signOut();await closeSignOutFailed(page);});
   await browserWarns();await page.unroute('**/api/v1/auth/logout');
   // Accepted: one question each, and nothing is saved.
   await asks(true,['confirm'],async()=>{await brand();await box.waitFor({state:'detached'});});
@@ -378,7 +378,7 @@ for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'
   }
   // An accepted sign-out that fails protects everything again. A held save is never left at all.
   await leave(page,'Sign out',expected('Sign out'),{accept:true});
-  if(!held)await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
+  if(!held)await closeSignOutFailed(page);
   await intact();if(unsaved)await warned();
   await page.unroute('**/api/v1/auth/logout');
   await closeMenu(page);
@@ -429,7 +429,7 @@ for(const width of [1440,390])test(`leaving at ${width}: an accepted sign-out do
  await leave(page,'Sign out',[itemQuestion('sign out')],{accept:true});await button(page,'Signing out…').waitFor();
  await noteBox(page).press('Tab');await page.keyboard.press('Enter');await button(page,'Saving…').waitFor();
  await leave(page,'reload',['beforeunload']);assert.equal(await samePage(page),true);
- answerSignOut();await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
+ answerSignOut();await closeSignOutFailed(page);
  await leave(page,'Sign out',[running]);
  stopped.release();await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();
  await leave(page,'reload',['beforeunload']);assert.equal((await saved(context,copy)).description,'Started late');

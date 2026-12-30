@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
-import {addControl,brandLink,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection} from './journey-test-helpers.mjs';
+import {addControl,brandLink,closeSignOutFailed,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,fieldsLoaded,newCustomCollection,setup} from './item-intake-helpers.mjs';
 async function code(page){const summary=page.locator('.intake-barcode-options > summary');if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();}
 const data={provider:'musicbrainz',provider_label:'MusicBrainz',candidates:[{id:'00000000-0000-0000-0000-000000000001',title:'Synthetic Album',description:'Synthetic Artist · Vinyl',source_url:'https://musicbrainz.org/release/00000000-0000-0000-0000-000000000001',cover_url:null,fields:{title:'Synthetic Album',artist:'Synthetic Artist',format:'Vinyl'}}]};
@@ -354,7 +354,7 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await again();await assertUnclear(page,title);
  // A failed sign-out leaves the save protected.
  accept=true;
- await signOut();await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ await signOut();await closeSignOutFailed(page);
  assert.deepEqual(dialogs.splice(0),[question]);
  accept=false;
  await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
@@ -489,7 +489,7 @@ test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at $
  await pressSignOut(page);
  assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await draftsKept();
  control.accept=true;await pressSignOut(page);
- await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ await closeSignOutFailed(page);
  assert.deepEqual(dialogs.splice(0),[question]);await draftsKept();
  control.accept=false;await stayOnReload(page,dialogs);await draftsKept();
  control.accept=true;await pressSignOut(page);
@@ -502,7 +502,7 @@ for(const width of [1440,390])for(const kind of ['built-in','custom'])
 test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as they were at ${width}px`,async t=>{
  const {page,title,dialogs,control,release}=await pendingSave(t,width,kind,'saving',openDirtyCopy);
  let fail=true;await page.route('**/api/v1/auth/logout',route=>fail?route.fulfill({status:503,json:{}}):route.continue());
- control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ control.accept=true;await pressSignOut(page);await closeSignOutFailed(page);
  assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
  release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
  control.accept=false;await stayOnReload(page,dialogs);

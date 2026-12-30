@@ -12,13 +12,13 @@ export const keptUntilClosed='If you leave, this is kept until you close or relo
 export const holdHere=()=>window.alert('A save on this screen is still running or needs checking. Finish it here before you go back.');
 
 // A menu, sheet, scanner or panel opened on top of a screen. Back closes it before it leaves the screen.
-export function useBackLayer(name:string,element:RefObject<HTMLElement|null>,open:boolean,close:()=>void,{leave,loses,replaced}:{leave?:(next:Step|null)=>Leave;loses?:()=>boolean;replaced?:(next:Step)=>boolean}={}){
+export function useBackLayer(name:string,element:RefObject<HTMLElement|null>,open:boolean,close:()=>void,{leave,loses,replaced,above}:{above?:boolean;leave?:(next:Step|null)=>Leave;loses?:()=>boolean;replaced?:(next:Step)=>boolean}={}){
   const now=useRef({close,leave,loses,replaced}),layer=useRef<Layer|null>(null);
   useLayoutEffect(()=>{now.current={close,leave,loses,replaced};});
   useLayoutEffect(()=>{
-    layer.current={name,open:false,shown:()=>shown(element),close:()=>now.current.close(),leave:next=>now.current.leave?.(next)??null,replaced:next=>now.current.replaced?.(next)??false,loses:()=>now.current.loses?.()??false};
+    layer.current={name,above,open:false,shown:()=>shown(element),close:()=>now.current.close(),leave:next=>now.current.leave?.(next)??null,replaced:next=>now.current.replaced?.(next)??false,loses:()=>now.current.loses?.()??false};
     return navigation.layer(layer.current);
-  },[name,element]);
+  },[name,element,above]);
   useLayoutEffect(()=>{
     const it=layer.current;if(!it)return;
     if(open&&!it.open)navigation.opened(it);

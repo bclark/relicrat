@@ -20,6 +20,11 @@ export async function openOver(page,open){
  await open();
  if(turned)await page.setViewportSize(size);
 }
+// A failed sign-out says so above everything, and is closed before going on.
+export async function closeSignOutFailed(page){
+ const message=page.getByRole('dialog',{name:'Sign out',exact:true});await message.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ await message.getByRole('button',{name:'Close',exact:true}).click();await message.waitFor({state:'hidden'});
+}
 // The link from wherever the collector is: sideways over a full-screen task, otherwise by way of Home.
 export async function pressBrand(page){
  if(await mainBar(page).isVisible())await (await brandLink(page)).click();

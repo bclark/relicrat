@@ -93,6 +93,8 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
 - A location name typed for storage mapping, a location form and a move selection close
   when another list opens, so their questions say they are lost then. An item or a panel
   over the list keeps them.
+- The failed sign-out message has an entry of its own above every other. If the screen
+  under it changes, the message stays and its entry moves to the new screen.
 - Opened sections inside a page, such as Move, Add photo and More, have no entry. What
   is typed in them counts as that page's unsaved work.
 
@@ -127,6 +129,9 @@ extra entry is added to catch this, because it would stop people from leaving th
 - The screen stays while the request runs. A failed request or a server error changes
   nothing. A 401 uses the existing expired-session handling: words are removed, sign-in
   opens, and the page is hidden while it loads.
+- Once sign-in starts to load, after a 401 or Sign out, the app makes no step in history,
+  because that would cancel the load and leave a hidden page. If Back cancels it, sign-in
+  is opened again. A refused leave lifts this at once.
 - If unsaved work makes the browser ask first and the collector stays, that screen stays
   so its text can be copied. No other screen opens until someone is signed in again.
 - That rule is in `lib/navigation.ts`. Controls that go back use `navigation.up`. Every

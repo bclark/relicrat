@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {forwardApi} from '../lib/api-proxy.mjs';
-import {addControl,moreTab,openOver,pressBrand,chooseCollection} from './journey-test-helpers.mjs';
+import {addControl,closeSignOutFailed,moreTab,openOver,pressBrand,chooseCollection} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 // What an unfinished Add an item draft shows, keeps and asks: failed lookups, source links, leaving and late settings.
@@ -198,7 +198,7 @@ for(const width of widths)test(`RAT-28: staying returns to the field, and a fail
  assert.deepEqual(dialogs.splice(0),[question.home,'beforeunload']);
  // A keyboard user stays on the control they pressed.
  await openOver(page,async()=>{await brand(page).focus();await page.keyboard.press('Enter');assert.equal(await brand(page).evaluate(e=>e===document.activeElement),true);});assert.deepEqual(dialogs.splice(0),[question.home]);
- control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();assert.deepEqual(dialogs.splice(0),[question.out]);
+ control.accept=true;await pressSignOut(page);await closeSignOutFailed(page);assert.deepEqual(dialogs.splice(0),[question.out]);
  control.accept=false;await tryLeave(page);assert.deepEqual(dialogs.splice(0),['beforeunload']);
  // Browsing and panels keep the draft without asking; leaving from there still asks.
  if(width<760)await page.keyboard.press('Escape');

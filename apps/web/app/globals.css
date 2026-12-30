@@ -592,7 +592,6 @@ h3 {
 .access-shell form { margin-block: 28px; }
 .access-shell button[type=submit] { background: var(--accent); color: var(--paper); }
 .owner-controls { margin-left: auto; }
-.owner-controls .error { max-width: 32ch; }
 @media (max-width: 650px) { .access-shell { margin: 5vh auto; padding: 24px 20px; } }
 
 .csv-import #csv-task { max-width: 720px; }
@@ -1155,6 +1154,10 @@ h3 {
 .move-route dt { color:var(--muted); font-size:.875rem; }
 .move-route dd { margin:0; font-weight:650; }
 .move-review-selection { display:none; min-width:0; }
+/* A short message above everything else. It scrolls when little height is left beside a keyboard. */
+.message-dialog { box-sizing:border-box; width:min(400px,calc(100vw - 32px)); max-height:calc(100dvh - 16px); margin:auto; padding:16px; overflow:auto; overscroll-behavior:contain; color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:var(--panel-radius); }
+.message-dialog::backdrop { background:rgb(0 0 0 / .5); }
+.message-dialog p { margin:0 0 16px; }
 @media(min-width:1000px) {
  .bulk-move[data-reviewing=true] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
  .move-review-selection { display:block; }
@@ -1213,7 +1216,6 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
 .account-actions { display:none; position:absolute; top:calc(100% + 8px); right:0; z-index:2; width:max-content; max-width:calc(100vw - 32px); max-height:calc(100dvh - var(--frame-top,0px) - var(--frame-bottom,0px) - 16px); overflow-y:auto; padding:8px; color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:var(--panel-radius); }
 .account-actions[data-open=true] { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
 .account-actions button { width:100%; min-height:48px; text-align:left; font-size:1rem; }
-.account-actions .error { max-width:28ch; }
 .app-frame :is(.account-actions,.location-more) :focus-visible { outline-color:var(--focus); }
 .collection-main { padding-right:max(32px,env(safe-area-inset-right)); padding-left:max(32px,env(safe-area-inset-left)); }
 .access-shell { padding-inline:max(20px,env(safe-area-inset-left),env(safe-area-inset-right)); }
@@ -1226,7 +1228,7 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .app-frame:not([data-home=true]) .frame-title { display:block; }
  .frame-title:first-child,.frame-bar>.brand:first-child~.frame-title { padding-left:8px; }
  .tab-bar { position:fixed; inset:auto 0 0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); margin:0; padding:4px max(8px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); color:var(--ink); background:var(--paper); border-top:1px solid var(--rule); }
- .app-frame:is([data-task=true],[data-keyboard=true]):not([data-notice=true]) .tab-bar { display:none; }
+ .app-frame:is([data-task=true],[data-keyboard=true]) .tab-bar { display:none; }
  .tab-more { position:static; display:grid; }
  /* The labels grow with the text size until five of them would no longer fit side by side. */
  .tab-bar .tab { flex-direction:column; gap:2px; min-height:56px; padding:4px 0; font-size:min(.8125rem,5.6vw); line-height:1.3; }

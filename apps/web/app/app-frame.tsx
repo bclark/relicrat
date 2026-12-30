@@ -77,10 +77,11 @@ function useFieldInView(frame:{current:HTMLElement|null},bar:{current:HTMLElemen
       else if(box.bottom>bottom)window.scrollBy({top:box.bottom-bottom+8,behavior:'instant'});
     };
     const resized=()=>{
-      if(window.innerWidth!==width){width=window.innerWidth;lowest=window.innerHeight;}
+      // A turn can also close the keyboard, and lays the page out again either way.
+      const turned=window.innerWidth!==width;width=window.innerWidth;
       lowest=Math.min(lowest,window.innerHeight);
       // The window can grow in steps, and the bars are drawn again after it, so wait until it is still.
-      if(timer||window.innerHeight-lowest>120){clearTimeout(timer);timer=setTimeout(uncover,100);}
+      if(timer||turned||window.innerHeight-lowest>120){clearTimeout(timer);timer=setTimeout(uncover,100);}
     };
     const touch=(event:TouchEvent)=>{touching=event.touches.length>0;if(event.type==='touchmove')scrolled=performance.now();};
     const wheel=()=>{scrolled=performance.now();};
@@ -92,7 +93,7 @@ function useFieldInView(frame:{current:HTMLElement|null},bar:{current:HTMLElemen
 }
 
 // The top bar, and the five destinations: a bottom bar on phones, inside the top bar on wider screens.
-export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,addButton,screenMenu,moreButton,moreOpen,setMoreOpen,notice,children}:{
+export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,addButton,screenMenu,moreButton,moreOpen,setMoreOpen,children}:{
   // Home shows the lettering at every width. Other screens show their title on phones.
   home:boolean;
   // A task that takes the whole phone screen, so the bottom bar is hidden there.
@@ -110,8 +111,6 @@ export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,add
   moreButton:{current:HTMLButtonElement|null};
   moreOpen:boolean;
   setMoreOpen:(open:boolean)=>void;
-  // More is open to show a message, so the bottom bar shows with it even over a task or a keyboard.
-  notice:boolean;
   children:ReactNode;
 }){
   const frame=useRef<HTMLElement>(null),bar=useRef<HTMLElement>(null),more=useRef<HTMLDivElement>(null),keyboard=useKeyboard();
@@ -124,7 +123,7 @@ export default function AppFrame({home,task,title,back,here,busy,itemHeld,go,add
     return()=>document.removeEventListener('pointerdown',dismiss);
   },[moreOpen]);
   const current=(tab:Tab|'more')=>here?.tab===tab?here.exact?'page' as const:'true' as const:undefined;
-  return <header ref={frame} className="app-frame" data-home={home} data-task={task} data-keyboard={keyboard} data-notice={notice}>
+  return <header ref={frame} className="app-frame" data-home={home} data-task={task} data-keyboard={keyboard}>
     <div className="frame-bar">
       {back&&<button type="button" id="screen-back" className="quiet frame-button" aria-label="Back" disabled={back.disabled} onClick={back.run}><Icon name="back"/></button>}
       <a className="brand" href="/"><Rat/><Lettering/></a>

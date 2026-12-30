@@ -1,7 +1,7 @@
 'use client';
 
 import ItemIntake,{type CopyStart,type IntakeStart,type UnclearSave} from './item-intake';
-import SignOut from './sign-out';
+import SignOut, { SignOutFailed } from './sign-out';
 import CollectionManager,{type ManageView} from './collection-manager';
 import CollectionFilter from './collection-filter';
 import ChecklistProgress from './checklist-progress';
@@ -23,7 +23,7 @@ import {routeHref,routeKey,type Extra,type Place,type Route,type Step} from '../
 import {navigation,useBackLayer} from '../lib/use-navigation';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { api, ApiError, checkSession, errorText, readLocationPath, sessionOver, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
+import { api, ApiError, checkSession, errorText, loginLoading, readLocationPath, sessionOver, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
 import CopyDetail from './copy-detail';
 
 const PAGE = 20;
@@ -473,6 +473,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
       // Unsaved work can keep a screen open after its session ends.
       ended:()=>{if(sessionOver())checkSession(true);return sessionOver();},
       rescue:()=>handlers.current.showKeptDraft(),
+      leaving:loginLoading,
     });
     if(extra.search||extra.storageLabel){
       if(placeId(route))setOpening({route,extra});
@@ -482,9 +483,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(route.searching&&!extra.search)setMoveNotice(wordsGone);
     return ()=>navigation.stop();
   },[]);
-  // A failed sign-out opens More, which holds its message, on whatever screen is showing by then.
   const [signOutFailed,setSignOutFailed]=useState(false);
-  useEffect(()=>{if(!menuOpen)setSignOutFailed(false);},[menuOpen]);
   const accountActions=useRef<HTMLDivElement>(null),browseOptions=useRef<HTMLDivElement>(null);
   useBackLayer('menu',accountActions,menuOpen,()=>{setMenuOpen(false);menuButton.current?.focus({preventScroll:true});});
   useBackLayer('filters',browseOptions,phone&&filtersOpen,()=>{setFiltersOpen(false);phoneFilters.current?.focus({preventScroll:true});});
@@ -660,7 +659,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
         heading?.focus();heading?.scrollIntoView({block:'start'});
       }}>Skip to main content</a>
       <AppFrame home={atHome} title={title} back={backControl()} here={here()} busy={busy} itemHeld={itemHeld} go={goTo} addButton={addTab} screenMenu={setScreenMenu}
-        task={listShown?selecting||auditing:intakeVisible&&!settingsPanel&&!detailOpen} moreButton={menuButton} moreOpen={menuOpen} setMoreOpen={setMenuOpen} notice={menuOpen&&signOutFailed}>
+        task={listShown?selecting||auditing:intakeVisible&&!settingsPanel&&!detailOpen} moreButton={menuButton} moreOpen={menuOpen} setMoreOpen={setMenuOpen}>
         <div id="account-actions" ref={accountActions} className="account-actions" data-open={menuOpen}>
           <button id="appearance-control" className="quiet" type="button" aria-expanded={settingsPanel === 'appearance'} aria-controls="appearance-editor" onClick={() => toggleSettings('appearance')}>{settingsPanel === 'appearance' ? 'Close appearance' : 'Appearance'}</button>
           <button id="collection-control" className="quiet" type="button" disabled={busy} aria-expanded={settingsPanel === 'collection'} aria-controls="collection-management" onClick={() => toggleSettings('collection')}>Manage collections</button>
@@ -673,9 +672,14 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
               requestAnimationFrame(()=>toolsPanel.current?.querySelector('summary')?.focus());
             });
           }}>{importing?'Close imports':'Collection tools and imports'}</button>
-          <SignOut failed={()=>{setSignOutFailed(true);setMenuOpen(true);}} />
+          <SignOut failed={()=>{
+            // Pressed in More, so closing the message returns there.
+            if(document.activeElement===document.body&&accountActions.current?.checkVisibility())menuButton.current?.focus({preventScroll:true});
+            setMenuOpen(false);setSignOutFailed(true);
+          }} />
         </div>
       </AppFrame>
+      {signOutFailed&&<SignOutFailed close={()=>setSignOutFailed(false)} />}
       <main className="collection-main">
         <Appearance applied={setAppearanceStyles} open={settingsPanel === 'appearance'} />
         <CollectionManager view={manageView} setView={setManageView} toList={backToManageList} firstRun={firstRun} listed={listedTypes} open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{panelChanged();setCollectionVersion(v=>v+1);}} browse={value=>navigation.open(()=>{chooseCollection(value);setSettingsPanel(null);requestAnimationFrame(()=>collectionHeading.current?.focus());})} browseLocations={()=>navigation.open(()=>{browseLocations();setSettingsPanel(null);})}/>
