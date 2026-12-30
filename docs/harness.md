@@ -2932,3 +2932,31 @@ Chromium, using synthetic records only:
 
 Not run locally: `scripts/test-api.sh`, the Linux Compose lanes and the MCP smoke
 test, which CI runs. No physical phone or iOS testing.
+
+### House Colours app frame · December 29, 2026
+
+RAT-34. The app frame, `frame` theme color, migration 0024, lettering, rat and Archivo.
+All runs used synthetic data, disposable PostgreSQL 17 databases and Chromium on Windows.
+
+- API suite, in four shards that each had their own database: **544 passed**.
+- `npm run lint` and `npm run build` passed. `npm test`: **79 passed, 1 failed**; the
+  failure is the known Windows symlink restriction in `postcss-security.test.mjs`.
+- `tests/app-frame.browser.mjs` (**27 passed**) covers the bars, Back, More, every guard,
+  covered content, the keyboard, safe areas, reduced motion and outside hosts.
+- `tests/look.browser.mjs` (**3 passed**) measures contrast, smallest text, target size and
+  spacing at 412, 800 and 1440px, 100% and 150% text, light, dark and compact density.
+- Passed with no failures: after-save 56, appearance 18, browse-sort 3, bulk-move 16,
+  checklist-intake 4, collection-management 9, first-run 27, groups 3, import 21,
+  item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43, item-page 17,
+  location-audit 25, location-browse 14, screen-history 38, storage-mapping 4.
+- Failing before this change and still failing: inventory 25, collection-authoring 4,
+  collection-copy 4, collection-export 3, barcode 2, custom-browsing 2, movies 1 and
+  operations 1. `theme-transfer` needs a prepared server and was not run.
+- The inventory owner-login case fails now and then: first-time setup can open just after
+  Add is pressed. The unchanged base shows the same race.
+- The existing debug Android app on an Android 17 emulator: system bars, keyboard, Back,
+  More and turning sideways. It showed the top bar covering part of a field when 126px of
+  the page was left; the bar now scrolls away there, and a test covers it.
+
+Not run: the backup and restore script, the Linux install browser file, the Linux
+container web checks, a physical phone, iOS, and WebKit.

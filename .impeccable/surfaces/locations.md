@@ -7,6 +7,11 @@ related_targets: ["apps/web/app/location-actions.tsx","apps/web/app/location-cop
 
 # Locations
 
+RAT-34, implemented for review on 2026-12-29. Places in the app frame opens the index.
+The Back arrow in the top bar replaces All locations and the other Back links. On phones
+a location's More menu sits in the top bar. On a contents check the arrow does the same
+as Close contents check, and the bottom bar is hidden. Every control is at least 48px.
+
 RAT-33, implemented for review on 2026-12-29. Every place shows the total of all
 items inside it at any depth, for example 36 items, plus 2 directly here when both
 matter. Empty means a confirmed zero. A location page shows the same total and runs

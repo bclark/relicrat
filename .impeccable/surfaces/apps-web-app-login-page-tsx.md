@@ -7,6 +7,12 @@ related_targets: ["apps/web/app/login/login-form.tsx","apps/web/app/sign-out.tsx
 
 # Owner access
 
+RAT-34, implemented for review on 2026-12-29. The page keeps its layout and gains the
+approved RelicRat lettering, the rat and Archivo headings. The drawings are part of the
+page and the font is a build file, so signed-out visitors can open nothing new. It
+follows the device's light or dark setting, controls are 48px high, and Sign out is
+under More. These points replace the matching ones below.
+
 Mode: Operate. Ordinary extension of the existing inventory world. User chose
 one owner password with SSH setup. Inherit DESIGN.md and design.json unchanged:
 cool page, white work surface, navy text, cobalt actions, system type and native

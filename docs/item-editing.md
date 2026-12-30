@@ -24,8 +24,8 @@ suggestions and optional catalog-cover behavior use the existing implementation.
 
 **Save changes** uses the existing details endpoint and revision checks. Confirmed
 success returns to reading with Changes saved. Cancel asks before discarding a
-dirty draft. Back to item retains the mounted draft and offers Continue editing.
-Back to collection preserves search, filters, pagination, selection and scroll;
+dirty draft. Back from the editor retains the mounted draft and offers Continue editing.
+Back from the item preserves search, filters, pagination, selection and scroll;
 replacing an item still checks its unsaved/uncertain guard. Drafts are page-local,
 not refresh-safe or offline storage.
 

@@ -76,3 +76,9 @@ wrapping at 1440px and 390px. No theme, save contract or migration changes.
 Implemented for review (RAT-18; renamed and moved under More by RAT-33): Move items here opens this selection
 with the location already chosen. A line says copies already there are not listed.
 Moving or cancelling returns to the location. Review and confirmation are unchanged.
+
+## App frame · 2026-12-29
+
+Implemented for review (RAT-34). Choosing items to move is a whole-screen task: phones
+hide the bottom bar and keep the top bar. Its Back arrow does the same as Cancel
+selection, with the same selection and save rules. The checkbox labels are 48px.
