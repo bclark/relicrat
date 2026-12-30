@@ -99,6 +99,28 @@ and build the new images. Stop web and API before migrating. Run
 `compose up -d --no-build --wait`. If a migration fails, keep the writers
 stopped and inspect it before reopening the app.
 
+### Roll back the frame color
+
+Migration `0024_theme_frame` lets a saved theme name the color of the app frame.
+Install the migration, API and web together, as above. It changes no saved theme.
+
+To return to a release that ends at `0023_note_history`:
+
+1. Make a new offline backup as described above. To keep a frame color you chose,
+   export the theme in Appearance as well.
+2. Stop the writers: `compose stop web api`.
+3. With the newer checkout and `RELICRAT_RELEASE` still selected, run
+   `compose run --rm --no-deps api alembic downgrade 0023_note_history`.
+4. Check out the older commit, export its full SHA as `RELICRAT_RELEASE`, and
+   start its retained API and web images together with
+   `compose up -d --no-build --wait`.
+5. Close or reload every open RelicRat tab.
+
+Only the frame color is lost. Do not skip step 3: once a theme was saved by the newer
+release, the older API cannot read it, and Appearance stays unavailable until the
+downgrade runs. Your collection is not affected. See
+[ADR 0007](decisions/0007-appearance.md#the-frame-color-2026-12-29).
+
 ### Roll back note editing
 
 Migration `0023_note_history` records note changes in the copy edit history.
@@ -111,7 +133,8 @@ To return to a release that ends at `0022_games_setup`:
 1. Make a new offline backup as described above.
 2. Stop the writers: `compose stop web api`.
 3. With the newer checkout and `RELICRAT_RELEASE` still selected, run
-   `compose run --rm --no-deps api alembic downgrade 0022_games_setup`.
+   `compose run --rm --no-deps api alembic downgrade 0022_games_setup`. From a
+   release that includes `0024_theme_frame`, this also removes a saved frame color.
 4. Check out the older commit, export its full SHA as `RELICRAT_RELEASE`, and
    start its retained API and web images together with
    `compose up -d --no-build --wait`.

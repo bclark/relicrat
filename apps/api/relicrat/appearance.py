@@ -19,6 +19,14 @@ class SaveAppearance(Preview):
     expected_revision: int = Field(ge=0, le=2147483646, strict=True)
 
 
+def same_theme(stored, theme: Theme):
+    """A theme that differs only by the frame filled in on reading was not changed."""
+    try:
+        return Theme.model_validate(stored).model_dump() == theme.model_dump()
+    except ValidationError:
+        return False
+
+
 def rendered(theme: Theme):
     return {'theme': theme.model_dump(), 'styles': theme_styles(theme)}
 
@@ -53,7 +61,7 @@ def save_appearance(payload: SaveAppearance, db: Session = Depends(get_db)):
             raise HTTPException(503, 'Appearance settings are unavailable')
         if settings.revision != payload.expected_revision:
             raise HTTPException(409, 'Appearance changed elsewhere. Reload appearance and review your theme.')
-        if settings.theme != payload.theme.model_dump():
+        if not same_theme(settings.theme, payload.theme):
             settings.theme = payload.theme.model_dump()
             settings.revision += 1
         # Serialize before commit; a failed response does not trigger a second write.

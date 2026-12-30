@@ -408,7 +408,7 @@ Omitting it returns all types. The validated exact type condition is combined
 with literal `q` search and applied before limit/offset; ordering, deletion filters
 and owner access are unchanged. Filtering never changes ownership or type.
 
-## Appearance (schema 0008)
+## Appearance (schema 0008, frame color from 0024)
 
 Owner-only `GET /api/v1/appearance` returns `theme`, allowlisted React `styles`,
 `revision`, `default_theme`, `presets`, and the theme JSON `schema` for authoring.
@@ -423,6 +423,10 @@ increments the independent appearance revision only when values change. A stale
 revision returns 409, invalid values/contrast return 422 with a bounded explanation,
 and unavailable/invalid persisted settings return 503. Unknown fields and executable
 styling are rejected. All three endpoints use the same owner/origin gateway boundary.
+
+`theme.colors.frame` may be left out of a request and is always present in a response.
+Saving a theme that differs only by a filled-in frame writes nothing. Saving a frame
+needs migration `0024_theme_frame`.
 
 Previews and applies do not touch inventory, history, catalog or collection setup.
 Unconfirmed writes require reload/review, with no automatic retry. The app uses

@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from relicrat.appearance import SaveAppearance, save_appearance
-from relicrat.theme_values import DEFAULT_THEME, PRESETS
+from relicrat.theme_values import DEFAULT_THEME, PRESETS, STORED_DEFAULT
 from test_copy_details import context
 
 URL = os.getenv('TEST_DATABASE_URL')
@@ -70,7 +70,8 @@ def test_direct_sql_bounds(context):
                   {**DEFAULT_THEME,'colors':{}}, {**DEFAULT_THEME,'colors':{**DEFAULT_THEME['colors'],'page':None}},
                   {**DEFAULT_THEME,'colors':{**DEFAULT_THEME['colors'],'page':'url(secret)'}},
                   {**DEFAULT_THEME,'colors':{**DEFAULT_THEME['colors'],'extra':'#ffffff'}},
-                  {**DEFAULT_THEME,'css':'display:none'}, {**DEFAULT_THEME,'schema_version':True}]
+                  *[{**DEFAULT_THEME,'colors':{**DEFAULT_THEME['colors'],'frame':frame}} for frame in (None, '', 41, '#29483', '#29483E ', 'red', ['#29483E'])],
+                  {**DEFAULT_THEME,'frame':'#29483E'}, {**DEFAULT_THEME,'css':'display:none'}, {**DEFAULT_THEME,'schema_version':True}]
     for theme in bad_themes:
         with pytest.raises(DBAPIError), engine.begin() as db:
             db.execute(text('UPDATE appearance_settings SET theme=CAST(:theme AS jsonb) WHERE id=1'),{'theme':json.dumps(theme)})
@@ -102,3 +103,28 @@ def test_concurrent_theme_apply_only_one_wins(context):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(apply, PRESETS[1:]))
     assert sorted(results) == [1,409]
+
+
+def test_a_filled_in_frame_is_not_a_change_and_a_chosen_one_is(context):
+    api, engine, _ = context
+    def stored():
+        with engine.connect() as db:
+            return tuple(db.execute(text('SELECT theme,revision,xmin::text FROM appearance_settings WHERE id=1')).one())
+    old = {**PRESETS[2], 'name': 'Mine', 'colors': {key: value for key, value in PRESETS[2]['colors'].items() if key != 'frame'}}
+    for theme in (STORED_DEFAULT, old):
+        with engine.begin() as db:
+            db.execute(text('UPDATE appearance_settings SET theme=CAST(:theme AS jsonb),revision=4 WHERE id=1'), {'theme': json.dumps(theme)})
+        before = stored()
+        read = api.get(BASE).json()
+        assert read['revision'] == 4 and read['theme']['colors']['frame'] and stored() == before
+        # Neither the complete theme nor an older file of it writes anything.
+        for same in (read['theme'], theme):
+            assert api.post(BASE, json={'theme': same, 'expected_revision': 4}).json()['revision'] == 4
+        assert stored() == before
+        chosen = {**read['theme'], 'colors': {**read['theme']['colors'], 'frame': '#334455'}}
+        saved = api.post(BASE, json={'theme': chosen, 'expected_revision': 4}).json()
+        assert saved['revision'] == 5 and saved['theme'] == chosen and saved['styles']['--frame'] == '#334455'
+        assert stored()[:2] == (chosen, 5)
+        assert api.post(BASE, json={'theme': read['theme'], 'expected_revision': 4}).status_code == 409
+        restored = api.post(BASE, json={'theme': api.get(BASE).json()['default_theme'], 'expected_revision': 5}).json()
+        assert restored['revision'] == 6 and restored['theme'] == DEFAULT_THEME == stored()[0]

@@ -13,7 +13,8 @@ inspired by technical drawing labels.
 
 Blueprint uses theme schema version 1. System fonts may look different across
 devices. The [authoring guide](../AUTHORING-PROMPT.md) describes the supported
-fields and contrast requirements.
+fields and contrast requirements. The file names no frame color, so RelicRat fills one
+in from its page color.
 
 See Blueprint applied on a synthetic install in the [desktop screenshot](blueprint-desktop.png)
 and [phone screenshot](blueprint-phone.png).
