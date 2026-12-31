@@ -3026,11 +3026,19 @@ Chromium on Windows.
   order, places with one name, the rejected combinations and unchanged older answers.
 - `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
   case failed.
-- `tests/item-lists.browser.mjs` (**15 passed**) covers the chips, the sheet and its Back,
+- `tests/item-lists.browser.mjs` (**28 passed**) covers the chips, the sheet and its Back,
   growing lists, failed reads, a list that changes meanwhile, old addresses and Back from
-  far down.
-- At 412x915 the first item starts at 202px and seven whole rows show, or six under a
-  group heading, in light and dark.
+  far down. After review it also covers a slow or failed start of a selection, headings
+  while their counts are slow or fail, checks of a list that changed on another device,
+  keyboard focus in light and dark, and turning the phone.
+- At 412x915 the first item starts at 202px and seven whole rows show. Grouped comics show
+  six or seven with three or more issues in each series, and four, with the title of the
+  fifth, when every series has one issue.
+- Reading a whole loaded list again, on loopback: 2,000 items took 0.6–0.7 seconds in 21
+  reads (1.5 MB), and 5,000 took 1.6 seconds in 52 reads (3.9 MB). At a quarter of the
+  processor's speed that was 0.8 and 2.2 seconds, and 1.1 and 3.6 when an item had been
+  added. The reader's row stayed where it was. The reads follow each other, so a slow
+  connection adds its delay to each one.
 - 5,200 items in 445 nested places: 17 list and heading reads took 13–55 ms at the median
   and at most 70 ms at the 95th percentile, over 25 reads each. No index was added.
 - Chromium at a quarter of its speed scrolled through 5,000 items without a gap or
@@ -3040,7 +3048,9 @@ Chromium on Windows.
   bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
   import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
   item-page 17, location-audit 25, location-browse 14, look 3, screen-history 38,
-  storage-mapping 4.
+  storage-mapping 4. After the review fixes all of these passed again except
+  the three item-intake files, which did not run again; app-frame and appearance passed
+  five times each on fresh databases.
 - The eight files that fail on the base still fail, in the same cases. Two inventory cases,
   a kept phone edit draft and a renamed matched edition, fail now and then on both.
 

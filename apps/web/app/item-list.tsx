@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef} from 'react';
+import {useEffect,useLayoutEffect,useRef} from 'react';
 import CollectionRows from './collection-rows';
 import type {Group,ItemRead} from '../lib/item-list';
 import type {CollectionTypes,InventoryCopy} from '../lib/inventory-client';
@@ -15,10 +15,27 @@ export function groupNames(groups:Group[],by:Grouping,unknown:string){
   const text=(group:Group)=>JSON.stringify([group.label,group.path]),times=new Map<string,number>();
   for(const group of groups)times.set(text(group),(times.get(text(group))||0)+1);
   return (id:string|null,known?:Group,loadedName?:string|null)=>({
-    name:id===null?by==='place'?'No place yet':unknown:known?.label||loadedName||(by==='place'?'Location assigned':id),
+    // Until its heading is read, a place has the name on its items, and a series or an artist is its own name.
+    name:id===null?by==='place'?'No place yet':unknown:known?.label||(by==='place'?loadedName||'Location assigned':id),
     inside:known?.path&&known.path.length>1?'In '+known.path.slice(0,-1).join(' / '):'',
     code:id&&known&&by==='place'&&times.get(text(known))!>1?'Code '+id.slice(0,8):'',
   });
+}
+
+const rowOf=(item:InventoryCopy)=>document.getElementById('copy-row-'+item.id);
+// The row that says where the reader is. Rows that moved the same way as most of those on screen did not move themselves.
+function placeIn(old:InventoryCopy[],items:InventoryCopy[]){
+  let from=0,to=old.length;
+  // The items follow each other down the page, so the first one on screen is found by halving.
+  while(from<to){const middle=from+to>>1,box=rowOf(old[middle])?.getBoundingClientRect();if(!box?.height)return null;if(box.bottom>0)to=middle;else from=middle+1;}
+  const at=new Map(items.map((item,index)=>[item.id,index])),stayed:{id:string;top:number;shift:number}[]=[],times=new Map<number,number>();
+  for(let index=from;index<old.length;index++){
+    const top=rowOf(old[index])!.getBoundingClientRect().top;if(top>window.innerHeight)break;
+    const next=at.get(old[index].id);if(next===undefined)continue;
+    const shift=next-index;stayed.push({id:old[index].id,top,shift});times.set(shift,(times.get(shift)||0)+1);
+  }
+  const most=Math.max(...times.values());
+  return stayed.find(row=>times.get(row.shift)===most)||null;
 }
 
 // A list that grows as it is scrolled. A grouped one has a heading before each group's items.
@@ -28,6 +45,21 @@ export default function ItemList({list,by,groups,unknown,openGroup,busy,selected
 }){
   const {items,more,adding,settled,error,loadMore}=list;
   const end=useRef<HTMLDivElement>(null),pressed=useRef(0);
+  // Changes above the reader must not move what they are looking at. At the top of the page there is nothing above.
+  const before=useRef(items),mark=useRef<ReturnType<typeof placeIn>>(null),held=useRef<string|undefined>(undefined);
+  if(before.current!==items&&typeof window!=='undefined'){
+    mark.current=window.scrollY>0?placeIn(before.current,items):null;
+    held.current=document.activeElement?.closest('.item-list .copy-row')?.id;
+  }
+  useLayoutEffect(()=>{
+    before.current=items;
+    const was=mark.current,row=was&&document.getElementById('copy-row-'+was.id);mark.current=null;
+    const by=row?row.getBoundingClientRect().top-was.top:0;
+    if(Math.abs(by)>=1)window.scrollBy({top:by,behavior:'instant'});
+    // The focused item is gone, so the keyboard goes on from the row that stayed.
+    if(held.current&&!document.getElementById(held.current))row?.focus({preventScroll:true});
+    held.current=undefined;
+  },[items]);
   const load=useRef(loadMore);
   useEffect(()=>{load.current=loadMore;});
   // Watched again after each read, because the end may still be in view. A failed read waits for Try again.

@@ -6,10 +6,11 @@ import {keptUntilClosed,useBackLayer,useLeaveCheck} from '../lib/use-navigation'
 import type {Step} from '../lib/navigation';
 import {copyCodes,api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
+// `waiting` means `items` are rows from the list before, shown until this page is read. None of them can be chosen.
 // `startAt` is a location's path, outermost first, chosen as the destination before copies are.
-type Props={cancel:MutableRefObject<(()=>void)|null>;replaced:(next:Step)=>boolean;startAt?:Location[];active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
+type Props={cancel:MutableRefObject<(()=>void)|null>;replaced:(next:Step)=>boolean;startAt?:Location[];active:boolean;items:InventoryCopy[];waiting?:boolean;busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
 
-export default function BulkMoveCopies({cancel,replaced,startAt=[],active,items:listed,busy,runSave,types,selected,open,reload,close,done}:Props){
+export default function BulkMoveCopies({cancel,replaced,startAt=[],active,items:listed,waiting=false,busy,runSave,types,selected,open,reload,close,done}:Props){
  const id=useId(),reviewDialog=useRef<HTMLDialogElement>(null);
  const selectionHeading=useRef<HTMLHeadingElement>(null),reviewHeading=useRef<HTMLHeadingElement>(null),errorMessage=useRef<HTMLParagraphElement>(null);
  const [picked,setCopies]=useState<InventoryCopy[]>([]);
@@ -62,7 +63,7 @@ export default function BulkMoveCopies({cancel,replaced,startAt=[],active,items:
   while(parent&&!seen.has(parent)){seen.add(parent);const ancestor=locations.find(l=>l.id===parent);if(!ancestor){names.unshift('…');break;}names.unshift(ancestor.name);parent=ancestor.parent_id;}
   return names.join(' / ');
  }
- function toggle(copy:InventoryCopy){setCopies(old=>old.some(c=>c.id===copy.id)?old.filter(c=>c.id!==copy.id):[...old,copy]);setError('');}
+ function toggle(copy:InventoryCopy){if(waiting)return;setCopies(old=>old.some(c=>c.id===copy.id)?old.filter(c=>c.id!==copy.id):[...old,copy]);setError('');}
  async function startReview(){
   const controller=new AbortController();pathRead.current=controller;setChecking(true);setError('');
   try{
@@ -106,9 +107,9 @@ export default function BulkMoveCopies({cancel,replaced,startAt=[],active,items:
   {!review?<>
    <div className="bulk-move-actions"><h3 ref={selectionHeading} tabIndex={-1}>{copies.length} {copies.length===1?'copy':'copies'} selected</h3><button type="button" disabled={busy} onClick={cancelSelection}>Cancel selection</button></div>
    <p>Select individual copies on this page. Changing the search, filters or page clears the selection.</p>
-   <div className="bulk-move-actions"><button type="button" disabled={locked||copies.length===items.length} onClick={()=>setCopies(items)}>Select all copies on this page</button><button type="button" disabled={locked||!copies.length} onClick={()=>setCopies([])}>Clear selection</button></div>
+   <div className="bulk-move-actions"><button type="button" disabled={locked||waiting||copies.length===items.length} onClick={()=>setCopies(items)}>Select all copies on this page</button><button type="button" disabled={locked||!copies.length} onClick={()=>setCopies([])}>Clear selection</button></div>
    {started&&destination===started.id&&<p>{items.length?`Copies already in ${started.name} are not listed.`:`Every copy on this page is already in ${started.name}. Try another page or search for a copy.`}</p>}
-   <CollectionRows items={items} busy={locked} selected={selected} open={open} types={types} selection={{ids,toggle}}/>
+   <CollectionRows items={items} busy={locked||waiting} selected={selected} open={open} types={types} selection={{ids,toggle}}/>
    <label htmlFor={id+'-destination'}>Move selected copies to</label>
    <select id={id+'-destination'} value={destination} disabled={locked||loading||!!readError} onChange={e=>setDestination(e.target.value)}><option value="">Choose a box or shelf</option>{locations.map(place=><option key={place.id} value={place.id}>{path(place)}</option>)}</select>
    {loading&&<p role="status">Loading destinations…</p>}

@@ -23,7 +23,7 @@ import LocationAudit from './location-audit';
 import AppFrame,{type Back,type Here,type Tab} from './app-frame';
 import {groupCode,routeHref,routeKey,type Extra,type Mode,type Place,type Route,type Step} from '../lib/navigation';
 import {navigation,useBackLayer} from '../lib/use-navigation';
-import {useCollectionCounts,useGroups,useItemList} from '../lib/item-list';
+import {PAGE,useCollectionCounts,useGroups,useItemList} from '../lib/item-list';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api, ApiError, checkSession, errorText, loginLoading, readLocationPath, sessionOver, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
@@ -577,19 +577,23 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const [groupNamed,setGroupNamed]=useState<{code:string;id:string|null}|null>(null);
   const opened=groupCodeOpen&&groupNamed?.code===groupCodeOpen?groupNamed:null;
   const groupPart=opened?groupBy==='place'?wordFilter+typeOnly+placeFilter(opened.id||'unassigned'):`${filters}&group=${encodeURIComponent(opened.id||'')}`:filters+(groupBy?`&group_order=${groupBy}`:'');
-  const list=useItemList({path:groupPart+copySort,page:grows?undefined:page,refresh,off:listOff||!!groupCodeOpen&&!opened});
-  const {items,more,loading,error:listError}=list;
+  const list=useItemList({path:groupPart+copySort,page:grows?undefined:page,refresh,off:listOff||!!groupCodeOpen&&!opened,covered:!listShown});
+  const {items,more,loading,error:listError}=list,numbersRefresh=refresh+list.checks;
+  // Choosing items to move keeps the rows that were on screen, unselectable, until its own page has been read.
+  const browsed=useRef({of:'',items});
+  useEffect(()=>{if(grows&&items.length)browsed.current={of:filters+copySort,items};});
+  const waitingRows=phone&&selecting&&!page&&!items.length&&(loading||!!listError)&&browsed.current.of===filters+copySort?browsed.current.items.slice(0,PAGE):[];
   const lastGroup=groupBy&&items.length?groupOf(items[items.length-1],groupBy):undefined;
-  const headings=useGroups(groupBy&&!selecting&&!listOff?(groupBy==='place'?'&group_by=place':'')+filters:null,refresh,
+  const headings=useGroups(groupBy&&!selecting&&!listOff?(groupBy==='place'?'&group_by=place':'')+filters:null,numbersRefresh,
     found=>groupCodeOpen?found.some(group=>groupCode(group.id)===groupCodeOpen):lastGroup===undefined||found.some(group=>group.id===lastGroup));
   const openedGroup=groupCodeOpen?headings.groups.find(group=>groupCode(group.id)===groupCodeOpen):undefined;
   useEffect(()=>{if(openedGroup&&groupNamed?.code!==groupCodeOpen)setGroupNamed({code:groupCodeOpen,id:openedGroup.id});},[openedGroup,groupNamed,groupCodeOpen]);
-  const chips=useCollectionCounts(phone&&!locationBrowse&&!listOff?wordFilter+storagePart:null,refresh);
+  const chips=useCollectionCounts(phone&&!locationBrowse&&!listOff?wordFilter+storagePart:null,numbersRefresh);
   // A collection with nothing in it has nothing to search, sort or select.
   const [emptyGroups,setEmptyGroups]=useState('');
   const nothingHere=!locationBrowse&&!query&&!storageFilter&&!importBatchId&&!selecting&&!groupPlace.code
     &&(grouped?emptyGroups===filters:!listOff&&!loading&&!listError&&!page&&!items.length);
-  useEffect(()=>{if(!phone)setFiltersOpen(false);},[phone]);
+  useEffect(()=>{if(phone||!filtersOpen)return;setFiltersOpen(false);collectionHeading.current?.focus({preventScroll:true});},[phone,filtersOpen]);
 
   function search(event: FormEvent) {
     event.preventDefault();
@@ -835,14 +839,16 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
             {!!groupCodeOpen&&groupScope}
             {!groupCodeOpen&&headings.error&&<p className="error" role="alert">The number of items in each group could not be loaded. {headings.error} <button type="button" className="text-button" onClick={headings.retry}>Try again</button></p>}
             <div role="status" className={`result-status${grows&&!locationBrowse?' heard-only':''}`}>{loading||groupWaits ? 'Loading items…' : listError ? 'Items unavailable' : grows ? `${more?'First ':''}${items.length} ${items.length===1?'item':'items'}${currentLocation?' directly here':''}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}${currentLocation?' directly here':''}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
-            {groupLost?null:listError&&!items.length ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={list.retry}>Try again</button></p>
-              : loading||groupWaits ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
-              : items.length === 0 && currentLocation && (grows||!page) ? <LocationEmpty location={currentLocation} read={locationCounts} query={query}/>
-              : items.length === 0 ? <div className="empty"><h3>{page&&!grows ? 'No more items on this page' : query || storageFilter ? 'Nothing matches' : locationBrowse ? 'No unassigned items' : typeFilter || customCollectionId || importBatchId ? 'Nothing here yet' : 'No items yet'}</h3><p>{page&&!grows ? 'Go back to the previous page.' : query && storageFilter ? `Clear the search, or look outside ${storageLabel&&storageFilter!=='unassigned'?storageLabel:'the chosen place'}, to see more items.` : query ? 'Clear the search to see more items.' : storageFilter ? 'Choose another place to see more items.' : locationBrowse ? 'Items without a location appear here.' : importBatchId ? 'There are no items from this import here.' : typeFilter || customCollectionId ? 'Add an item to start this collection.' : 'Add an item to start your collection.'}</p></div>
-              : selecting?<BulkMoveCopies cancel={cancelMove} replaced={selectionReplaced} startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
-              : grows?<ItemList list={list} by={groupCodeOpen?'':groupBy} groups={headings.groups} unknown={unknownGroup} openGroup={openGroup} types={types} busy={busy} selected={selected} open={openCopy}/>
+            {!!waitingRows.length&&!!listError&&<p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={list.retry}>Try again</button></p>}
+            {groupLost?null:!waitingRows.length&&listError&&!items.length ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={list.retry}>Try again</button></p>
+              : !waitingRows.length&&(loading||groupWaits) ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
+              : !waitingRows.length&&items.length === 0 && currentLocation && (grows||!page) ? <LocationEmpty location={currentLocation} read={locationCounts} query={query}/>
+              : !waitingRows.length&&items.length === 0 ? <div className="empty"><h3>{page&&!grows ? 'No more items on this page' : query || storageFilter ? 'Nothing matches' : locationBrowse ? 'No unassigned items' : typeFilter || customCollectionId || importBatchId ? 'Nothing here yet' : 'No items yet'}</h3><p>{page&&!grows ? 'Go back to the previous page.' : query && storageFilter ? `Clear the search, or look outside ${storageLabel&&storageFilter!=='unassigned'?storageLabel:'the chosen place'}, to see more items.` : query ? 'Clear the search to see more items.' : storageFilter ? 'Choose another place to see more items.' : locationBrowse ? 'Items without a location appear here.' : importBatchId ? 'There are no items from this import here.' : typeFilter || customCollectionId ? 'Add an item to start this collection.' : 'Add an item to start your collection.'}</p></div>
+              : selecting?<BulkMoveCopies cancel={cancelMove} replaced={selectionReplaced} startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={waitingRows.length?waitingRows:items} waiting={!!waitingRows.length} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
+              : grows?<ItemList key={groupPart+copySort} list={list} by={groupCodeOpen?'':groupBy} groups={headings.groups} unknown={unknownGroup} openGroup={openGroup} types={types} busy={busy} selected={selected} open={openCopy}/>
               : <CollectionRows paged={page>0||more} groupByType={!activeSort} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 
+            {grows&&<p role="status" className="list-news">{list.news&&!listError&&'The list changed and is up to date now.'}</p>}
             {!grows&&<nav className="pagination" data-single-page={page===0&&!more} aria-label="Inventory pages"><button disabled={busy || loading || page === 0} onClick={() => navigation.open(() => setPage(value => value - 1))}>Previous</button><span>Page {page + 1}</span><button disabled={busy || loading || !!listError || !more} onClick={() => navigation.open(() => setPage(value => value + 1))}>Next</button></nav>}
             </>}
             {customCollectionId&&checklistFirst!==customCollectionId&&checklist}
@@ -861,7 +867,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
         {!locationBrowse&&<div><StorageFilter title="Place" value={storageFilter} name={storageLabel} change={choosePlace} busy={busy} refresh={refresh}/></div>}
         <div><p className="list-options-label" aria-hidden="true">Show as</p>{viewControls}</div>
         {customCollectionId&&<button type="button" onClick={()=>{setFiltersOpen(false);setChecklistFirst(customCollectionId);requestAnimationFrame(()=>{const part=document.getElementById('list-checklist');part?.focus({preventScroll:true});part?.scrollIntoView({block:'start'});});}}>Show checklist progress</button>}
-        {!selecting&&<button type="button" disabled={busy||!!listError||!items.length} onClick={startSelecting}>Select items to move</button>}
+        {!selecting&&<button type="button" disabled={busy||!items.length} onClick={startSelecting}>Select items to move</button>}
       </ListOptions>}
     </div>
   );

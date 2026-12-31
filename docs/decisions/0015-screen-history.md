@@ -33,7 +33,9 @@ Phone lists grow instead of having pages (RAT-36), so they never write `page`,
 `groups` or `groupitems`. An older address that has them opens the same list from its
 start. `page` remains on wide windows and while choosing items to move. A growing list
 keeps what it has loaded in memory, for the last eight lists, so that Back finds the same
-position far down. A reload starts at the top with the same filters.
+position far down. A reload starts at the top with the same filters. A list shown again
+this way is read again in full. [DESIGN.md](../../DESIGN.md) (Phone lists) says when else
+that happens and how long a list can be out of date.
 
 - Addresses hold screen names, IDs and these settings only. Titles, notes, search
   words, group names and location names never go in one. `group` is a short code

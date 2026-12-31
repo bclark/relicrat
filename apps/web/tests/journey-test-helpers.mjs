@@ -113,8 +113,11 @@ export async function pressSearch(scope){
 const optionsSheet=page=>page.getByRole('dialog',{name:'Options',exact:true});
 // On a phone, sort, grouping, place, List or Covers and choosing items to move are all in one sheet.
 export async function openOptions(page){
- await page.locator('.list-options-button:visible,.browse-toolbar:visible').first().waitFor();
- if(!await optionsSheet(page).isVisible()&&await page.locator('.list-options-button').isVisible()){await page.locator('.list-options-button').click();await optionsSheet(page).waitFor();}
+ // Right after a resize the controls of the other width are still there for a moment, so wait for the ones of this width.
+ const phone=await page.evaluate(()=>matchMedia('(max-width:760px)').matches),button=page.locator('.list-options-button');
+ if(!phone){await button.waitFor({state:'detached'});await page.locator('.browse-toolbar').waitFor();return;}
+ await page.locator('.browse-toolbar').waitFor({state:'detached'});await button.waitFor();
+ if(!await optionsSheet(page).isVisible()){await button.click();await optionsSheet(page).waitFor();}
 }
 export async function closeOptions(page){
  const sheet=optionsSheet(page);if(!await sheet.isVisible())return;

@@ -187,7 +187,7 @@ test('choosing items to move keeps the search, place and groups, and returns to 
  const list=page.url();await startMoving(page);await page.getByRole('region',{name:'Move selected copies',exact:true}).waitFor();assert.equal(await page.evaluate(()=>scrollY),0);
  assert.equal(await page.locator('#query').inputValue(),'Harbour');assert.equal(await rows(page).count(),5);await page.getByRole('button',{name:'Cancel selection',exact:true}).tap();await end(page,5).waitFor();assert.equal(page.url(),list);assert.equal(await page.locator('#query').inputValue(),'Harbour');assert.equal(await page.locator('.list-group').count(),4-1);
  // And after a move.
- await startMoving(page);const id=(await ids(page))[0];await page.locator('li',{has:page.locator('#copy-row-'+id)}).getByRole('checkbox').check();await page.getByLabel('Move selected copies to',{exact:true}).selectOption(seed.shelf.id);
+ await startMoving(page);await page.locator('.copy-select-control input:enabled').first().waitFor();const id=(await ids(page))[0];await page.locator('li',{has:page.locator('#copy-row-'+id)}).getByRole('checkbox').check();await page.getByLabel('Move selected copies to',{exact:true}).selectOption(seed.shelf.id);
  await page.getByRole('button',{name:'Review move',exact:true}).tap();await page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true}).check();await page.getByRole('button',{name:'Move 1 copy',exact:true}).tap();
  await page.getByText(/^Moved 1 copy to/).first().waitFor();await end(page,5).waitFor();assert.equal(page.url(),list);assert.equal((await get('inventory/'+id)).storage_location_id,seed.shelf.id);
  // Choosing starts at the top of the list, and Cancel returns to where Options was pressed.
@@ -199,4 +199,167 @@ test('a wide window keeps its pages and controls, with the bigger photos and the
  for(const name of ['Search','List','Covers','Select items to move','Next'])assert.equal(await page.getByRole('button',{name,exact:true}).isVisible(),true,name);assert.equal(await page.locator('.list-options-button,.list-chip').count(),0);
  assert.equal((await page.locator('.copy-thumbnail').first().boundingBox()).width,72);
  await page.getByLabel('Browse view').selectOption('place');await page.getByRole('button',{name:/^Long room \/ Shelf \/ Box 1/}).click();await page.locator('.collection-group-members .copy-row').nth(1).waitFor();
+});
+
+// Items of their own in a place of their own. `late` moves this page's clock on, so a list counts as older.
+async function room(t,{count=90,sort='title',name='Tide'}={}){
+ const it=await phone(t),{post,get,page}=it,tag=name+' '+Math.random().toString(36).slice(2,7),place=await post('storage-locations',{name:tag});
+ const add=async title=>{const item=await post('inventory',{title,collection_type:'other'});await put(item,place.id);return item;};
+ const put=async(item,to)=>{const now=await get('inventory/'+item.id);await post(`inventory/${item.id}/location`,{storage_location_id:to,expected_storage_revision:now.storage_revision});};
+ const rename=async(item,title)=>{const now=await get('inventory/'+item.id);await post(`inventory/${item.id}/details`,{title,edition_label:null,expected_details_revision:now.details_revision,expected_identification_revision:now.identification_revision});};
+ const items=[];for(let n=0;n<count;n+=10)items.push(...await Promise.all(Array.from({length:Math.min(10,count-n)},(_,at)=>add(`${tag} ${String(n+at).padStart(3,'0')}`))));
+ await page.addInitScript(()=>{const real=Date.now.bind(Date);window.later=0;Date.now=()=>real()+window.later;});
+ const query=`sort=${sort}&storage_location_id=${place.id}`,address=`/?screen=items&storage=${place.id}&sort=${sort}`;
+ return {...it,tag,place,items,add,put,rename,address,all:()=>whole(get,query),late:seconds=>page.evaluate(ms=>{window.later+=ms;},seconds*1000),
+  back:()=>page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange'))),news:page.locator('.list-news',{hasText:'The list changed and is up to date now.'})};
+}
+const same=(page,wanted)=>page.waitForFunction(wanted=>{const all=[...document.querySelectorAll('.copy-row')].map(row=>row.id.slice(9));return all.length===wanted.length&&all.every((id,at)=>id===wanted[at]);},wanted);
+const topOf=(page,id)=>page.locator('#copy-row-'+id).evaluate(row=>row.getBoundingClientRect().top);
+
+test('choosing items keeps the loaded rows, unselectable, while its page is read and when that read fails',async t=>{
+ const {page,go,get}=await phone(t);await go('/?screen=items&sort=title');const shown=(await ids(page)).slice(0,20),first=await whole(get,'sort=title');let mode='slow',release;
+ await page.route('**/api/v1/inventory?limit=21&**',async route=>{if(mode==='slow')await new Promise(resolve=>{release=resolve;});if(mode==='fail')return route.fulfill({status:503,json:{detail:'Synthetic outage'}});await route.continue().catch(()=>{});});
+ // No moment without rows, looked at on every frame.
+ await page.evaluate(()=>{window.fewest=1e9;const look=()=>{window.fewest=Math.min(window.fewest,document.querySelectorAll('.copy-row').length);window.looking=requestAnimationFrame(look);};look();});
+ const boxes=page.locator('.copy-select-control input'),region=page.getByRole('region',{name:'Move selected copies',exact:true});
+ await startMoving(page);await region.waitFor();for(let n=0;n<50&&!release;n++)await page.waitForTimeout(40);
+ assert.deepEqual(await ids(page),shown);assert.equal(await boxes.count(),20);assert.equal(await page.locator('.copy-select-control input:enabled').count(),0);assert.equal(await region.locator('.copy-row:enabled').count(),0);
+ assert.equal(await page.getByRole('button',{name:'Select all copies on this page',exact:true}).isDisabled(),true);await page.getByText('Loading items…',{exact:true}).waitFor();
+ // Pressing a row all the same chooses nothing, and the row under the press does not move when the page arrives.
+ const top=await topOf(page,shown[2]);await boxes.nth(2).dispatchEvent('click');await boxes.nth(2).tap({force:true});
+ // A row that changed place meanwhile: what can be chosen is what the page of the selection says.
+ mode='open';release();await page.locator('.copy-select-control input:enabled').first().waitFor();assert.deepEqual(await ids(page),first.slice(0,20));assert.equal(await topOf(page,shown[2]),top);
+ await page.getByRole('heading',{name:'0 copies selected',exact:true}).waitFor();await boxes.nth(2).check();await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Cancel selection',exact:true}).tap();await page.locator('.list-options-button').waitFor();assert.ok(await page.evaluate(()=>window.fewest)>=20,'the rows never went away');
+ // A failed read says so and keeps the rows. Both Cancel and Try again work.
+ mode='fail';await startMoving(page);const alert=page.getByRole('alert').filter({hasText:'Synthetic outage'});await alert.waitFor();assert.deepEqual(await ids(page),shown);assert.equal(await page.locator('.copy-select-control input:enabled').count(),0);
+ await page.getByRole('button',{name:'Cancel selection',exact:true}).tap();await page.locator('.list-options-button:focus').waitFor();await startMoving(page);await alert.waitFor();
+ mode='open';await alert.getByRole('button',{name:'Try again',exact:true}).tap();await page.locator('.copy-select-control input:enabled').first().waitFor();assert.equal(await alert.count(),0);assert.deepEqual(await ids(page),shown);
+});
+
+test('a page of the selection that differs from the kept rows is the one that can be chosen from',async t=>{
+ const {page,go,address,items,put}=await room(t,{count:30});await go(address);let release;
+ await page.route('**/api/v1/inventory?limit=21&**',async route=>{await new Promise(resolve=>{release=resolve;});await route.continue();});
+ await put(items[0],null);await startMoving(page);for(let n=0;n<50&&!release;n++)await page.waitForTimeout(40);assert.equal((await ids(page))[0],items[0].id,'the kept row');await page.locator('.copy-select-control input').first().dispatchEvent('click');
+ release();await page.locator('.copy-select-control input:enabled').first().waitFor();assert.deepEqual(await ids(page),items.slice(1,21).map(item=>item.id));await page.getByRole('heading',{name:'0 copies selected',exact:true}).waitFor();
+});
+
+test('a series or artist heading never shows the name of a place, while its count is slow or fails',async t=>{
+ const {page,go,get,post}=await phone(t),place=await post('storage-locations',{name:'Heading box'});
+ for(const item of (await get('inventory?q=Lantern%20000&limit=5')).filter(item=>item.collection_type==='comic'))await post(`inventory/${item.id}/location`,{storage_location_id:place.id,expected_storage_revision:item.storage_revision});
+ let mode='slow';const waiting=[];
+ await page.route('**/api/v1/collection-groups?**',async route=>{if(/split_custom/.test(route.request().url()))return route.continue();if(mode==='slow')await new Promise(resolve=>waiting.push(resolve));return mode==='open'?route.continue().catch(()=>{}):route.fulfill({status:503,json:{detail:'Synthetic outage'}}).catch(()=>{});});
+ const lists=[['/?screen=items&collection=comic','Lantern 000'],['/?screen=items&collection=record&show=groups','Tideline']];
+ for(const [address,name] of lists)for(const way of ['slow','fail']){
+  mode=way;await go(address).catch(()=>{});await rows(page).first().waitFor();await page.getByRole('heading',{name,exact:true}).waitFor();
+  if(way==='fail')await page.getByRole('alert').filter({hasText:'The number of items in each group could not be loaded.'}).waitFor();
+  const stored=await rows(page).first().locator('.copy-location[data-placed=true]').innerText();assert.equal(await page.locator('.list-group',{hasText:stored}).count(),0);assert.equal(await page.locator('.list-group-count').count(),0);
+  await page.locator('.list-group button',{hasText:name}).tap();await page.waitForFunction(name=>document.querySelector('#list-group-title')?.innerText===name,name);assert.equal(await page.locator('.list-scope',{hasText:'item'}).count(),0);
+  await rows(page).first().waitFor();assert.equal(await page.locator('#list-group-title').innerText(),name);
+ }
+ // A place still has its own name at once.
+ mode='fail';await go('/?screen=items&collection=record&show=place');await page.getByRole('heading',{name:'Box 1',exact:true}).first().waitFor();
+ mode='open';for(const resolve of waiting)resolve();await go('/?screen=items&collection=comic');await page.getByRole('heading',{name:'Lantern 000 1 item',exact:true}).waitFor();
+});
+
+test('one item replaced by another before the last one read is found when more is loaded a minute later',async t=>{
+ const {page,go,get,address,items,put,add,tag,late,all,news}=await room(t);await go(address);assert.equal(await rows(page).count(),40);
+ // As many leave as arrive, before the item that the next read starts from.
+ await put(items[3],null);const arrived=await add(tag+' 004b');await late(61);
+ const wanted=rows(page).nth(20),id=(await wanted.getAttribute('id')).slice(9);await wanted.scrollIntoViewIfNeeded();
+ await toEnd(page,90);const expected=await all();assert.deepEqual(await ids(page),expected);assert.ok(expected.includes(arrived.id)&&!expected.includes(items[3].id));
+ assert.equal(new Set(expected).size,90);assert.ok(expected.includes(id));assert.equal(await news.count(),1);await news.waitFor({state:'detached',timeout:9000});
+});
+
+test('items that change order before the last one read are found, and an unchanged list says nothing and reads no more than it needs',async t=>{
+ const {page,go,address,items,rename,tag,late,all,news}=await room(t);const reads=[];page.on('request',request=>{const url=new URL(request.url());if(url.pathname==='/api/v1/inventory')reads.push(url.searchParams.get('offset'));});
+ await go(address);reads.length=0;await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));await page.waitForFunction(()=>document.querySelectorAll('.copy-row').length>=80);assert.equal(reads[0],'39','a list that was read just now is not read again');
+ await go(address);reads.length=0;await late(61);await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));await page.waitForFunction(()=>document.querySelectorAll('.copy-row').length>=80);assert.equal(reads[0],'0');await page.waitForTimeout(300);assert.equal(await news.count(),0,'nothing changed');
+ await go(address);await rename(items[5],tag+' 012b');await late(61);await toEnd(page,90);assert.deepEqual(await ids(page),await all());assert.equal(await news.count(),1);assert.equal(await page.locator('#copy-row-'+items[5].id+' strong').innerText(),tag+' 012b');
+});
+
+test('returning to the app reads the list again, keeps the reader where they were, and waits for a finger',async t=>{
+ const {page,context,go,address,items,put,add,tag,late,all,back,news}=await room(t);const reads=[];page.on('request',request=>{const url=new URL(request.url());if(url.pathname==='/api/v1/inventory')reads.push(url.searchParams.get('offset'));});
+ await go(address);await toEnd(page,90);await page.locator('#copy-row-'+items[50].id).evaluate(row=>row.scrollIntoView({block:'center'}));await page.waitForTimeout(400);
+ // Checked moments ago.
+ reads.length=0;await back();await page.waitForTimeout(400);assert.deepEqual(reads,[]);
+ await put(items[3],null);await put(items[8],null);await add(tag+' 004b');await late(11);const top=await topOf(page,items[50].id);
+ // A finger is on the page when the answer comes.
+ const cdp=await context.newCDPSession(page),box=await page.locator('#copy-row-'+items[50].id).boundingBox(),answered=page.waitForResponse(response=>/inventory\?.*offset=0/.test(response.url()));
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:200,y:box.y+20}]});await back();await answered;await page.waitForTimeout(700);assert.ok((await ids(page)).includes(items[3].id),'nothing changes under the finger');assert.equal(await news.count(),0);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});const expected=await all();await same(page,expected);
+ assert.ok(Math.abs(await topOf(page,items[50].id)-top)<2,`${top} became ${await topOf(page,items[50].id)}`);await news.waitFor();
+ const say=await news.boundingBox(),bar=await page.locator('.tab-bar').boundingBox();assert.ok(say.y+say.height<=bar.y);assert.match(await page.locator('.list-chip').first().innerText(),/89/);assert.equal(await end(page,89).count(),1);
+ // The item at the top of the screen leaves too.
+ await put(items[50],null);const next=await topOf(page,items[51].id);await late(11);await back();await same(page,await all());assert.ok(Math.abs(await topOf(page,items[51].id)-next)<100);
+});
+
+test('a list under an open item is read again when it is shown, at the same place',async t=>{
+ const {page,go,address,items,put,late,all,back,at}=await room(t);await go(address);await toEnd(page,90);const row=page.locator('#copy-row-'+items[60].id);await row.evaluate(row=>row.scrollIntoView({block:'center'}));await page.waitForTimeout(400);const top=await topOf(page,items[60].id);
+ await row.tap();await page.locator('#record-title').waitFor();await put(items[3],null);await late(11);await back();await page.waitForTimeout(300);
+ await page.goBack();await at(address);await same(page,await all());assert.ok(Math.abs(await topOf(page,items[60].id)-top)<2);
+ // An answer that comes just as an item opens waits for the list too.
+ await put(items[4],null);await late(11);let release;await page.route('**/api/v1/inventory?**',async route=>{const answer=await route.fetch();await new Promise(resolve=>{release=resolve;});await route.fulfill({response:answer});},{times:1});
+ await back();for(let n=0;n<100&&!release;n++)await page.waitForTimeout(40);const now=await topOf(page,items[60].id);await row.tap();await page.locator('#record-title').waitFor();release();await page.waitForTimeout(500);
+ await page.goBack();await at(address);await same(page,await all());assert.ok(Math.abs(await topOf(page,items[60].id)-now)<2);
+});
+
+test('a failed check keeps the rows and offers Try again',async t=>{
+ const {page,go,address,items,put,late,all,back,news}=await room(t,{count:50});await go(address);const before=await ids(page);await put(items[3],null);let fail=true;
+ await page.route('**/api/v1/inventory?**',route=>fail?route.fulfill({status:503,json:{detail:'Synthetic outage'}}):route.continue());
+ await late(11);await back();const alert=page.locator('.list-foot').getByRole('alert').filter({hasText:'This list could not be checked for changes. Synthetic outage'});await alert.waitFor();assert.deepEqual(await ids(page),before);assert.equal(await news.count(),0);
+ const again=alert.getByRole('button',{name:'Try again',exact:true}),box=await again.boundingBox();assert.ok(box.y>=0&&box.y+box.height<=(await page.locator('.tab-bar').boundingBox()).y,'on screen from the top of the list');
+ fail=false;await again.tap();await page.waitForFunction(id=>!document.getElementById('copy-row-'+id),items[3].id);assert.equal(await alert.count(),0);await news.waitFor();
+ // The message gives way to a failure, and what is shown can still be chosen from.
+ fail=true;await late(11);await back();await alert.waitFor();assert.equal(await news.count(),0);await openOptions(page);assert.equal(await page.getByRole('button',{name:'Select items to move',exact:true}).isEnabled(),true);await closeOptions(page);
+ fail=false;await again.tap();await page.waitForFunction(()=>!document.querySelector('.list-foot [role=alert]'));await toEnd(page,49);assert.deepEqual(await ids(page),await all());
+});
+
+test('a check that answers after the search, the order or the place has changed is dropped',async t=>{
+ const {page,go,get,address,items,place,tag,put,late,back,news}=await room(t,{count:50});
+ const changes={search:async()=>{await page.locator('#query').fill(tag+' 01');await pressSearch(page);return whole(get,`q=${encodeURIComponent(tag+' 01')}&sort=title&storage_location_id=${place.id}`);},
+  sort:async()=>{await sortBy(page,'recent');return (await whole(get,`sort=recent&storage_location_id=${place.id}`)).slice(0,40);},
+  place:async()=>{await filterPlace(page,seed.room.id);return whole(get,`sort=title&include_nested=true&storage_location_id=${seed.room.id}`);}};
+ for(const [at,[name,change]] of Object.entries(changes).entries()){
+  await go(address);let release,held=0;const slow=async route=>{const url=new URL(route.request().url());if(held||url.searchParams.get('offset')!=='0')return route.continue();held++;const answer=await route.fetch().catch(()=>null);await new Promise(resolve=>{release=resolve;});if(answer)await route.fulfill({response:answer}).catch(()=>{});};
+  await put(items[20+at],null);await page.route('**/api/v1/inventory?**',slow);await late(11);await back();for(let n=0;n<100&&!release;n++)await page.waitForTimeout(40);assert.ok(release,name);
+  const wanted=await change();await same(page,wanted);release();await page.waitForTimeout(500);assert.deepEqual(await ids(page),wanted,name);assert.equal(await news.count(),0,name);await page.unroute('**/api/v1/inventory?**',slow);
+ }
+});
+
+test('a change made here shows at once and is not announced as news',async t=>{
+ const {page,go,address,items,tag,all,news,at}=await room(t,{count:50});await go(address);await page.locator('#copy-row-'+items[2].id).tap();await page.locator('#record-title').waitFor();
+ await page.getByRole('button',{name:'Edit details',exact:true}).click();await page.locator('#copy-title').fill(tag+' 002 renamed');await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.locator('#record-title',{hasText:'renamed'}).waitFor();
+ await page.goBack();await at(address);await page.locator('#copy-row-'+items[2].id+' strong',{hasText:'002 renamed'}).waitFor({timeout:3000});await page.waitForTimeout(400);assert.equal(await news.count(),0);assert.deepEqual(await ids(page),(await all()).slice(0,40));
+});
+
+test('a keyboard user sees where they are in the Options sheet and at the foot of a list, in light and dark',async t=>{
+ const {page,go,get,post}=await phone(t),now=await get('appearance');
+ const ring=locator=>locator.evaluate(node=>{const style=getComputedStyle(node),light=color=>{const [r,g,b]=color.match(/[\d.]+/g).map(Number).map(value=>{value/=255;return value<=.04045?value/12.92:((value+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
+  let under=node;while(/, 0\)$|transparent/.test(getComputedStyle(under).backgroundColor))under=under.parentElement;const [a,b]=[light(style.outlineColor),light(getComputedStyle(under).backgroundColor)].sort((x,y)=>y-x);return {focused:node===document.activeElement,style:style.outlineStyle,width:parseFloat(style.outlineWidth),contrast:(a+.05)/(b+.05)};});
+ for(const theme of [now.default_theme,now.presets.find(preset=>preset.mode==='dark')]){
+  await post('appearance',{theme,expected_revision:(await get('appearance')).revision});await go('/?screen=items&sort=title');
+  await page.locator('.list-options-button').focus();await page.keyboard.press('Enter');await page.locator('#list-options-title:focus').waitFor();
+  let seen=await ring(page.locator('#list-options-title'));assert.ok(seen.style!=='none'&&seen.width>=2&&seen.contrast>=3,JSON.stringify([theme.mode,seen]));await page.keyboard.press('Escape');
+  await page.route('**/api/v1/inventory?**',route=>/offset=0(&|$)/.test(route.request().url())?route.continue():route.fulfill({status:503,json:{detail:'Synthetic outage'}}));await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
+  const again=page.locator('.list-foot').getByRole('button',{name:'Try again',exact:true});await again.focus();await page.keyboard.press('Enter');await page.locator('.list-foot:focus').waitFor();
+  seen=await ring(page.locator('.list-foot'));assert.ok(seen.focused&&seen.style!=='none'&&seen.width>=2&&seen.contrast>=3,JSON.stringify([theme.mode,seen]));await page.unroute('**/api/v1/inventory?**');
+ }
+ await post('appearance',{theme:now.default_theme,expected_revision:(await get('appearance')).revision});
+});
+
+test('grouped comics fill the first screen, with one issue in each series and with several',async t=>{
+ const {page,go,post}=await phone(t),place=await post('storage-locations',{name:'Comic wall'});
+ for(let series=0;series<4;series++)for(let issue=1;issue<=3;issue++){const comic=await post('inventory',{title:'Sounding '+series,collection_type:'comic',comic_details:{issue_number:String(issue),publisher:'Test Press'}});await post(`inventory/${comic.id}/location`,{storage_location_id:place.id,expected_storage_revision:0});}
+ const seen=()=>page.evaluate(()=>{const end=document.querySelector('.tab-bar').getBoundingClientRect().top;return {whole:[...document.querySelectorAll('.copy-row')].filter(row=>row.getBoundingClientRect().bottom<=end).length,titles:[...document.querySelectorAll('.copy-row strong')].filter(title=>title.getBoundingClientRect().bottom<=end).length};});
+ // A heading for every item takes the room of two rows: 48px, 72px and 8px between them leave space for four, and the title of the fifth.
+ await go('/?screen=items&collection=comic');let now=await seen();assert.ok(now.whole>=4&&now.titles>=5,JSON.stringify(now));t.diagnostic('one issue in each series: '+JSON.stringify(now));
+ await go('/?screen=items&collection=comic&storage='+place.id);await page.getByRole('heading',{name:'Sounding 0 3 items',exact:true}).waitFor();now=await seen();assert.ok(now.whole>=6,JSON.stringify(now));t.diagnostic('three issues in each series: '+JSON.stringify(now));
+});
+
+test('turning the phone leaves no control that does nothing',async t=>{
+ const {page,go}=await phone(t);await go('/?screen=items&sort=title');await openOptions(page);await page.setViewportSize({width:915,height:412});
+ await page.getByRole('dialog').waitFor({state:'detached'});await page.locator('#collection-title:focus').waitFor();assert.equal(await page.locator('.list-options-button').count(),0);
+ await startMoving(page);await page.locator('.copy-select-control input:enabled').first().check();await page.setViewportSize({width:412,height:915});await page.locator('.list-options-button').waitFor();
+ await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();await page.getByRole('button',{name:'Cancel selection',exact:true}).tap();await page.locator('.list-options-button').waitFor();await openOptions(page);await page.getByRole('dialog',{name:'Options',exact:true}).waitFor();
 });
