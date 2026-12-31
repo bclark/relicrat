@@ -85,21 +85,23 @@ function Failed({children,busy,retry,quiet=false}:{children:string;busy:boolean;
   }}>Try again</button></p>;
 }
 
-function Arrivals({copies,busy,open,at:along}:{copies:InventoryCopy[];busy:boolean;open:(id:string)=>void;at:MutableRefObject<number>}){
+// Late cards all have the height of the placeholder they replace, so a long name is cut short there. Its button still has all of it.
+function Arrivals({copies,busy,open,at:along,late=false}:{copies:InventoryCopy[];busy:boolean;open:(id:string)=>void;at:MutableRefObject<number>;late?:boolean}){
   const row=useRef<HTMLUListElement>(null);
   useLayoutEffect(()=>{row.current!.scrollLeft=along.current;},[along]);
   const code=copyCodes(copies),names=copies.map(copyName);
   return <ul ref={row} className="home-arrivals" onScroll={event=>{along.current=event.currentTarget.scrollLeft;}}>{copies.map((copy,at)=>{
     const catalog=copy.preview_photo_role==='catalog_cover';
     // Two cards with one name also say what tells the items apart.
-    const apart=names.filter(name=>name===names[at]).length>1&&[copy.edition_label,copy.storage_location_name||(copy.storage_location_id?'Location assigned':'Unassigned'),code(copy).replace('Copy','Item')].filter(Boolean).join(' · ');
+    const apart=names.filter(name=>name===names[at]).length>1&&[copy.edition_label,copy.storage_location_name||(copy.storage_location_id?'Location assigned':'Unassigned'),code(copy).replace('Copy','Item')].filter(Boolean);
     return <li key={copy.id}><button type="button" className="quiet home-card" data-home={copy.id} disabled={busy} onClick={()=>open(copy.id)} onFocus={event=>{
       // Browsers can leave a card that is reached with Tab half outside the row.
       if(event.currentTarget.matches(':focus-visible'))event.currentTarget.scrollIntoView({block:'nearest',inline:'nearest'});
     }}>
       {copy.preview_photo_id?<img className="home-photo" src={photoOf(copy)} alt={catalog?'Catalog artwork':'Photo of your item'} loading="lazy"/>:<span className="home-photo">No photo</span>}
       <strong>{names[at]}</strong>
-      {apart&&<small>{apart}</small>}
+      {/* The code, when there is one, comes last. Late cards may cut the end off, so there it goes first. */}
+      {apart&&<small>{(late?apart.reverse():apart).join(' · ')}</small>}
       {catalog&&<small aria-hidden="true">Catalog artwork</small>}
     </button></li>;
   })}</ul>;
@@ -188,9 +190,9 @@ export default function PhoneHome({headingId,active,busy,refresh,pressed,search,
     </form>
     <section aria-labelledby="home-arrivals-title">
       <div className="home-heading"><h2 id="home-arrivals-title" tabIndex={-1}>New arrivals</h2><button type="button" className="text-button" aria-label="See all items, newest first" disabled={busy} onClick={seeAll}>See all</button></div>
-      {late.arrivals?<Late now={stateOf(arrivals)} loading="Loading new arrivals…" ready="New arrivals are ready to show." of={{
+      {late.arrivals?<Late now={stateOf(arrivals)} loading="Loading new arrivals…" of={{
           waiting:<ArrivalsWaiting/>,none:<p>No new arrivals.</p>,
-          ready:<Show busy={busy} show={()=>show('arrivals')}>Show new arrivals</Show>,
+          ready:<Arrivals copies={arrivals.value||[]} busy={busy} open={openCopy} at={along} late/>,
           failed:<Failed busy={busy} quiet={!arrivals.failed} retry={again('arrivals')}>{lost.arrivals}</Failed>,
         }}/>
         :arrivals.failed?<Failed busy={busy} retry={again('arrivals')}>{lost.arrivals}</Failed>

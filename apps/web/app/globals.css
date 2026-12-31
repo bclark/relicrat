@@ -1314,6 +1314,12 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .home-late { display:grid; }
  .home-late>* { grid-area:1/1; min-width:0; }
  .home-late>[data-seen=false] { visibility:hidden; }
+ /* Late cards fit the placeholder: the lines of text have a limit, and the photo gives way to them. */
+ .home-late .home-arrivals { overflow-x:scroll; }
+ .phone-home .home-late button.home-card { display:flex; flex-direction:column; height:14rem; min-height:0; }
+ .home-late .home-card>.home-photo { flex:0 1 9.375rem; min-height:0; }
+ .home-late .home-card>:is(strong,small) { flex:none; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+ .home-late .home-card:has(small)>:is(strong,small) { -webkit-line-clamp:2; }
  .home-collections { margin:0; padding:0; list-style:none; }
  .home-collections li { padding-block:4px; border-bottom:1px solid var(--rule); }
  .phone-home .home-collections button { display:flex; align-items:center; gap:14px; width:100%; min-height:64px; padding:4px 0; border:0; background:none; font-size:1.0625rem; text-align:left; }

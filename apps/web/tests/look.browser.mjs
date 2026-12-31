@@ -69,7 +69,7 @@ for(const mode of ['light','dark'])test(`every main screen is readable and easy 
    await page.locator('.home-late').nth(2).waitFor();await check(page,at+'Home with late parts',found);
    answer();await page.waitForFunction(()=>!document.querySelector('.home-waiting')&&document.querySelectorAll('.phone-home [role=alert]').length>2);await check(page,at+'Home that failed',found,text);
    await page.unroute(parts);await page.route(parts,async route=>{await new Promise(resolve=>setTimeout(resolve,route.request().url().includes('collection-groups')?0:1500));return route.fallback();});
-   await page.goto(base);await page.getByRole('button',{name:'Show new arrivals',exact:true}).waitFor();await page.getByRole('button',{name:/no place yet$/}).waitFor();await check(page,at+'Home with late answers',found,text);
+   await page.goto(base);await page.locator('.home-late button.home-card').first().waitFor();await page.getByRole('button',{name:/no place yet$/}).waitFor();await check(page,at+'Home with late answers',found,text);
    await page.unroute(parts);await page.route(parts,route=>route.fulfill({json:[]}));
    await page.goto(base);await page.locator('.home-empty').waitFor();await check(page,at+'Home without items',found,text);await page.unroute(parts);
   }

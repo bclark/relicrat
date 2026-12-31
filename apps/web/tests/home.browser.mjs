@@ -176,7 +176,8 @@ const watch=(page,text)=>page.addInitScript(size=>{
  requestAnimationFrame(frame);
 },`${16*text/100}px`);
 const answers={
- many:{arrivals:[1,2,3].map(n=>copy(n,{title:`${long} ${n}`})),unplaced:12,checks:[1,2,3].map(n=>place(n,`${long} ${n}`)),groups:[group('Albums',2,'record'),group('Other finds',9)]},
+ // The last two have one name, so they also say what tells them apart.
+ many:{arrivals:[1,2,3,4,5].map(n=>copy(n,{title:n<4?`${long} ${n}`:long,...n>2&&{preview_photo_id:`0000000${n}-0000-4000-b000-000000000000`,preview_photo_role:n===3?'owner':'catalog_cover'},...n>3&&{edition_label:'Synthetic anniversary edition',storage_location_id:'00000001-0000-4000-9000-000000000000',storage_location_name:long}})),unplaced:12,checks:[1,2,3].map(n=>place(n,`${long} ${n}`)),groups:[group('Albums',2,'record'),group('Other finds',9)]},
  nothing:{arrivals:[],unplaced:0,checks:[],groups:[]},
 };
 for(const text of [100,150])for(const width of [320,412])test(`a late answer moves nothing that is already on screen at ${width}px, ${text}% text`,async t=>{
@@ -193,7 +194,25 @@ for(const text of [100,150])for(const width of [320,412])test(`a late answer mov
    await new Promise(resolve=>setTimeout(resolve,delay));return route.fulfill(end==='failed'?outage:body(read,answers[end]));
   });
   await page.route(url=>url.pathname.endsWith('/v1/inventory')&&!reads.arrivals(url),route=>route.fulfill(json([])));
-  await page.goto(base);await page.locator('.phone-home button').first().waitFor();await page.waitForTimeout(delay+600);
+  await page.route('**/photos/**',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="600"/>'}));
+  await page.goto(base);await page.locator('.phone-home button').first().waitFor();
+  // From when the rows below are there, the whole part keeps its height, whatever comes.
+  const part=()=>section(page,'New arrivals').evaluate(node=>node.getBoundingClientRect().height);let space;
+  if(slow==='arrivals'&&delay>1000){await page.locator('.home-collections button').first().waitFor();space=await part();}
+  await page.waitForTimeout(delay+600);
+  if(space!==undefined){
+   const arrivals=section(page,'New arrivals');
+   if(await part()!==space)problems.push(`${name}: the part went from ${space} to ${await part()}px`);
+   if(end==='many'){
+    const cards=await arrivals.locator('button.home-card').evaluateAll(all=>all.map(card=>{
+     const box=card.getBoundingClientRect(),row=card.closest('ul').getBoundingClientRect(),texts=[...card.querySelectorAll('strong,small')],photo=card.querySelector('.home-photo').getBoundingClientRect();
+     const whole=node=>{const lines=node.getBoundingClientRect().height/parseFloat(getComputedStyle(node).lineHeight);return lines>.95&&Math.abs(lines-Math.round(lines))<.05;};
+     return {seen:card.checkVisibility({visibilityProperty:true}),fits:box.bottom<=row.bottom+.1&&texts.every(node=>node.getBoundingClientRect().bottom<=box.bottom+.6&&whole(node)),photo:photo.height>=48&&photo.bottom<=texts[0].getBoundingClientRect().top};
+    }));
+    if(cards.length!==5||cards.some(card=>!card.seen||!card.fits||!card.photo))problems.push(`${name}: ${JSON.stringify(cards)}`);
+    for(const {title} of answers.many.arrivals)if(!await arrivals.getByRole('button',{name:title}).count())problems.push(`${name}: the accessible name is not whole`);
+   }else await (end==='failed'?arrivals.getByRole('alert').getByRole('button',{name:'Try again',exact:true}):arrivals.getByText('No new arrivals.',{exact:true})).waitFor();
+  }
   for(const problem of await page.evaluate(()=>window.moved))problems.push(`${name}: ${problem}`);
   if(delay>1000&&await page.locator('.phone-home .home-late').count()!==(slow==='groups'?0:1))problems.push(name+': did not keep its space');
   assert.equal(await page.locator('.home-empty').count(),0,name);
@@ -204,13 +223,28 @@ for(const text of [100,150])for(const width of [320,412])test(`a late answer mov
  assert.deepEqual(problems,[]);
 });
 
-test('what came late is shown when asked for, and focus stays in its part',async t=>{
+test('late arrivals show by themselves and take no press or focus meant for something else',async t=>{
+ const {page,answer}=await phone(t);let release;const slow=new Promise(resolve=>{release=resolve;});
+ await answer('unplaced',{locations:{},totals:{},unassigned:12});await answer('checks',[]);await answer('groups',answers.many.groups);
+ await page.route(reads.arrivals,async route=>{await slow;return route.fulfill(json([1,2,3].map(n=>copy(n))));});
+ await page.goto(base);await page.locator('.home-late [data-seen=true] .home-card').first().waitFor();await page.locator('.home-collections button').first().waitFor();
+ // A finger is down where a card is about to be, and someone is typing.
+ const field=page.locator('#home-query');await field.fill('Synthetic');
+ const spot=await page.locator('.home-late [data-seen=true] .home-card').first().boundingBox();
+ await page.mouse.move(spot.x+spot.width/2,spot.y+spot.height/2);await page.mouse.down();await field.focus();
+ release();const card=page.getByRole('button',{name:/Synthetic card 1$/});await card.waitFor();assert.equal(await field.evaluate(node=>node===document.activeElement),true);
+ await page.mouse.up();await settled(page);await at(page,'/');
+ assert.equal(await field.evaluate(node=>node===document.activeElement),true);assert.equal(await page.getByRole('button',{name:/^Show new/}).count(),0);
+ // From then on it is an ordinary card, reached by keyboard and opened by a press.
+ await button(page,'See all items, newest first').focus();await page.keyboard.press('Tab');assert.equal(await card.evaluate(node=>node===document.activeElement),true);
+ await card.click();await at(page,'/?item='+copy(1).id);
+});
+
+test('places that came late are shown when asked for, and focus stays in their part',async t=>{
  const {page,answer}=await phone(t);for(const read of ['unplaced','groups'])await answer(read,read==='groups'?answers.many.groups:{locations:{},totals:{},unassigned:0});
  for(const read of ['arrivals','checks'])await page.route(reads[read],async route=>{await new Promise(resolve=>setTimeout(resolve,1500));return route.fulfill(json(answers.many[read]));});
  await page.goto(base);
- for(const [part,name,rows,title] of [['New arrivals','Show new arrivals','.home-card strong','home-arrivals-title'],['To sort out','Show places to look at','.home-tasks .home-row','home-sort-title']]){
-  await section(page,part).getByRole('button',{name,exact:true}).click();await section(page,part).locator(rows).nth(2).waitFor();assert.equal(await page.evaluate(()=>document.activeElement.id),title);
- }
+ const sort=section(page,'To sort out');await sort.getByRole('button',{name:'Show places to look at',exact:true}).click();await sort.locator('.home-row').nth(2).waitFor();assert.equal(await page.evaluate(()=>document.activeElement.id),'home-sort-title');
  // The next visit starts afresh.
  await mainTab(page,'Items').click();await page.goBack();await at(page,'/');await page.locator('.home-card strong').first().waitFor();assert.equal(await page.locator('.home-late').count(),0);
 });

@@ -3074,3 +3074,18 @@ collection-export, movies and operations.
 
 Still open: when nothing was saved in the app since Home was last shown, Back shows the earlier
 rows at once. If a read then fails or brings a change made elsewhere, those rows can move.
+
+#### Second review round · December 31, 2026
+
+RAT-46 (full-width item page and Add an item) was merged in. Late new arrivals now appear by
+themselves in the space of their placeholder, without a button. The movement test also checks,
+for arrivals that take 1700ms at 320 and 412px and 100% and 150% text, that the part keeps its
+height with long names, nothing and a failure; that every line of text on a late card is
+whole; and that the full name is in its accessible name. A copy of the app without the limit
+on lines fails that test. Another test holds a press on a placeholder and focus in the search
+field while the cards arrive: nothing opens, and focus stays.
+
+Lint and the build passed. `npm test`: 82 passed, and the known symlink case failed. Browser
+files, each on a fresh database, with no failures: home 19, look 3, app-frame 51,
+screen-history 38, first-run 27, after-save 56, collection-management 11, item-page 25,
+item-edit 88 and item-intake 135. The other browser files were not repeated after the merge.
