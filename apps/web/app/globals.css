@@ -1298,6 +1298,9 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  /* Joined to the top bar on a list of items. A location's list comes after its own controls. */
  .workspace:has(.list-tools[data-scope=items]) { margin-top:0!important; }
  .list-search-band { display:flex; gap:8px; padding:8px 16px 12px; background:var(--frame); color:var(--frame-text); }
+ /* The bar and the search field read as one block, so in dark themes the thin line goes below the field, as on Home. */
+ .themed-app:has(.workspace:not([hidden],.detail-open)>.collection:not([hidden]) .list-tools[data-scope=items] .list-search-band) .app-frame { border-bottom-color:transparent; }
+ .list-tools[data-scope=items] .list-search-band { padding-bottom:11px; border-bottom:1px solid light-dark(transparent,var(--accent)); }
  .collection-journey .collection .list-search { position:relative; display:flex; flex:1; align-items:center; min-width:0; min-height:48px; margin:0; padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:var(--radius); }
  .list-search:focus-within { outline:2px solid var(--frame-text); outline-offset:2px; }
  .list-search label { display:flex; flex:none; align-items:center; gap:4px; min-height:48px; margin:0; padding-left:8px; font-size:1rem; font-weight:650; }
@@ -1374,7 +1377,8 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  /* Only this row moves sideways. Its padding keeps focus outlines inside it. */
  .home-arrivals { display:flex; align-items:flex-start; gap:12px; margin:0 -16px; padding:0 16px 8px; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; scroll-padding-inline:16px; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
  .home-arrivals>* { flex:0 0 8.25rem; max-width:80vw; min-width:0; }
- .phone-home .home-card { display:block; width:100%; min-height:12.5rem; padding:0; border:0; background:none; color:var(--ink); font-size:1rem; line-height:1.35; text-align:left; }
+ /* A column, because a button would center short content. Photos and names then each start on one line. */
+ .phone-home .home-card { display:flex; flex-direction:column; width:100%; min-height:12.5rem; padding:0; border:0; background:none; color:var(--ink); font-size:1rem; line-height:1.35; text-align:left; }
  /* Room for a name of three lines until the names are known. */
  .home-arrivals>.home-card { min-height:14rem; }
  .phone-home .home-card:hover:not(:disabled) strong { text-decoration:underline; }
@@ -1398,8 +1402,11 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .home-late>[data-seen=false] { visibility:hidden; }
  /* Late cards fit the placeholder: the lines of text have a limit, and the photo gives way to them. */
  .home-late .home-arrivals { overflow-x:scroll; }
- .phone-home .home-late button.home-card { display:flex; flex-direction:column; height:14rem; min-height:0; }
- .home-late .home-card>.home-photo { flex:0 1 9.375rem; min-height:0; }
+ .phone-home .home-late button.home-card { height:14rem; min-height:0; }
+ .home-late .home-card>.home-photo { flex:none; }
+ /* As much as the longest text in the row can take, so all photos give way alike. */
+ .home-late .home-arrivals:has(small) .home-photo { height:8.125rem; }
+ .home-late .home-arrivals:has(small+small) .home-photo { height:6.625rem; }
  .home-late .home-card>:is(strong,small) { flex:none; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
  .home-late .home-card:has(small)>:is(strong,small) { -webkit-line-clamp:2; }
  .home-collections { margin:0; padding:0; list-style:none; }

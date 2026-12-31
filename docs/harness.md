@@ -3157,4 +3157,14 @@ change since the counts above; the suite ran again: **566 passed**.
   edit draft fail now and then on both. Its owner login case never passed on an empty collection
   here, because there is no toolbar to use; it now has an item with a photo and passed 9 of 9.
 
+Afterwards Home and the lists were matched in three details: photos and names of new arrivals each
+start on one line, the accent line of dark themes is below the search field on lists too, and
+cards on Home say No place yet. On fresh databases: home 20, home-lists 6, item-lists 33, look 3,
+app-frame 51 and location-browse 14, no failures at the end.
+
+- One Home test, turning the phone while sign-in loads, first failed once beside other suites. It
+  holds the sign-in page back, and its press on Sign out could wait for that same page. With an
+  immediate answer to sign-out the old test failed 5 of 24 runs and the corrected one none of 24.
+  The app did not change for it.
+
 Not run: the Linux install browser file, an emulator, a physical phone, iOS and WebKit.

@@ -93,7 +93,7 @@ function Arrivals({copies,busy,open,at:along,late=false}:{copies:InventoryCopy[]
   return <ul ref={row} className="home-arrivals" onScroll={event=>{along.current=event.currentTarget.scrollLeft;}}>{copies.map((copy,at)=>{
     const catalog=copy.preview_photo_role==='catalog_cover';
     // Two cards with one name also say what tells the items apart.
-    const apart=names.filter(name=>name===names[at]).length>1&&[copy.edition_label,copy.storage_location_name||(copy.storage_location_id?'Location assigned':'Unassigned'),code(copy).replace('Copy','Item')].filter(Boolean);
+    const apart=names.filter(name=>name===names[at]).length>1&&[copy.edition_label,copy.storage_location_name||(copy.storage_location_id?'Location assigned':'No place yet'),code(copy).replace('Copy','Item')].filter(Boolean);
     return <li key={copy.id}><button type="button" className="quiet home-card" data-home={copy.id} disabled={busy} onClick={()=>open(copy.id)} onFocus={event=>{
       // Browsers can leave a card that is reached with Tab half outside the row.
       if(event.currentTarget.matches(':focus-visible'))event.currentTarget.scrollIntoView({block:'nearest',inline:'nearest'});

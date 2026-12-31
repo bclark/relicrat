@@ -126,3 +126,18 @@ test('the item page and Add an item use the full width when opened from Home and
  await seeAll(page).tap();await at('/?screen=items&sort=recent');await page.locator('.copy-row').first().tap();await page.locator('#record-title').waitFor();assert.deepEqual(await full('.copy-inspector'),item);await back();await at('/?screen=items&sort=recent');
  await mainTab(page,'Add').tap();await page.locator('#add-find').waitFor();assert.deepEqual(await full('.item-intake'),add);
 });
+
+test('in dark, the accent line is below the search field on Home and on lists, and below the bar everywhere else',async t=>{
+ const {page,at,get,post,home}=await phone(t),now=await get('appearance'),wear=async theme=>post('appearance',{theme,expected_revision:(await get('appearance')).revision});
+ await wear(now.presets.find(preset=>preset.mode==='dark'));
+ // Which of the two has a line that can be seen.
+ const line=()=>page.evaluate(()=>{const has=node=>{const style=getComputedStyle(node);return style.borderBottomStyle==='solid'&&parseFloat(style.borderBottomWidth)===1&&!/, 0\)$/.test(style.borderBottomColor);};
+  const bar=document.querySelector('.app-frame'),field=[...document.querySelectorAll('.home-search,.list-search-band')].find(node=>node.checkVisibility());return {bar:has(bar),field:!!field&&has(field),gap:field?Math.round(field.getBoundingClientRect().top-bar.getBoundingClientRect().bottom):null};});
+ const joined=async where=>{const {bar,field,gap}=await line();assert.deepEqual({bar,field,gap},{bar:false,field:true,gap:0},where);},apart=async where=>{const {bar,field}=await line();assert.deepEqual({bar,field},{bar:true,field:false},where);};
+ await home();await joined('Home');await seeAll(page).tap();await at('/?screen=items&sort=recent');await joined('all items');
+ await startMoving(page);await page.locator('.copy-select-control input:enabled').first().waitFor();await joined('choosing items to move');await screenBack(page).tap();await at('/?screen=items&sort=recent');
+ await page.locator('.copy-row').first().tap();await page.locator('#record-title').waitFor();await apart('an item opened from a list');await page.goBack();await at('/?screen=items&sort=recent');
+ await mainTab(page,'Add').tap();await page.locator('#add-find').waitFor();await apart('Add an item');await page.goBack();await at('/?screen=items&sort=recent');
+ await mainTab(page,'Places').tap();await at('/?screen=locations');await apart('Places');await page.goto(base+'/?location='+seed.box.id);await page.locator('.copy-row').first().waitFor();await apart('a place, whose search field is further down');
+ await page.goto(base+'/?screen=items&collection=game');await page.getByRole('heading',{name:'Nothing here yet',exact:true}).waitFor();await apart('an empty collection, which has no search field');await wear(now.default_theme);
+});
