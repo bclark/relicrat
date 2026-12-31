@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, devices} from 'playwright';
-import {chooseCollection, chooseLocation, openDisclosure, showIntake, showTools, skipSetup, openMove, openAddPhoto} from './journey-test-helpers.mjs';
+import {chooseCollection, chooseLocation, openDisclosure, showIntake, showTools, skipSetup, openMove, openAddPhoto, pressSearch} from './journey-test-helpers.mjs';
 
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1', 'Use only the disposable install runner');
 const origin = process.env.RELICRAT_TEST_WEB_URL ?? 'http://127.0.0.1:3000';
@@ -58,8 +58,8 @@ for (const [layout, profile] of [
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
       await page.getByRole('button', {name: 'Back', exact: true}).click();
     }
-    await page.getByLabel('Find a copy', {exact: true}).fill(title);
-    await page.getByRole('button', {name: 'Search', exact: true}).click();
+    await page.locator('#query').fill(title);
+    await pressSearch(page);
     await page.getByRole('button', {name: `Open ${title}`, exact: true}).click();
     await page.getByText(`Current location: ${box}`, {exact: true}).waitFor();
     const image = page.getByAltText(`Photo 1 of ${title}`, {exact: true});
@@ -104,8 +104,8 @@ for (const [layout, profile] of [
       await page.getByRole('button', {name: 'Back', exact: true}).click();
     }
     await chooseCollection(page, 'game');
-    await page.getByLabel('Find a copy', {exact: true}).fill(importedTitle);
-    await page.getByRole('button', {name: 'Search', exact: true}).click();
+    await page.locator('#query').fill(importedTitle);
+    await pressSearch(page);
     await page.getByRole('button', {name: `Open ${importedTitle}`, exact: true}).click();
     await page.getByText(`Current location: ${box}`, {exact: true}).waitFor();
   });

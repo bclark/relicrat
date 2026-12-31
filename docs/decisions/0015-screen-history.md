@@ -17,7 +17,7 @@ printed QR label keep working.
 | --- | --- |
 | Phone home, or all items on a wide window | `/` |
 | A list or search results | `?screen=items`, with `collection`, `import`, `storage`, `searched=1` |
-| An open group | the list address with `group` |
+| An open group | the list address with `group`. On a phone it is a screen of its own, showing only that group |
 | An item | `?item=<id>` |
 | Locations, one location, Unassigned copies | `?screen=locations`, `?location=<id>`, `?screen=unassigned` |
 | A contents check | `?screen=check&location=<id>` |
@@ -27,6 +27,15 @@ printed QR label keep working.
 | Manage collections | `?screen=manage`, with `part` |
 
 List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `places`.
+`show` is `copies`, `groups` or `place`.
+
+Phone lists grow instead of having pages (RAT-36), so they never write `page`,
+`groups` or `groupitems`. An older address that has them opens the same list from its
+start. `page` remains on wide windows and while choosing items to move. A growing list
+keeps what it has loaded in memory, for the last eight lists, so that Back finds the same
+position far down. A reload starts at the top with the same filters. A list shown again
+this way is read again in full. [DESIGN.md](../../DESIGN.md) (Phone lists) says when else
+that happens and how long a list can be out of date.
 
 - Addresses hold screen names, IDs and these settings only. Titles, notes, search
   words, group names and location names never go in one. `group` is a short code
@@ -51,7 +60,7 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
   are one screen each.
 - The address follows what is on screen. After each render the app reports its
   screen, and the module changes the entry to match.
-- More, a location's own menu, Filters, the scanner, Edit details, the move review and the location form
+- More, a location's own menu, the phone's Options sheet, the scanner, Edit details, the move review and the location form
   each get an entry when they are opened by a tap. Back closes them first. Closing
   one with its own control removes its entry from the way back. If it opens a
   screen, that screen takes over the entry.

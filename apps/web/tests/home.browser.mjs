@@ -74,7 +74,7 @@ test('search opens from the keyboard, and Back returns to Home',async t=>{
  assert.equal(await page.getByRole('search').getByRole('button').count(),0);
  await field.focus();await page.keyboard.type('   ');await page.keyboard.press('Enter');await settled(page);await at(page,'/');
  await field.fill(`Synthetic item ${run} 04`);await page.keyboard.press('Enter');await at(page,'/?screen=items&searched=1');
- await page.locator('.copy-row').first().waitFor();assert.equal(await page.locator('.copy-row').count(),1);assert.equal(await page.getByLabel('Find a copy').inputValue(),`Synthetic item ${run} 04`);
+ await page.locator('.copy-row').first().waitFor();assert.equal(await page.locator('.copy-row').count(),1);assert.equal(await page.getByRole('searchbox',{name:'Search',exact:true}).inputValue(),`Synthetic item ${run} 04`);
  await page.goBack();await at(page,'/');await field.waitFor();assert.notEqual(await page.evaluate(()=>document.activeElement.id),'home-query','the keyboard stays closed');
  // A narrowed list left behind does not narrow the next search.
  await page.locator('.home-collections [data-collection=record]').click();await page.locator('.copy-row').first().waitFor();await screenBack(page).click();await at(page,'/');
@@ -254,7 +254,8 @@ test('turning the phone while sign-in loads reads nothing more',async t=>{
   const {page,context}=await phone(t,{width:from});await page.goto(base);await page.waitForLoadState('networkidle');
   let release;const late=new Promise(resolve=>{release=resolve;});await page.route('**/login',async route=>{await late;return route.continue();});
   const asked=[];await context.clearCookies();
-  const loading=page.waitForRequest('**/login');await mainTab(page,'More').click();await button(page,'Sign out').click();await loading;
+  // The sign-in page is held back below, so the press must not wait for it to open.
+  const loading=page.waitForRequest('**/login');await mainTab(page,'More').click();await button(page,'Sign out').click({noWaitAfter:true});await loading;
   page.on('request',request=>{if(request.url().includes('/api/'))asked.push(new URL(request.url()).pathname+new URL(request.url()).search);});
   // The page turns at once, but this call answers only when the load has ended.
   const turned=page.setViewportSize({width:to,height:915});await page.waitForTimeout(500);
@@ -262,6 +263,21 @@ test('turning the phone while sign-in loads reads nothing more',async t=>{
   assert.deepEqual(asked.filter(path=>/custom-collections|copy-counts|audits\/open|sort=recent|split_custom=true&limit=100/.test(path)),[],`${from} to ${to}`);
   release();await turned;await page.getByLabel('Owner password').waitFor();
  }
+});
+
+test('photos and names of the new arrivals each start on one line, whatever their length, on time and late',async t=>{
+ const photo=(n,role)=>({preview_photo_id:`0000000${n}-0000-4000-b000-000000000000`,preview_photo_role:role}),twin={title:'Synthetic twin of a long name '+long,edition_label:'Synthetic anniversary edition'};
+ const rows={names:[copy(1,photo(1,'owner')),copy(2,{title:long}),copy(3,{title:'Synthetic name on two lines'})],'names with a line below':[copy(1),copy(2,twin),copy(3,twin),copy(4,{title:long})],
+  'every line there can be':[copy(1),copy(2,{...twin,...photo(2,'catalog_cover')}),copy(3,twin),copy(4,photo(4,'catalog_cover'))]};
+ await Promise.all([320,412].flatMap(width=>[100,150].map(async text=>{
+  const {page}=await phone(t,{width});let now,wait=0;
+  await page.route(reads.arrivals,async route=>{await new Promise(resolve=>setTimeout(resolve,wait));return route.fulfill(json(now));});await page.route('**/photos/**',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="600"/>'}));
+  for(const [name,cards] of Object.entries(rows))for(const late of [false,true]){
+   now=cards;wait=late?1700:0;await page.goto(base);await enlarge(page,text);const seen=page.locator(late?'.home-late [data-seen=true] button.home-card':'button.home-card');await seen.nth(cards.length-1).waitFor();
+   const tops=await seen.evaluateAll(all=>all.map(card=>['.home-photo','strong'].map(part=>Math.round((card.querySelector(part).getBoundingClientRect().top-card.getBoundingClientRect().top)*10)/10).concat(card.getBoundingClientRect().top)));
+   for(const card of tops)assert.deepEqual(card,tops[0],`${name}${late?', late':''} at ${width}px, ${text}%: ${JSON.stringify(tops)}`);assert.equal(tops[0][0],0,'the photo is at the top of its card');
+  }
+ })));
 });
 
 test('nothing, one and many things in each part',async t=>{
@@ -281,7 +297,7 @@ test('nothing, one and many things in each part',async t=>{
  assert.equal(await page.locator('.home-collections button').count(),230);assert.deepEqual(asked,[0,100,200]);assert.ok(covers.length<=6,`${covers.length} reads for photos`);
  // Catalog artwork is named, and items that would read the same are told apart.
  const cards=page.locator('.home-card');assert.equal(await cards.first().getByRole('img').getAttribute('alt'),'Catalog artwork');assert.match(await cards.first().innerText(),/Catalog artwork/);
- assert.match(await cards.nth(1).innerText(),/First · Unassigned/);assert.match(await cards.nth(2).innerText(),/Unassigned · Item 00000003/);
+ assert.match(await cards.nth(1).innerText(),/First · No place yet/);assert.match(await cards.nth(2).innerText(),/No place yet · Item 00000003/);
  await button(page,'See all places to look at').click();await at(page,'/?screen=locations');assert.equal(await page.locator('.location-attention').evaluate(node=>node.open),true);await page.locator('.locations-needing-look li').first().waitFor();
  await screenBack(page).click();await at(page,'/');
 });

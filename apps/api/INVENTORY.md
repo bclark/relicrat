@@ -497,7 +497,8 @@ trimming outer spaces. These are navigation groups, not canonical identities.
 
 Both summaries and `GET inventory` accept the same literal `q`, optional
 `storage_location_id` UUID, and `unassigned` boolean. Location matches the copy's
-exact current location, without descendants. Choosing a location together with
+exact current location, without descendants, unless `include_nested=true` is sent
+(see below). Choosing a location together with
 `unassigned=true` is rejected. Soft-deleted copies are excluded, consistently with
 normal listing. Summaries group across the full filtered result; member paging is
 independent.
@@ -517,6 +518,29 @@ and title/issue ordering combinations are accepted; Other remains ungrouped.
 Grouping performs no writes or inference, changes no UUIDs, and never combines
 physical copies. No migration, provider, new index or stored owner preference is
 introduced.
+
+## Nested places and grouped lists
+
+These read-only parameters are optional. Leaving them out gives the same answers as
+before. There is no migration or new index.
+
+- `include_nested=true` on `GET inventory` and `GET collection-groups` also matches
+  copies in every location inside `storage_location_id`, at any depth, for lists,
+  group counts and totals. It is one recursive query that ends on a damaged cycle.
+  Without a location, or with `unassigned=true`, it returns 422. Location pages,
+  moving, contents checks and location counts do not send it.
+- `GET inventory?group_order=type|place` lists copies in the order of their group
+  headings, so a client can put headings into one paged list. `type` uses the
+  collection's artist, series or title and matches the order of `collection-groups`.
+  It returns 422 where there is no such group. `place` orders by the location's
+  name, then its UUID; copies without a location come last. `sort` still orders the
+  copies inside a group, and every order ends with the copy's UUID.
+- `GET collection-groups?group_by=place` returns one entry for each exact place with
+  matching copies: `storage_location_id` (null for no place), `label`, `path` (the
+  names from the outermost location) and `copy_count`. Two places with one name are
+  two entries. It accepts every collection type and the same filters.
+- `GET collection-groups` also accepts `custom_collection_id`, `exclude_custom` and
+  `import_batch_id`, with the meaning they have on `GET inventory`.
 
 ## Observed barcodes (schema 0011)
 

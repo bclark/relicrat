@@ -3,7 +3,7 @@ import {after,before,test} from 'node:test';
 import {mkdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {mainTab,chooseCollection,chooseLocation,skipSetup,openMove} from './journey-test-helpers.mjs';
+import {mainTab,chooseCollection,chooseLocation,skipSetup,openMove,pressSearch} from './journey-test-helpers.mjs';
 import {BinaryBitmap,DecodeHintType,HybridBinarizer,QRCodeReader,RGBLuminanceSource} from '@zxing/library';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
@@ -149,7 +149,8 @@ for(const width of [1440,390]){
     await emptyButton.click();
     await page.locator(`#copy-row-${direct.id}`).waitFor();
     await page.locator(`#copy-row-${added.id}`).waitFor();
-    assert.equal(await page.locator(`#copy-row-${removed.id}`).count(),0);
+    // The rows read last time may show until this read is answered.
+    await page.locator(`#copy-row-${removed.id}`).waitFor({state:'detached'});
 
     // A failed directory-name read still has its existing Retry path.
     await page.route('**/api/v1/storage-locations?root_only=true&**',route=>route.fulfill({status:503,json:{detail:'Synthetic directory read failure'}}),{times:1});
@@ -215,7 +216,7 @@ for(const [width,height] of [[1440,1000],[800,900],[412,915]]){
     await bareRow.getByText('Empty',{exact:true}).waitFor();
     await main.getByRole('heading',{name:'No items directly here',exact:true}).waitFor();
     await main.getByText(`5 items are in the locations inside ${study.name}. Open one above to look inside.`,{exact:true}).waitFor();
-    assert.equal(await main.getByText(/There are no copies here|No matching copies|Nothing here yet/).count(),0);
+    assert.equal(await main.getByText(/There are no copies here|Nothing matches|Nothing here yet/).count(),0);
     await spaced([button('Check contents'),page.locator('#location-more'),shelfRow,bareRow,button('Add an item to '+study.name)]);
     await shot('nested-only');
 
@@ -249,7 +250,7 @@ for(const [width,height] of [[1440,1000],[800,900],[412,915]]){
     const name=page.getByRole('form',{name:'Edit location',exact:true}).getByLabel('Location name');
     assert.ok(await name.evaluate(node=>node===document.activeElement));assert.equal(await more.getAttribute('aria-expanded'),'false');
     await button('Cancel').click();assert.ok(await more.evaluate(node=>node===document.activeElement));
-    await page.getByLabel('Find a copy',{exact:true}).fill('no such item');await button('Search').click();
+    await page.locator('#query').fill('no such item');await pressSearch(page);
     await main.getByRole('heading',{name:'No matching items directly here',exact:true}).waitFor();
 
     // A count that fails, or comes from an older server without totals, never reads as empty.
@@ -327,8 +328,8 @@ for(const [layout,viewport] of [
 
     await page.getByRole('button',{name:'Unassigned',exact:true}).click();
     const unassignedView=page.getByRole('region',{name:'Unassigned',exact:true});
-    await unassignedView.getByLabel('Find a copy').fill(`${prefix} unassigned`);
-    await unassignedView.getByRole('button',{name:'Search',exact:true}).click();
+    await unassignedView.locator('#query').fill(`${prefix} unassigned`);
+    await pressSearch(unassignedView);
     await unassignedView.locator(`#copy-row-${unassigned.id}`).waitFor();
     await page.getByRole('button',{name:'Back',exact:true}).click();
 
@@ -337,13 +338,18 @@ for(const [layout,viewport] of [
     await nested.getByRole('button',{name:boxA.name,exact:true}).click();
     const contents=page.getByRole('region',{name:boxA.name,exact:true});
     const pages=contents.getByRole('navigation',{name:'Inventory pages'});
-    await contents.getByLabel('Find a copy').fill(prefix);
-    await contents.getByRole('button',{name:'Search',exact:true}).click();
-    await contents.getByRole('status').filter({hasText:'20 items directly here on this page'}).waitFor();
-    await contents.getByRole('heading',{name:'Comics',exact:true}).waitFor();
-    await contents.getByRole('heading',{name:'Albums',exact:true}).waitFor();
-    await pages.getByRole('button',{name:'Next',exact:true}).click();
-    await contents.getByRole('status').filter({hasText:'2 items directly here on this page'}).waitFor();
+    await contents.locator('#query').fill(prefix);
+    await pressSearch(contents);
+    // A phone shows them in one growing list, and a wide window in pages by type.
+    const phone=page.viewportSize().width<760;
+    if(phone)await contents.getByRole('status').filter({hasText:/^22 items directly here$/}).waitFor();
+    else{
+     await contents.getByRole('status').filter({hasText:'20 items directly here on this page'}).waitFor();
+     await contents.getByRole('heading',{name:'Comics',exact:true}).waitFor();
+     await contents.getByRole('heading',{name:'Albums',exact:true}).waitFor();
+     await pages.getByRole('button',{name:'Next',exact:true}).click();
+     await contents.getByRole('status').filter({hasText:'2 items directly here on this page'}).waitFor();
+    }
     const row=contents.locator('.copy-row').first();
     const rowId=await row.getAttribute('id');
     const rowName=await row.getAttribute('aria-label');
@@ -351,9 +357,9 @@ for(const [layout,viewport] of [
     await openMove(page);await chooseLocation(page.getByLabel('Location',{exact:true}),boxB.id,'locations');
     await page.getByRole('status').filter({hasText:`Added to ${shelf.name} / ${boxB.name}.`}).waitFor();
     await page.getByRole('button',{name:'Back',exact:true}).click();
-    await pages.getByText('Page 2',{exact:true}).waitFor();
-    await contents.getByRole('status').filter({hasText:'1 item directly here'}).waitFor();
-    assert.equal(await contents.getByLabel('Find a copy').inputValue(),prefix);
+    if(!phone)await pages.getByText('Page 2',{exact:true}).waitFor();
+    await contents.getByRole('status').filter({hasText:phone?/^21 items directly here$/:'1 item directly here'}).waitFor();
+    assert.equal(await contents.locator('#query').inputValue(),prefix);
     assert.equal(await contents.locator(`#${rowId}`).count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 
@@ -796,7 +802,7 @@ test('a copy moved elsewhere to a place beyond the first 100 shows its name afte
   let last;for(let i=0;i<101;i++)last=await post('storage-locations',{name:`Far shelf ${i}`});
   const copy=await post('inventory',{title:'Synthetic far copy',collection_type:'other'});
   const page=await context.newPage();await page.goto(base);await chooseCollection(page,'other');
-  await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic far copy');await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.locator('#query').fill('Synthetic far copy');await pressSearch(page);
   await page.locator(`#copy-row-${copy.id}`).click();await page.getByText('Current location: Unassigned',{exact:true}).waitFor();
   await post(`inventory/${copy.id}/location`,{storage_location_id:last.id,expected_storage_revision:0});
   await page.getByRole('button',{name:'Edit details',exact:true}).click();await page.locator('#copy-title').fill('Synthetic far copy edited');

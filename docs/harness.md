@@ -3089,3 +3089,82 @@ Lint and the build passed. `npm test`: 82 passed, and the known symlink case fai
 files, each on a fresh database, with no failures: home 19, look 3, app-frame 51,
 screen-history 38, first-run 27, after-save 56, collection-management 11, item-page 25,
 item-edit 88 and item-intake 135. The other browser files were not repeated after the merge.
+
+### Items first in lists and search · December 31, 2026
+
+RAT-36. The phone's search, collections, Options sheet and growing lists, place filters that
+include nested places, grouped order in the API, and bigger photos and place labels at every
+width. No migration. All runs used synthetic data, disposable PostgreSQL 17 databases and
+Chromium on Windows.
+
+- API suite: **566 passed**. `tests/test_list_browsing.py` covers nested places, group
+  order, places with one name, the rejected combinations and unchanged older answers.
+- `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+  case failed.
+- `tests/item-lists.browser.mjs` (**28 passed**) covers the chips, the sheet and its Back,
+  growing lists, failed reads, a list that changes meanwhile, old addresses and Back from
+  far down. After review it also covers a slow or failed start of a selection, headings
+  while their counts are slow or fail, checks of a list that changed on another device,
+  keyboard focus in light and dark, and turning the phone.
+- At 412x915 the first item starts at 202px and seven whole rows show. Grouped comics show
+  six or seven with three or more issues in each series, and four, with the title of the
+  fifth, when every series has one issue.
+- Reading a whole loaded list again, on loopback: 2,000 items took 0.6–0.7 seconds in 21
+  reads (1.5 MB), and 5,000 took 1.6 seconds in 52 reads (3.9 MB). At a quarter of the
+  processor's speed that was 0.8 and 2.2 seconds, and 1.1 and 3.6 when an item had been
+  added. The reader's row stayed where it was. The reads follow each other, so a slow
+  connection adds its delay to each one.
+- 5,200 items in 445 nested places: 17 list and heading reads took 13–55 ms at the median
+  and at most 70 ms at the 95th percentile, over 25 reads each. No index was added.
+- Chromium at a quarter of its speed scrolled through 5,000 items without a gap or
+  duplicate in 54 seconds. Back returned to the same row in under 5 seconds. Longer lists
+  were not tried; search or a collection shortens them.
+- Passed with no failures: after-save 56, app-frame 51, appearance 18, browse-sort 3,
+  bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
+  import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
+  item-page 17, location-audit 25, location-browse 14, look 3, screen-history 38,
+  storage-mapping 4. After the review fixes all of these passed again except
+  the three item-intake files, which did not run again; app-frame and appearance passed
+  five times each on fresh databases.
+- The eight files that fail on the base still fail, in the same cases. Two inventory cases,
+  a kept phone edit draft and a renamed matched edition, fail now and then on both.
+
+Not run: `theme-transfer`, the Linux install browser file, the Linux container web checks,
+an emulator, a physical phone, iOS and WebKit.
+
+#### Together with Home on phones · December 31, 2026
+
+RAT-35 and RAT-46 were merged in, after a last review fix: a failed refresh keeps the group
+headings and collection counts, and what follows reads them again from the first one. No API
+change since the counts above; the suite ran again: **566 passed**.
+
+- Every browser file ran on a fresh database. No failures: home 19, home-lists 5, item-lists 33,
+  after-save 56, app-frame 51, appearance 18, barcode 26 (with `tests/browser_server.py`),
+  browse-sort 3, bulk-move 16, checklist-intake 4, collection-management 11, first-run 27,
+  groups 3, import 21, item-edit 88, item-intake 135, item-intake-drafts 86,
+  item-intake-fields 43, item-page 25, location-audit 25, location-browse 14, look 3,
+  screen-history 38 and storage-mapping 4.
+- `tests/home-lists.browser.mjs` covers the paths between Home and the lists: search, order, place
+  and Options count from every way in, Back with position and focus, which screen reads what and
+  how often, saves and moves showing on both, and the full-width item page and Add an item. It
+  passed 12 repeats beside other suites.
+- It found two differences between the parts, now fixed. A collection opened from Home kept an
+  earlier search and place, so the list held fewer items than its row on Home said. A chip
+  pressed after See all changed the order.
+- Failing on the merged build and on the feature branch in the same cases: inventory,
+  collection-authoring 4, collection-copy 4, collection-export 3, custom-browsing 2, movies 1,
+  operations 1 and theme-transfer 1. Inventory fails 24 or 25: a matched edition and a kept phone
+  edit draft fail now and then on both. Its owner login case never passed on an empty collection
+  here, because there is no toolbar to use; it now has an item with a photo and passed 9 of 9.
+
+Afterwards Home and the lists were matched in three details: photos and names of new arrivals each
+start on one line, the accent line of dark themes is below the search field on lists too, and
+cards on Home say No place yet. On fresh databases: home 20, home-lists 6, item-lists 33, look 3,
+app-frame 51 and location-browse 14, no failures at the end.
+
+- One Home test, turning the phone while sign-in loads, first failed once beside other suites. It
+  holds the sign-in page back, and its press on Sign out could wait for that same page. With an
+  immediate answer to sign-out the old test failed 5 of 24 runs and the corrected one none of 24.
+  The app did not change for it.
+
+Not run: the Linux install browser file, an emulator, a physical phone, iOS and WebKit.

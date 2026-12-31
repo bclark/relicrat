@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {base,client,enlarge,launch,password,seed} from './frame-fixture.mjs';
-import {chooseLocation} from './journey-test-helpers.mjs';
+import {chooseLocation,closeOptions,openOptions,pressSearch} from './journey-test-helpers.mjs';
 import {look} from './look.mjs';
 let browser,things;
 after(()=>browser?.close());
@@ -45,7 +45,13 @@ for(const mode of ['light','dark'])test(`every main screen is readable and easy 
    await page.evaluate(()=>{for(const part of document.querySelectorAll('main details'))part.open=true;});await check(page,`${at}${name} with every section open`,found);
   }
   // One group of copies, inside its list.
-  await page.goto(base+'/?screen=items&collection=comic&show=groups');await page.locator('.collection-group-toggle').first().click();await page.locator('.collection-group-members .copy-row').first().waitFor();await check(page,at+'an open group',found,text);
+  await page.goto(base+'/?screen=items&collection=comic&show=groups');const phone=width<=760;await page.locator(phone?'.list-group button':'.collection-group-toggle').first().click();await page.locator(phone?'#list-group-title:focus':'.collection-group-members .copy-row').first().waitFor();await page.locator('.copy-row').first().waitFor();await check(page,at+'an open group',found,text);
+  // The phone's other list screens: the options, search results, and items by place.
+  if(phone){
+   await page.goto(base+'/?screen=items&show=place');await page.locator('.list-group').first().waitFor();await check(page,at+'items by place',found,text);
+   await openOptions(page);await page.waitForLoadState('networkidle');await check(page,at+'the options',found,text);await closeOptions(page);
+   await page.locator('#query').fill('nothing like this');await pressSearch(page);await page.getByRole('heading',{name:'Nothing matches',exact:true}).waitFor();await check(page,at+'a search without results',found,text);
+  }
   // The menus, an open form, and the item's own forms.
   await page.goto(base+'/?screen=items');await page.waitForLoadState('networkidle');await page.locator('[data-tab=more]').click();await check(page,at+'More',found,text);
   await page.goto(base+'/?location='+things.box.id);await page.locator('#location-more').click();await check(page,at+'the location menu',found,text);

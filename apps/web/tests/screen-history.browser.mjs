@@ -3,7 +3,7 @@ import {after,before,test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {addControl,mainTab,moreTab,openAddPhoto,openMove,skipSetup} from './journey-test-helpers.mjs';
+import {addControl,mainTab,moreTab,openAddPhoto,openMove,skipSetup,pressSearch,startMoving,chooseView,openOptions,closeOptions,sortBy} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL,shots=process.env.RELICRAT_SCREENSHOTS;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable loopback test stack');
@@ -60,6 +60,8 @@ const settled=page=>page.waitForTimeout(250);
 const recordsList='/?screen=items&collection=record';
 async function openRecords(it){await it.page.goto(base);await it.heading('Your collections').waitFor();await it.button(/^Albums, \d+ items?$/).tap();await it.page.locator('.copy-row').first().waitFor();await it.at(recordsList);}
 const rows=it=>it.page.locator('.copy-row:visible');
+// The place a list is filtered by is named in the phone's Options.
+async function placeNamed(it){await openOptions(it.page);await it.page.locator('#collection-storage-filter option:checked',{hasText:`${seed.room.name} / ${seed.box.name}`}).waitFor({state:'attached'});await closeOptions(it.page);await settled(it.page);}
 const stillRunning=['alert','A save is still running. Stay on this screen until it finishes.'];
 const needsReview=['alert','A save needs review. Reload this copy and inspect the saved record before opening another item.'];
 const holdHere=['alert','A save on this screen is still running or needs checking. Finish it here before you go back.'];
@@ -85,25 +87,24 @@ test('Back and Forward return to the same list with its search, sort, page and s
  const it=await phone(t),{page}=it;await openRecords(it);
  // How many screens Back can return to. A closed panel may still be ahead of this entry, but never behind it.
  const depth=()=>page.evaluate(()=>history.state.relicrat.index),start=await depth();
- await page.getByLabel('Find a copy').fill(`History record ${run}`);await it.button('Search').tap();await it.at(recordsList+'&searched=1');
+ await page.locator('#query').fill(`History record ${run}`);await pressSearch(page);await it.at(recordsList+'&searched=1');
  assert.equal(await depth(),start+1,'search results are one new screen');
- await it.button('Filters').tap();await page.getByLabel('Sort copies').selectOption('title');await it.button('Filters (1)').tap();
- await it.button('Next').tap();await page.getByText('Page 2',{exact:true}).waitFor();
- await it.at(/&searched=1&sort=title&show=copies&page=2$/);
- assert.equal(await depth(),start+1,'sorting and paging change the entry, and a closed panel leaves none');
+ await sortBy(page,'title');
+ await it.at(/&searched=1&sort=title$/);
+ assert.equal(await depth(),start+1,'sorting changes the entry, and a closed sheet leaves none');
  const wanted=rows(it).nth(12);await wanted.scrollIntoViewIfNeeded();const top=await page.evaluate(()=>scrollY),title=await wanted.locator('strong').first().innerText();assert.ok(top>100);
  const listAddress=it.address();
  await wanted.tap();await it.at(/^\/\?item=[0-9a-f-]{36}$/);const itemAddress=it.address();await page.locator('#record-title').waitFor();
  await it.back();await it.at(listAddress);
- assert.equal(await page.getByLabel('Find a copy').inputValue(),`History record ${run}`);
- await page.getByText('Page 2',{exact:true}).waitFor();assert.equal(await rows(it).nth(12).locator('strong').first().innerText(),title);
+ assert.equal(await page.locator('#query').inputValue(),`History record ${run}`);
+ assert.equal(await rows(it).nth(12).locator('strong').first().innerText(),title);
  await poll(()=>page.evaluate(()=>scrollY),y=>Math.abs(y-top)<3,'the list is where it was');
  await it.forward();await it.at(itemAddress);await page.locator('#record-title').waitFor();
  await it.back();await it.at(listAddress);await it.back();await it.at(recordsList);
- assert.equal(await page.getByLabel('Find a copy').inputValue(),'');await it.back();await it.at('/');await it.heading('Your collections').waitFor();
+ assert.equal(await page.locator('#query').inputValue(),'');await it.back();await it.at('/');await it.heading('Your collections').waitFor();
  // The words are kept with this tab's history only.
  await it.forward();await it.forward();await it.at(listAddress);assert.ok(!decodeURIComponent(page.url()).includes('History'));
- await page.reload();await it.at(listAddress);await rows(it).nth(12).waitFor();assert.equal(await page.getByLabel('Find a copy').inputValue(),`History record ${run}`);
+ await page.reload();await it.at(listAddress);await rows(it).nth(12).waitFor();assert.equal(await page.locator('#query').inputValue(),`History record ${run}`);
  await poll(()=>page.evaluate(()=>scrollY),y=>Math.abs(y-top)<3,'a reload keeps the place in the list');
  assert.deepEqual(it.asked,[]);
 });
@@ -140,14 +141,14 @@ test('on-screen Back and the phone Back agree, and history does not grow',async 
 test('Back closes what is open first: menu, filters, scanner, edit form and move review',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);
  await moreTab(it.page).tap();await it.button('Appearance').waitFor();await settled(page);await it.back();await it.button('Appearance').waitFor({state:'hidden'});await it.at(recordsList);
- await it.button('Filters').tap();await page.getByLabel('Sort copies').waitFor();await settled(page);await it.back();await page.getByLabel('Sort copies').waitFor({state:'hidden'});await it.at(recordsList);
+ await openOptions(page);await page.getByLabel('Sort by').waitFor();await settled(page);await it.back();await page.getByLabel('Sort by').waitFor({state:'hidden'});await it.at(recordsList);assert.equal(await page.locator('.list-options-button').evaluate(node=>node===document.activeElement),true);
  // Edit details, unchanged and then changed.
  await rows(it).first().tap();await it.at(/item=/);const item=it.address();
  const edit=page.getByRole('form',{name:'Edit copy details',exact:true});
  await it.button('Edit details').tap();await edit.waitFor();await settled(page);await it.back();await edit.waitFor({state:'hidden'});await it.at(item);assert.deepEqual(it.asked,[]);
  await it.back();await it.at(recordsList);
  // Choosing items to move, its review, and the items again.
- await it.button('Select copies to move').tap();await it.at(/screen=move/);const move=it.address();
+ await startMoving(page);await it.at(/screen=move/);const move=it.address();
  await page.getByRole('checkbox').first().check();await page.locator('.bulk-move select').first().selectOption(seed.room.id);
  await page.getByRole('button',{name:/^Review/}).tap();const review=page.getByRole('dialog');await review.waitFor();await it.shot('history-move-review-412');await settled(page);
  await it.back();await review.waitFor({state:'hidden'});await it.at(move);assert.equal(await page.getByRole('checkbox').first().isChecked(),true,'the choice is kept');assert.deepEqual(it.asked,[]);
@@ -234,11 +235,11 @@ test('a reload or an address opened directly shows that screen, and its on-scree
  // A copied results address has no words, and says so.
  await page.goto(base+recordsList+'&searched=1');await page.getByText('Search words are not kept in the address.',{exact:false}).waitFor();await it.at(recordsList);
  // A storage filter names its place again.
- await page.goto(`${base}/?screen=items&storage=${seed.box.id}`);await page.getByText(`${seed.room.name} / ${seed.box.name}`,{exact:true}).filter({visible:true}).first().waitFor();
+ await page.goto(`${base}/?screen=items&storage=${seed.box.id}`);await placeNamed(it);
  // A group keeps its members, and closing it leaves its list.
- await page.goto(base+'/?screen=items&collection=comic&show=groups');await page.locator('.collection-group-toggle',{hasText:`Lantern Street ${run}`}).tap();
- await it.at(/&group=[0-9a-z]+$/);await page.locator('.collection-group-members .copy-row').nth(1).waitFor();assert.ok(!page.url().includes('Lantern'));
- await page.reload();await page.locator('.collection-group-members .copy-row').nth(1).waitFor();await it.back();await it.at('/?screen=items&collection=comic&show=groups');await page.locator('.collection-group-members').waitFor({state:'detached'});
+ await page.goto(base+'/?screen=items&collection=comic&show=groups');const heading=page.locator('.list-group button',{hasText:`Lantern Street ${run}`}),opened=page.locator('#list-group-title',{hasText:`Lantern Street ${run}`});await heading.tap();
+ await it.at(/&group=[0-9a-z]+$/);await opened.waitFor();await rows(it).nth(1).waitFor();assert.ok(!page.url().includes('Lantern'));
+ await page.reload();await opened.waitFor();await rows(it).nth(1).waitFor();await it.back();await it.at('/?screen=items&collection=comic&show=groups');await heading.waitFor();assert.equal(await opened.count(),0);
 });
 
 test('a deleted, unknown or malformed address explains itself and offers the way home',async t=>{
@@ -362,7 +363,7 @@ test('a jump over several screens checks a running save first, then asks once ab
  const it=await phone(t,{viewport:{width:1440,height:1000}}),{page}=it;await page.goto(base+'/?screen=items&collection=record&show=copies');await rows(it).nth(3).waitFor();
  await rows(it).nth(2).tap();await it.at(/item=/);const first=it.address();
  await page.locator('.collection-sidebar [data-collection="comic"]').tap();await it.at(/collection=comic/);await page.locator('.collection-sidebar [data-collection="record"]').tap();await it.at(/collection=record/);
- await page.getByLabel('Browse view').selectOption('copies');await rows(it).nth(3).waitFor();await rows(it).nth(3).tap();await it.at(url=>url!==first&&/item=/.test(url));const second=it.address();
+ await chooseView(page,'copies');await rows(it).nth(3).waitFor();await rows(it).nth(3).tap();await it.at(url=>url!==first&&/item=/.test(url));const second=it.address();
  await (await openEdit(it)).getByRole('textbox').first().fill('Draft on the second item');await it.button('Back').tap();
  await openPanel(it,'Appearance');
  const save=await holdSave(page,'/appearance');await it.button('Preview theme').tap();await it.button('Apply theme').tap();await poll(()=>save.sent,n=>n===1,'the save was sent');
@@ -437,8 +438,8 @@ for(const width of [412,800,1440])for(const kind of ['copy','new item'])test(`qu
 
 test('search words and a storage label end with the visit that typed them',async t=>{
  const it=await phone(t),{page}=it,words=`History record ${run} 07`;
- await page.goto(`${base}/?screen=items&storage=${seed.box.id}`);await page.getByText(`${seed.room.name} / ${seed.box.name}`,{exact:true}).filter({visible:true}).first().waitFor();
- await openRecords(it);await page.getByLabel('Find a copy').fill(words);await it.button('Search').tap();await it.at(recordsList+'&searched=1');await rows(it).first().waitFor();
+ await page.goto(`${base}/?screen=items&storage=${seed.box.id}`);await placeNamed(it);
+ await openRecords(it);await page.locator('#query').fill(words);await pressSearch(page);await it.at(recordsList+'&searched=1');await rows(it).first().waitFor();
  const state=()=>page.evaluate(()=>JSON.stringify(history.state)),stored=()=>page.evaluate(()=>sessionStorage.getItem('relicrat.words'));
  assert.doesNotMatch(await state(),/History record/);assert.match(await stored(),/History record/);
  await rows(it).first().tap();await it.at(/item=/);await page.locator('#record-title').waitFor();await page.waitForLoadState('networkidle');
@@ -447,12 +448,12 @@ test('search words and a storage label end with the visit that typed them',async
  // The item opened last is above it.
  for(let i=0;i<3&&!it.address().includes('collection=record');i++){await it.back();await settled(page);}
  await it.at(/collection=record/);await page.getByText('Search words are not kept in the address.',{exact:false}).waitFor();
- assert.equal(await page.getByLabel('Find a copy').inputValue(),'');assert.doesNotMatch(await state()+await stored()+await page.locator('body').innerText(),new RegExp(words));
+ assert.equal(await page.locator('#query').inputValue(),'');assert.doesNotMatch(await state()+await stored()+await page.locator('body').innerText(),new RegExp(words));
  // The oldest entry named a storage place. Its label is read again, not remembered.
  for(let i=0;i<4;i++){await it.back();await settled(page);assert.doesNotMatch(await state(),/History/);if(it.address().includes('storage='))break;}
- assert.match(it.address(),/storage=/);await page.getByText(`${seed.room.name} / ${seed.box.name}`,{exact:true}).filter({visible:true}).first().waitFor();
+ assert.match(it.address(),/storage=/);await placeNamed(it);
  // A session that ends by itself removes them too.
- await openRecords(it);await page.getByLabel('Find a copy').fill(words);await it.button('Search').tap();await it.at(recordsList+'&searched=1');assert.match(await stored(),/History record/);
+ await openRecords(it);await page.locator('#query').fill(words);await pressSearch(page);await it.at(recordsList+'&searched=1');assert.match(await stored(),/History record/);
  await it.context.clearCookies();await rows(it).first().tap();await page.waitForURL(url=>url.pathname==='/login');assert.equal(await stored(),null);
 });
 
@@ -531,11 +532,11 @@ test('after a 401 and Stay, no control on a list, a location or a settings scree
    'the same copy':it=>rows(it).nth(6),'another copy':it=>rows(it).nth(2),'another collection':it=>it.page.locator('.collection-sidebar [data-collection="comic"]'),'All items':it=>it.page.locator('.collection-sidebar [data-collection=""]'),
    'Browse locations':it=>it.button('Browse locations'),'Add an item':it=>addControl(it.page),Appearance:async it=>{await moreTab(it.page).tap();return it.button('Appearance');},'Manage collections':async it=>{await moreTab(it.page).tap();return it.button('Manage collections');},
    Home:it=>mainTab(it.page,'Home'),Items:it=>mainTab(it.page,'Items'),Add:it=>mainTab(it.page,'Add'),Places:it=>mainTab(it.page,'Places'),
-   'Select copies to move':it=>it.button('Select copies to move'),Next:it=>it.button('Next'),Search:it=>it.button('Search'),
-   'Browse view':it=>it.page.getByLabel('Browse view').selectOption('groups'),'Sort copies':it=>it.page.getByLabel('Sort copies').selectOption('title')}},
-  results:{open:async it=>{await it.page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await rows(it).nth(6).waitFor();await it.page.getByLabel('Find a copy').fill('History record '+run);await it.button('Search').tap();await it.at(/searched=1/);await rows(it).nth(6).waitFor();},controls:{
+   'Select items to move':it=>it.button('Select items to move'),Next:it=>it.button('Next'),Search:it=>it.button('Search'),
+   'Browse view':it=>chooseView(it.page,'groups'),'Sort copies':it=>it.page.getByLabel('Sort copies').selectOption('title')}},
+  results:{open:async it=>{await it.page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await rows(it).nth(6).waitFor();await it.page.locator('#query').fill('History record '+run);await pressSearch(it.page);await it.at(/searched=1/);await rows(it).nth(6).waitFor();},controls:{
    'an empty search':it=>it.button('Search'),'Clear search':it=>it.button('Clear search')}},
-  groups:{open:async it=>{await it.page.locator('.collection-sidebar [data-collection="record"]').tap();await it.page.getByLabel('Browse view').selectOption('groups');await it.page.getByRole('button',{name:/Paper Tides/}).first().waitFor();},controls:{
+  groups:{open:async it=>{await it.page.locator('.collection-sidebar [data-collection="record"]').tap();await chooseView(it.page,'groups');await it.page.getByRole('button',{name:/Paper Tides/}).first().waitFor();},controls:{
    'a group':it=>it.page.getByRole('button',{name:/Paper Tides/}).first()}},
   location:{open:async it=>{await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);await it.button(seed.box.name).waitFor();},controls:{
    'a location inside':it=>it.button(seed.box.name),'All locations':it=>it.button('Back'),'Check contents':it=>it.button('Check contents'),'Add an item here':it=>it.button('Add an item to '+seed.room.name)}},
@@ -547,9 +548,9 @@ test('after a 401 and Stay, no control on a list, a location or a settings scree
  };
  for(const [screen,{open,controls}] of Object.entries(tries)){
   const it=await stayedSignedOut(t,1440,open),{page}=it;it.check=route=>route.abort('failed');
-  if(screen==='list')await page.getByLabel('Find a copy').fill('Lantern');
+  if(screen==='list')await page.locator('#query').fill('Lantern');
   const before=await shownNow(it);
-  if(screen==='results')await page.getByLabel('Find a copy').fill('');
+  if(screen==='results')await page.locator('#query').fill('');
   for(const [name,control] of Object.entries(controls)){
    it.checks=0;const target=await control(it);if(target?.tap)await target.tap();await poll(()=>it.checks,n=>n===1,`${name} on ${screen} checks the session`);await page.waitForTimeout(100);
    assert.deepEqual(await shownNow(it),before,`${name} on ${screen}`);

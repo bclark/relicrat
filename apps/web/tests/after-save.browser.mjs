@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {addControl,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection,chooseLocation,openMove,showTools} from './journey-test-helpers.mjs';
+import {addControl,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection,chooseLocation,openMove,showTools,pressSearch} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -312,7 +312,7 @@ for(const width of [1440,390]){
   await page.goto(`${base}/?location=${place.id}`);await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();await page.locator(`#copy-row-${copies[0].id}`).waitFor();
   const moveHere={click:async()=>{await page.locator('#location-more').click();await button(page,'Move items here').click();}},selection=page.getByRole('region',{name:'Move selected copies',exact:true});
   await moveHere.click();await selection.waitFor();
-  const find=async()=>{await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await button(page,'Search').click();await page.locator(`#copy-row-${copies[1].id}`).waitFor();await page.locator('.result-status').getByText('3 copies',{exact:true}).waitFor();};
+  const find=async()=>{await page.locator('#query').fill(prefix);await pressSearch(page);await page.locator(`#copy-row-${copies[1].id}`).waitFor();await page.locator('.result-status').getByText('3 items',{exact:true}).waitFor();};
   await find();
   const destination=page.getByLabel('Move selected copies to',{exact:true});
   assert.equal(await destination.inputValue(),place.id);assert.equal(await destination.locator('option:checked').innerText(),`${inside.name} / ${place.name}`);
@@ -330,7 +330,7 @@ for(const width of [1440,390]){
   await page.getByText(`Moved 2 copies to ${inside.name} / ${place.name}.`,{exact:true}).waitFor();
   await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();
   assert.equal(moves.length,1);assert.deepEqual(moves[0].copies.map(c=>c.id).sort(),copies.slice(1).map(c=>c.id).sort());
-  await moveHere.click();await selection.waitFor();await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await button(page,'Search').click();
+  await moveHere.click();await selection.waitFor();await page.locator('#query').fill(prefix);await pressSearch(page);
   await page.getByText(`Every copy on this page is already in ${place.name}. Try another page or search for a copy.`,{exact:true}).waitFor();assert.equal(await button(page,'Review move').isDisabled(),true);
  });
 }

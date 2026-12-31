@@ -1,7 +1,7 @@
 """Read-only browsing groups and filters; never establish catalog identity."""
 from fastapi import HTTPException
 from sqlalchemy import Text,Numeric,cast,func,or_,select
-from relicrat.models import OwnedCopy,CatalogItem,Release
+from relicrat.models import OwnedCopy,CatalogItem,ImportCopy,Release,StorageLocation
 from relicrat.collection_types import COLLECTION_TYPES
 
 
@@ -12,9 +12,18 @@ def group_value(collection_type):
     return func.nullif(func.btrim(field),'')
 
 
-def copies_query(q=None,collection_type=None,storage_location_id=None,unassigned=False,group=None,*,custom_collection_id=None,exclude_custom=False):
+def locations_inside(location_id):
+    """A location and everything nested in it. UNION drops repeats, so a stored cycle still ends."""
+    inside=select(StorageLocation.id).where(StorageLocation.id==location_id).cte('inside',recursive=True)
+    inside=inside.union(select(StorageLocation.id).where(StorageLocation.parent_id==inside.c.id))
+    return select(inside.c.id)
+
+
+def copies_query(q=None,collection_type=None,storage_location_id=None,unassigned=False,group=None,*,custom_collection_id=None,exclude_custom=False,include_nested=False,import_batch_id=None):
     if storage_location_id is not None and unassigned:
         raise HTTPException(422,'Choose a storage location or unassigned copies, not both')
+    if include_nested and storage_location_id is None:
+        raise HTTPException(422,'Choose a storage location before including the locations inside it')
     if group is not None and collection_type not in ('comic','record','movie'):
         raise HTTPException(422,'Choose Albums, Comics or Movies before filtering a group')
     if custom_collection_id is not None and exclude_custom:
@@ -23,8 +32,13 @@ def copies_query(q=None,collection_type=None,storage_location_id=None,unassigned
     if custom_collection_id is not None:stmt=stmt.where(OwnedCopy.custom_collection_id==custom_collection_id)
     if exclude_custom:stmt=stmt.where(OwnedCopy.custom_collection_id.is_(None))
     if collection_type is not None:stmt=stmt.where(OwnedCopy.collection_type==collection_type)
-    if storage_location_id is not None:stmt=stmt.where(OwnedCopy.storage_location_id==storage_location_id)
+    if storage_location_id is not None:
+        # Without include_nested this stays an exact match: location pages, moves and checks rely on it.
+        stmt=stmt.where(OwnedCopy.storage_location_id.in_(locations_inside(storage_location_id)) if include_nested
+                        else OwnedCopy.storage_location_id==storage_location_id)
     if unassigned:stmt=stmt.where(OwnedCopy.storage_location_id.is_(None))
+    if import_batch_id is not None:
+        stmt=stmt.where(OwnedCopy.id.in_(select(ImportCopy.owned_copy_id).where(ImportCopy.batch_id==import_batch_id)))
     if group is not None:
         value=group_value(collection_type)
         stmt=stmt.where(value==group if group else value.is_(None))
@@ -44,6 +58,24 @@ def copies_query(q=None,collection_type=None,storage_location_id=None,unassigned
             CatalogItem.canonical_name.icontains(term,autoescape=True),
             Release.name.icontains(term,autoescape=True)))
     return stmt
+
+
+def place_order(name, location_id):
+    """One order for places, shared by their headings and by the items under them."""
+    return (func.lower(name).asc().nulls_last(), name.asc().nulls_last(), location_id.asc().nulls_last())
+
+
+def grouped_order(stmt, group_order, collection_type, sort=None):
+    """Sort whole groups first, in the order collection-groups lists them, then the items inside each."""
+    if group_order == 'place':
+        return stmt.outerjoin(StorageLocation, OwnedCopy.storage_location_id == StorageLocation.id).order_by(
+            *place_order(StorageLocation.name, OwnedCopy.storage_location_id), *copy_order(collection_type, None, sort))
+    if collection_type not in ('comic', 'record', 'movie'):
+        raise HTTPException(422, 'Choose Albums, Comics or Movies before ordering by group')
+    value = group_value(collection_type)
+    # Any group name selects the order used inside an open group.
+    return stmt.order_by(func.lower(value).asc().nulls_last(), value.asc().nulls_last(),
+                         *copy_order(collection_type, '' if sort is None else None, sort))
 
 
 def copy_order(collection_type, group, sort=None):

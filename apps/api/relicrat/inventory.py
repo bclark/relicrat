@@ -8,12 +8,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, StrictBool
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from relicrat.inventory_queries import copies_query,copy_order
+from relicrat.inventory_queries import copies_query,copy_order,grouped_order
 from relicrat.database import get_db
-from relicrat.models import CatalogItem, CopyDetailEvent, OwnedCopy, ImportCopy, ReconciliationEvent, Release, StorageLocation, MediaAsset
+from relicrat.models import CatalogItem, CopyDetailEvent, OwnedCopy, ReconciliationEvent, Release, StorageLocation, MediaAsset
 from relicrat.intake import CreateProvisionalCopy, stage_copy
 from relicrat.catalog_cover import CoverSelection,stage_cover
 from relicrat.barcodes import BarcodeFormat, BarcodeReading, LENGTHS, barcode_variants
@@ -92,17 +92,20 @@ def list_copies(
     offset: int = Query(default=0, ge=0),
     collection_type: Literal['other', 'record', 'comic', 'movie', 'game'] | None = Query(default=None),
     storage_location_id: UUID | None = None,
+    include_nested: bool = False,
     unassigned: bool = False,
     custom_collection_id: UUID | None = None,
     exclude_custom: bool = False,
     group: Annotated[str | None, Query(max_length=500,pattern=r'^[^\x00]*$')] = None,
     sort: Literal['recent', 'title', 'artist'] | None = None,
+    group_order: Literal['type', 'place'] | None = None,
     import_batch_id: UUID | None = None,
     barcode: str | None = Query(default=None, min_length=8, max_length=13, pattern=r"^[0-9]+$"),
     barcode_format: BarcodeFormat | None = None,
     db: Session = Depends(get_db),
 ) -> list[InventoryCopy]:
-    stmt=copies_query(q,collection_type,storage_location_id,unassigned,group,custom_collection_id=custom_collection_id,exclude_custom=exclude_custom)
+    stmt=copies_query(q,collection_type,storage_location_id,unassigned,group,custom_collection_id=custom_collection_id,exclude_custom=exclude_custom,
+                      include_nested=include_nested,import_batch_id=import_batch_id)
     if barcode is not None or barcode_format is not None:
         if barcode is None or barcode_format is None or len(barcode) != LENGTHS[barcode_format]:
             raise HTTPException(422, 'Supply a barcode and its matching format')
@@ -112,11 +115,8 @@ def list_copies(
             stmt = stmt.where(value.in_(barcode_variants(reading)), kind.in_(('UPC_A', 'EAN_13')))
         else:
             stmt = stmt.where(value == barcode, kind == barcode_format)
-    if import_batch_id is not None:
-        stmt = stmt.where(OwnedCopy.id.in_(
-            select(ImportCopy.owned_copy_id).where(ImportCopy.batch_id == import_batch_id)
-        ))
-    stmt=stmt.order_by(*copy_order(collection_type,group,sort)).limit(limit).offset(offset)
+    stmt=grouped_order(stmt,group_order,collection_type,sort) if group_order else stmt.order_by(*copy_order(collection_type,group,sort))
+    stmt=stmt.limit(limit).offset(offset)
     copies = list(db.scalars(stmt).all())
     # Three bounded queries per result page; never one lookup per rendered copy.
     ids = [copy.id for copy in copies]

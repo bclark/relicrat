@@ -17,6 +17,7 @@ test('every screen has an address that reads back as the same screen and setting
   [{screen:'items'},'/?screen=items'],
   [{screen:'items',collection:'custom:'+a,covers:true},`/?screen=items&collection=custom:${a}&view=covers`],
   [{screen:'items',collection:'comic',mode:'groups',groupPage:1,group:'abc123',groupItems:2},'/?screen=items&collection=comic&show=groups&groups=2&group=abc123&groupitems=3'],
+  [{screen:'items',mode:'place',group:'abc123',sort:'title'},'/?screen=items&sort=title&show=place&group=abc123'],
   [{screen:'items',collection:'record',batch:b,storage:'unassigned',searching:true},`/?screen=items&collection=record&import=${b}&storage=unassigned&searched=1`],
   [{screen:'check',id:a},`/?screen=check&location=${a}`],[{screen:'move',id:a,mode:'copies'},`/?screen=move&location=${a}&show=copies`],
   [{screen:'locations',places:3},'/?screen=locations&places=4'],[{screen:'unassigned'},'/?screen=unassigned'],
