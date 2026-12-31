@@ -181,11 +181,31 @@ for(const width of [320,360,412])for(const text of [100,150])
   assert.equal(item.radius,'0px');assert.equal(item.background,'rgba(0, 0, 0, 0)');
   assert.ok(parseFloat(item.padLeft)>=16,`item pad ${item.padLeft}`);assert.ok(parseFloat(item.padRight)>=16,`item pad ${item.padRight}`);
   const title=await page.locator('#record-title').boundingBox();assert.ok(title.x>=15,`title inset ${title.x}`);
+  if(width===320||width===412){
+   const strip=await page.locator('.item-photo-strip').boundingBox();
+   assert.ok(strip.x<=1,`photo strip left ${strip.x}`);assert.ok(strip.x+strip.width>=width-1,`photo strip right ${strip.x+strip.width} of ${width}`);
+   const photo=page.locator('.item-photo-strip img').first();
+   const photoBox=await photo.boundingBox();
+   assert.ok(photoBox.x<=1&&photoBox.x+photoBox.width>=width-1,`single photo ${JSON.stringify(photoBox)}`);
+   assert.equal(await photo.evaluate(node=>getComputedStyle(node).borderTopLeftRadius),'0px');
+   assert.equal(await photo.evaluate(node=>getComputedStyle(node).objectFit),'contain');
+   const view=await page.getByText('View photo 1',{exact:true}).evaluate(node=>{const box=node.getBoundingClientRect();return box.left+parseFloat(getComputedStyle(node).paddingLeft);});
+   assert.ok(view>=15,`View photo inset ${view}`);
+   await addPhoto(context,copy);
+   await page.goto(base+'/?item='+copy.id);await page.locator('#copy-move').waitFor();
+   await page.locator('.item-photo-strip img').nth(1).waitFor();
+   if(text!==100)await page.addStyleTag({content:`:root{font-size:${text}%!important}`});
+   const second=await page.locator('.item-photo-strip img').nth(1).boundingBox();
+   assert.ok(second.x<width,`second photo starts on screen ${second.x}`);
+   assert.ok(second.x+second.width>width,`second photo runs off the right ${second.x+second.width} of ${width}`);
+   if(text===100){const move=await page.locator('#copy-move').boundingBox();assert.ok(move.y>=0&&move.y+move.height<=915,`Move stays on the first screen ${JSON.stringify(move)}`);}
+  }
   await noSideways(page);
   await page.getByRole('button',{name:'Edit details',exact:true}).click();
   await page.locator('.copy-details-form form input').first().waitFor();
   const edit=await panel(page,'.copy-inspector');
   assert.ok(edit.left<=1&&edit.right>=width-1);assert.equal(edit.radius,'0px');assert.equal(edit.background,'rgba(0, 0, 0, 0)');
+  if(width===320||width===412)assert.equal((await panel(page,'.edit-actions')).background,'rgba(0, 0, 0, 0)');
   await noSideways(page);
   await openAdd(page);
   if(text!==100)await page.addStyleTag({content:`:root{font-size:${text}%!important}`});

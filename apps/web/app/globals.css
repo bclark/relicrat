@@ -1290,4 +1290,15 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
   border-radius:0;
  }
  .collection-journey .copy-inspector:has(.copy-record.editing) { max-width:none; }
+ .collection-journey .copy-record .edit-actions { background:none; }
+ .collection-journey .item-photos .item-photo-strip {
+  margin-left:calc(-1 * max(16px, env(safe-area-inset-left)));
+  margin-right:calc(-1 * max(16px, env(safe-area-inset-right)));
+ }
+ .collection-journey .item-photo-strip img { border-radius:0; }
+ .collection-journey .item-photo-strip > a > span,
+ .collection-journey .item-photo-strip .inspector-cover figcaption {
+  padding-left:max(16px, env(safe-area-inset-left));
+  padding-right:max(16px, env(safe-area-inset-right));
+ }
 }
