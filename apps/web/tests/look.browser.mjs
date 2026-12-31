@@ -60,6 +60,19 @@ for(const mode of ['light','dark'])test(`every main screen is readable and easy 
   let release;const held=new Promise(resolve=>{release=resolve;});await page.route('**/api/v1/inventory?**',async route=>{await held;return route.fulfill({status:503,json:{detail:'Synthetic outage'}});});
   await page.goto(base+'/?screen=items&show=copies');await page.locator('#collection-title').waitFor();await page.waitForFunction(mode=>getComputedStyle(document.querySelector('.themed-app')).colorScheme===mode,mode);await check(page,at+'a list that is loading',found,text);
   release();await page.getByRole('alert').filter({hasText:/./,visible:true}).first().waitFor();await check(page,at+'a list that failed',found,text);await page.unroute('**/api/v1/inventory?**');
+  // Home on a phone while it waits, when every part failed, and without any items.
+  if(width===412){
+   const parts=/\/api\/v1\/(inventory|collection-groups|storage-locations\/copy-counts|storage-locations\/audits\/open)\?/;
+   let answer;const waiting=new Promise(resolve=>{answer=resolve;});
+   await page.route(parts,async route=>{await waiting;return route.fulfill({status:503,json:{detail:'Synthetic outage'}});});
+   await page.goto(base);await page.locator('.home-waiting').first().waitFor();await page.waitForFunction(mode=>getComputedStyle(document.querySelector('.themed-app')).colorScheme===mode,mode);await check(page,at+'Home that is loading',found,text);
+   await page.locator('.home-late').nth(2).waitFor();await check(page,at+'Home with late parts',found);
+   answer();await page.waitForFunction(()=>!document.querySelector('.home-waiting')&&document.querySelectorAll('.phone-home [role=alert]').length>2);await check(page,at+'Home that failed',found,text);
+   await page.unroute(parts);await page.route(parts,async route=>{await new Promise(resolve=>setTimeout(resolve,route.request().url().includes('collection-groups')?0:1500));return route.fallback();});
+   await page.goto(base);await page.locator('.home-late button.home-card').first().waitFor();await page.getByRole('button',{name:/no place yet$/}).waitFor();await check(page,at+'Home with late answers',found,text);
+   await page.unroute(parts);await page.route(parts,route=>route.fulfill({json:[]}));
+   await page.goto(base);await page.locator('.home-empty').waitFor();await check(page,at+'Home without items',found,text);await page.unroute(parts);
+  }
   // First setup.
   await page.route('**/api/v1/collection-settings',async route=>{const response=await route.fetch();return route.fulfill({response,json:{...await response.json(),status:'not_started'}});});await page.route('**/api/v1/inventory?**',route=>route.fulfill({json:[]}));
   await page.goto(base+'/?screen=manage');await page.waitForLoadState('networkidle');await page.getByRole('button',{name:'Set up your collection',exact:true}).click();await check(page,at+'setup',found,text);

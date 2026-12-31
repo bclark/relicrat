@@ -3014,3 +3014,78 @@ the same cases, and inventory's owner login case failed as well: on a fresh data
 races the first-run setup offer, on the base too (3 of 6 runs), and it passes 8 of 8 on
 both once setup is skipped. The 390px sign-out after a save and the changed
 `screen-history` case each passed 15 of 15.
+
+### Home on phones · December 31, 2026
+
+RAT-35. Search, New arrivals, To sort out and Collections in place of the collection links
+at 760px and below. Synthetic data, disposable PostgreSQL 17 databases and Chromium on
+Windows. No API file changed, so the API suite was not repeated.
+
+- `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+  case in `postcss-security.test.mjs` failed.
+- `tests/home.browser.mjs` (**11 passed**) covers each part with nothing, one and many
+  things, slow and failed reads, a collection without items, long names, more than one
+  page of collections, Back to the same position and control from every destination, an
+  ended session, the keyboard in the arrivals row, and no sideways page scroll at 320 and
+  412px.
+- `tests/look.browser.mjs` (**3 passed**) now also measures Home while it loads, when every
+  part failed and without items, in light and dark at 100% and 150% text. It found Import
+  CSV 4px from the search field when Collection tools was open on Home; the gap is wider.
+- Tests that opened collections from the old phone Home were changed to the new one. The
+  phone home case in `inventory`, which failed before this change, now passes.
+- Browser files with no failures: app-frame 51, after-save 56, appearance 18, browse-sort 3,
+  bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
+  import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
+  item-page 17, location-audit 25, location-browse 14, screen-history 38, storage-mapping 4.
+  One item-intake-drafts case failed once on a busy computer: typing in a custom collection
+  while its fields load, at 390px. It then passed 38 repeats, and the whole file passed again.
+- Failing before this change and still failing in the same cases: inventory 24
+  (25 when its owner login case loses the race described above),
+  collection-authoring 4, collection-copy 4, collection-export 3, barcode 2,
+  custom-browsing 2, movies 1 and operations 1. Their later steps are not proven here.
+
+Not run: the Linux install browser file, a physical phone, iOS, and WebKit.
+
+#### After review · December 31, 2026
+
+Each problem was first reproduced by a failing test on the reviewed commit.
+
+- One answer of nothing, with the other read failed or slow, showed the empty collection. It
+  now takes both. A test covers all nine mixes of empty, failed and slow.
+- Late answers moved rows already on screen by up to 179px. A test now follows every control
+  on Home frame by frame, with each read slow in turn (300 and 1700ms), ending in rows,
+  nothing or a failure, at 320 and 412px and 100% and 150% text. None moves.
+- Turning a phone while sign-in loaded started Home's four reads. It starts none now, and the
+  collection rail is kept behind the phone layout again instead of reading on each turn.
+- Two item-intake cases at 390px failed now and then while waiting for `/login`. Closing More
+  on a turn steps back in history, which can cancel the first load of sign-in; the app then
+  starts it again and arrives. The old wait took the canceled load for a failure, on the
+  base too (2 of 16 runs, 4 of 16 on the reviewed commit). The tests now wait for the sign-in
+  page itself, which passed 16 of 16 runs on the base, the reviewed commit and this one.
+- Collections on Home have their count in the accessible name. Every built-in collection in
+  Manage collections has Browse collection. The look test found the two buttons too wide at
+  800px with 150% text; they wrap now.
+
+Lint and the build passed. `npm test`: 82 passed, and the known symlink case failed. Files
+with no failures have the counts above, except home 18 and collection-management 11. The
+inventory and custom-browsing files fail in the same cases as above. Not repeated:
+barcode, checklist-intake, storage-mapping, collection-authoring, collection-copy,
+collection-export, movies and operations.
+
+Still open: when nothing was saved in the app since Home was last shown, Back shows the earlier
+rows at once. If a read then fails or brings a change made elsewhere, those rows can move.
+
+#### Second review round · December 31, 2026
+
+RAT-46 (full-width item page and Add an item) was merged in. Late new arrivals now appear by
+themselves in the space of their placeholder, without a button. The movement test also checks,
+for arrivals that take 1700ms at 320 and 412px and 100% and 150% text, that the part keeps its
+height with long names, nothing and a failure; that every line of text on a late card is
+whole; and that the full name is in its accessible name. A copy of the app without the limit
+on lines fails that test. Another test holds a press on a placeholder and focus in the search
+field while the cards arrive: nothing opens, and focus stays.
+
+Lint and the build passed. `npm test`: 82 passed, and the known symlink case failed. Browser
+files, each on a fresh database, with no failures: home 19, look 3, app-frame 51,
+screen-history 38, first-run 27, after-save 56, collection-management 11, item-page 25,
+item-edit 88 and item-intake 135. The other browser files were not repeated after the merge.

@@ -58,7 +58,7 @@ async function poll(read,done,message){
 // Longer than the module waits before it corrects the browser's position.
 const settled=page=>page.waitForTimeout(250);
 const recordsList='/?screen=items&collection=record';
-async function openRecords(it){await it.page.goto(base);await it.heading('Your collections').waitFor();await it.button('Albums').tap();await it.page.locator('.copy-row').first().waitFor();await it.at(recordsList);}
+async function openRecords(it){await it.page.goto(base);await it.heading('Your collections').waitFor();await it.button(/^Albums, \d+ items?$/).tap();await it.page.locator('.copy-row').first().waitFor();await it.at(recordsList);}
 const rows=it=>it.page.locator('.copy-row:visible');
 const stillRunning=['alert','A save is still running. Stay on this screen until it finishes.'];
 const needsReview=['alert','A save needs review. Reload this copy and inspect the saved record before opening another item.'];
@@ -119,7 +119,7 @@ test('on-screen Back and the phone Back agree, and history does not grow',async 
  await it.back();await it.at('/');assert.equal(await page.locator('.copy-inspector').isVisible(),false,'Back does not reopen the item');
  await it.heading('Your collections').waitFor();
  // The same through locations: up two levels on screen, then one Back is the phone home.
- await it.button('Browse locations').tap();await it.at('/?screen=locations');
+ await mainTab(page,'Places').tap();await it.at('/?screen=locations');
  await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
  await it.button(seed.box.name).tap();await it.at('/?location='+seed.box.id);
  await it.button('Check contents').tap();await it.at('/?screen=check&location='+seed.box.id);
@@ -259,7 +259,7 @@ test('sign-in returns to the address, never to another site, and Back after sign
  const it=await phone(t,{signedIn:false}),{page}=it,item=seed.records[4];
  const signIn=async()=>{await page.getByLabel('Owner password').fill(password);await it.button('Sign in').tap();};
  await page.goto(`${base}/?item=${item.id}`);await page.waitForURL('**/login?item='+item.id);await signIn();await page.locator('#record-title').filter({hasText:item.title}).waitFor();await it.at('/?item='+item.id);
- await page.goto(base);await it.button('Albums').tap();await it.at(recordsList);await rows(it).first().waitFor();
+ await page.goto(base);await it.button(/^Albums, \d+ items?$/).tap();await it.at(recordsList);await rows(it).first().waitFor();
  const title=await rows(it).first().locator('strong').first().innerText();
  await moreTab(it.page).tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');
  for(let i=0;i<3;i++){
@@ -416,7 +416,7 @@ test('the storage mapping question says what happens to the typed name',async t=
 for(const width of [412,800,1440])for(const kind of ['copy','new item'])test(`quick presses of Back never leave during a running ${kind} save at ${width}px`,async t=>{
  const it=await phone(t,{viewport:{width,height:915}}),{page}=it;await page.goto(base);
  // Enough earlier screens for five presses. Past the first one, the browser's own warning is the limit.
- await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
+ await mainTab(page,'Places').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
  await it.button(seed.box.name).tap();await it.at('/?location='+seed.box.id);await it.button('Check contents').tap();await it.at(/screen=check/);
  let save,title=`Pressed ${kind} ${width} ${run}`;
  if(kind==='copy'){

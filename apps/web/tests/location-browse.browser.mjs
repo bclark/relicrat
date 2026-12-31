@@ -3,7 +3,7 @@ import {after,before,test} from 'node:test';
 import {mkdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {chooseCollection,chooseLocation,skipSetup,openMove} from './journey-test-helpers.mjs';
+import {mainTab,chooseCollection,chooseLocation,skipSetup,openMove} from './journey-test-helpers.mjs';
 import {BinaryBitmap,DecodeHintType,HybridBinarizer,QRCodeReader,RGBLuminanceSource} from '@zxing/library';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
@@ -52,7 +52,7 @@ for(const width of [1440,390]){
       return route.continue();
     });
     await page.goto(base);
-    await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+    await mainTab(page,'Places').click();
     const roots=page.getByRole('region',{name:'Top-level locations',exact:true});
     const rootButton=roots.getByRole('button',{name,exact:true});
     const emptyButton=roots.getByRole('button',{name:empty.name,exact:true});
@@ -188,7 +188,7 @@ for(const [width,height] of [[1440,1000],[800,900],[412,915]]){
       boxes.forEach((a,i)=>boxes.slice(i+1).forEach(b=>assert.ok(Math.max(b.x-(a.x+a.width),a.x-(b.x+b.width),b.y-(a.y+a.height),a.y-(b.y+b.height))>=7.9,JSON.stringify([a,b]))));
     };
     await page.goto(base);
-    await button('Browse locations').click();
+    await mainTab(page,'Places').click();
     const roots=page.getByRole('region',{name:'Top-level locations',exact:true});
     while(!await roots.getByRole('button',{name:study.name,exact:true}).count()){
       await roots.getByRole('listitem').first().waitFor();
@@ -282,7 +282,7 @@ test('an empty Locations page points to Add location, and a new name takes focus
   const page=await context.newPage();
   await page.route('**/api/v1/storage-locations?root_only=true&**',route=>route.fulfill({status:200,json:[]}));
   await page.goto(base);
-  await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+  await mainTab(page,'Places').click();
   await page.getByText('No locations yet. Choose Add location to create your first one.',{exact:true}).waitFor();
   const add=page.getByRole('button',{name:'Add location',exact:true});
   await add.click();
@@ -320,7 +320,7 @@ for(const [layout,viewport] of [
     page.on('pageerror',error=>errors.push(error.message));
     t.after(()=>assert.deepEqual(errors,[]));
     await page.goto(base);
-    await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+    await mainTab(page,'Places').click();
     const roots=page.getByRole('region',{name:'Top-level locations',exact:true});
     await roots.getByRole('button',{name:shelf.name,exact:true}).waitFor();
     assert.equal(await roots.getByRole('button',{name:boxA.name,exact:true}).count(),0);
@@ -385,7 +385,7 @@ for(const [layout,viewport] of [
     page.on('pageerror',error=>errors.push(error.message));
     t.after(()=>assert.deepEqual(errors,[]));
     await page.goto(base);
-    await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+    await mainTab(page,'Places').click();
 
     const create=async(name,nested=false)=>{
       if(nested)await page.locator('#location-more').click();
@@ -723,7 +723,7 @@ test('one contents check counts its missing and extra copies, including repeated
   const page=await context.newPage();
   const open=async()=>{
     await page.goto(base);
-    await page.getByRole('button',{name:'Browse locations',exact:true}).click();
+    await mainTab(page,'Places').click();
     await page.locator('summary').filter({hasText:/^Copies that need a look$/}).click();
   };
   await open();
