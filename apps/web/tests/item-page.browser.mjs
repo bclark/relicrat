@@ -157,3 +157,85 @@ for(const width of [412,1440]){
   await button(page,'Inspect saved details').click();await recovery.getByText(next.name,{exact:true}).nth(1).waitFor();assert.equal(sent,1);await shot(page,`recovery-${width}`);
  });
 }
+
+// RAT-46: phones use the full width; wider windows keep the paper panel.
+const panel=async(page,selector)=>page.locator(selector).evaluate(node=>{
+ const style=getComputedStyle(node),box=node.getBoundingClientRect();
+ return {left:box.left,right:box.right,width:box.width,radius:style.borderTopLeftRadius,background:style.backgroundColor,padLeft:style.paddingLeft,padRight:style.paddingRight,maxWidth:style.maxWidth};
+});
+async function noSideways(page){assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
+async function openAdd(page){
+ await page.goto(base+'/?screen=add&collection=comic');
+ await page.locator('#add-find').waitFor();
+ await page.locator('.item-intake').waitFor();
+}
+
+for(const width of [320,360,412])for(const text of [100,150])
+ test(`item page and Add an item span the phone width at ${width}px and ${text}% text`,async t=>{
+  const {page,context}=await setup(t,width);await page.setViewportSize({width,height:915});
+  const copy=await comic(context,unique('Full width'));await addPhoto(context,copy);await place(context,copy);
+  await open(page,copy);
+  if(text!==100)await page.addStyleTag({content:`:root{font-size:${text}%!important}`});
+  const item=await panel(page,'.copy-inspector');
+  assert.ok(item.left<=1,`item left ${item.left}`);assert.ok(item.right>=width-1,`item right ${item.right} of ${width}`);
+  assert.equal(item.radius,'0px');assert.equal(item.background,'rgba(0, 0, 0, 0)');
+  assert.ok(parseFloat(item.padLeft)>=16,`item pad ${item.padLeft}`);assert.ok(parseFloat(item.padRight)>=16,`item pad ${item.padRight}`);
+  const title=await page.locator('#record-title').boundingBox();assert.ok(title.x>=15,`title inset ${title.x}`);
+  if(width===320||width===412){
+   const strip=await page.locator('.item-photo-strip').boundingBox();
+   assert.ok(strip.x<=1,`photo strip left ${strip.x}`);assert.ok(strip.x+strip.width>=width-1,`photo strip right ${strip.x+strip.width} of ${width}`);
+   const photo=page.locator('.item-photo-strip img').first();
+   const photoBox=await photo.boundingBox();
+   assert.ok(photoBox.x<=1&&photoBox.x+photoBox.width>=width-1,`single photo ${JSON.stringify(photoBox)}`);
+   assert.equal(await photo.evaluate(node=>getComputedStyle(node).borderTopLeftRadius),'0px');
+   assert.equal(await photo.evaluate(node=>getComputedStyle(node).objectFit),'contain');
+   const view=await page.getByText('View photo 1',{exact:true}).evaluate(node=>{const box=node.getBoundingClientRect();return box.left+parseFloat(getComputedStyle(node).paddingLeft);});
+   assert.ok(view>=15,`View photo inset ${view}`);
+   await addPhoto(context,copy);
+   await page.goto(base+'/?item='+copy.id);await page.locator('#copy-move').waitFor();
+   await page.locator('.item-photo-strip img').nth(1).waitFor();
+   if(text!==100)await page.addStyleTag({content:`:root{font-size:${text}%!important}`});
+   const second=await page.locator('.item-photo-strip img').nth(1).boundingBox();
+   assert.ok(second.x<width,`second photo starts on screen ${second.x}`);
+   assert.ok(second.x+second.width>width,`second photo runs off the right ${second.x+second.width} of ${width}`);
+   if(text===100){const move=await page.locator('#copy-move').boundingBox();assert.ok(move.y>=0&&move.y+move.height<=915,`Move stays on the first screen ${JSON.stringify(move)}`);}
+  }
+  await noSideways(page);
+  await page.getByRole('button',{name:'Edit details',exact:true}).click();
+  await page.locator('.copy-details-form form input').first().waitFor();
+  const edit=await panel(page,'.copy-inspector');
+  assert.ok(edit.left<=1&&edit.right>=width-1);assert.equal(edit.radius,'0px');assert.equal(edit.background,'rgba(0, 0, 0, 0)');
+  if(width===320||width===412)assert.equal((await panel(page,'.edit-actions')).background,'rgba(0, 0, 0, 0)');
+  await noSideways(page);
+  await openAdd(page);
+  if(text!==100)await page.addStyleTag({content:`:root{font-size:${text}%!important}`});
+  const add=await panel(page,'.item-intake');
+  assert.ok(add.left<=1,`add left ${add.left}`);assert.ok(add.right>=width-1,`add right ${add.right} of ${width}`);
+  assert.equal(add.radius,'0px');assert.equal(add.background,'rgba(0, 0, 0, 0)');
+  assert.ok(parseFloat(add.padLeft)>=16&&parseFloat(add.padRight)>=16);
+  const field=await page.locator('#find-title').boundingBox();assert.ok(field.x>=15,`field inset ${field.x}`);
+  await noSideways(page);
+ });
+
+for(const [width,height] of [[800,900],[1440,900]])
+ test(`item page and Add an item keep the wide paper panel at ${width}px`,async t=>{
+  const {page,context}=await setup(t,width);await page.setViewportSize({width,height});
+  const copy=await comic(context,unique('Wide panel'));await addPhoto(context,copy);
+  await open(page,copy);
+  const item=await panel(page,'.copy-inspector');
+  assert.ok(item.left>16,`wide item still inset: ${item.left}`);
+  assert.ok(parseFloat(item.radius)>=12,`wide item radius ${item.radius}`);
+  assert.notEqual(item.background,'rgba(0, 0, 0, 0)');
+  assert.equal(item.maxWidth,'960px');
+  await noSideways(page);
+  await page.getByRole('button',{name:'Edit details',exact:true}).click();
+  await page.locator('.copy-details-form form input').first().waitFor();
+  const edit=await panel(page,'.copy-inspector');
+  assert.equal(edit.maxWidth,'760px');assert.ok(parseFloat(edit.radius)>=12);assert.notEqual(edit.background,'rgba(0, 0, 0, 0)');
+  await noSideways(page);
+  await openAdd(page);
+  const add=await panel(page,'.item-intake');
+  assert.ok(add.left>16,`wide add still inset: ${add.left}`);
+  assert.equal(add.maxWidth,'760px');assert.ok(parseFloat(add.radius)>=12);assert.notEqual(add.background,'rgba(0, 0, 0, 0)');
+  await noSideways(page);
+ });
