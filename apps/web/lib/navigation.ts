@@ -2,6 +2,8 @@
 // Nothing here imports the app, so the server pages, the browser and the unit tests all use the same file.
 
 export type Sort = ''|'recent'|'title'|'artist';
+// How a list is grouped: by the collection's own groups, not at all, or by place. Without one the list decides.
+export type Mode = 'groups'|'copies'|'place';
 export type Screen = 'home'|'items'|'move'|'locations'|'unassigned'|'location'|'check'|'item'|'add'|'import'|'appearance'|'manage';
 export type Route = {
   screen: Screen;
@@ -17,7 +19,7 @@ export type Route = {
   group?: string;
   sort?: Sort;
   covers?: boolean;
-  mode?: 'groups'|'copies';
+  mode?: Mode;
   storage?: string;
   // `move` only: the items were chosen on the page of the location in `storage`, not in a filtered list.
   inside?: boolean;
@@ -87,7 +89,7 @@ export function parseRoute(params: Params): { route: Route; bad?: true } {
     if (sort === 'recent' || sort === 'title' || sort === 'artist') route.sort = sort;
     if (text('view') === 'covers') route.covers = true;
     const mode = text('show');
-    if (mode === 'groups' || mode === 'copies') route.mode = mode;
+    if (mode === 'groups' || mode === 'copies' || mode === 'place') route.mode = mode;
     if (text('searched') === '1') route.searching = true;
     route.page = count('page');
     const group = text('group');

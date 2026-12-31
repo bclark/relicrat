@@ -10,6 +10,8 @@ import CsvImport from './csv-import';
 import ImportStorage from './import-storage';
 import GroupedCollection,{type GroupPlace} from './grouped-collection';
 import CollectionRows from './collection-rows';
+import ItemList,{groupNames,groupOf} from './item-list';
+import ListTools,{ListOptions} from './list-tools';
 import BulkMoveCopies from './bulk-move-copies';
 import StorageFilter from './storage-filter';
 import LocationDirectory from './location-directory';
@@ -19,14 +21,14 @@ import LocationEditor from './location-editor';
 import OpenAuditLocations from './open-audit-locations';
 import LocationAudit from './location-audit';
 import AppFrame,{type Back,type Here,type Tab} from './app-frame';
-import {routeHref,routeKey,type Extra,type Place,type Route,type Step} from '../lib/navigation';
+import {groupCode,routeHref,routeKey,type Extra,type Mode,type Place,type Route,type Step} from '../lib/navigation';
 import {navigation,useBackLayer} from '../lib/use-navigation';
+import {useCollectionCounts,useGroups,useItemList} from '../lib/item-list';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { api, ApiError, checkSession, errorText, loginLoading, readLocationPath, sessionOver, type CollectionSettings, type CollectionTypeId, type CollectionTypes, type InventoryCopy,type Location,type RunSave } from '../lib/inventory-client';
 import CopyDetail from './copy-detail';
 
-const PAGE = 20;
 const COUNT_LIMIT = 2000;
 const wordsGone='Search words are not kept in the address. Search again to see those results.';
 type Sort = ''|'recent'|'title'|'artist';
@@ -171,13 +173,17 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const [busy,setBusy]=useState(false);
   const saveLock=useRef(false);
   useEffect(()=>{const c=new AbortController();setSettingsError('');Promise.all([api<CollectionSettings>('collection-settings',{signal:c.signal}),api<CollectionTypes>('collection-settings/types',{signal:c.signal}).then(value=>{if(!c.signal.aborted)setTypes(value);return value;})]).then(([value,definitions])=>{if(!c.signal.aborted){setSettings(value);setTypes(definitions);}}).catch(e=>{if(!c.signal.aborted)setSettingsError(errorText(e));});return()=>c.abort();},[settingsVersion]);
-  const [browseView,setBrowseView]=useState<'groups'|'copies'|null>(first.mode||null);
+  const [browseView,setBrowseView]=useState<Mode|null>(first.mode||null);
+  // The last sort and grouping chosen for a collection. Other lists use them too, until something else is chosen.
+  const listChoice=useRef<{sort:Sort;mode:Mode|null}>({sort:first.sort||'',mode:first.mode||null});
   const [groupPlace,setGroupPlace]=useState<GroupPlace>({groupPage:first.groupPage||0,code:first.group||'',page:first.groupItems||0});
   const [{id:storageFilter,label:storageLabel},setStorage]=useState({id:!first.inside&&first.storage||'',label:''});
   const [sort,setSort]=useState<Sort>(first.sort||'');
   const [browseCollection,setBrowseCollection]=useState(first.screen!=='add'&&first.collection||'');
   const [importBatchId,setImportBatchId]=useState(first.batch||'');
   const [showImportStorage,setShowImportStorage]=useState(false);
+  // The collection whose checklist was asked for in Options, so it is shown above its items instead of after them.
+  const [checklistFirst,setChecklistFirst]=useState('');
   const customCollectionId=browseCollection.startsWith('custom:')?browseCollection.slice(7):'';
   const typeFilter:CollectionTypeId|''=customCollectionId?'':browseCollection as CollectionTypeId|'';
   const [collectionGone,setCollectionGone]=useState(false);
@@ -188,20 +194,18 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(busy)return;
     setSettingsPanel(null);setOpening(null);setBadAddress(false);
     setSelecting(false);setMoveNotice('');setSetupNotice('');
+    setSort(listChoice.current.sort);setBrowseView(listChoice.current.mode);
     if(batchId!==importBatchId||value!==browseCollection)setGroupPlace(ALL_GROUPS);
-    if(batchId!==importBatchId){setLoading(true);setPage(0);}
-    if(locationBrowse)setLoading(true);
+    if(batchId!==importBatchId)setPage(0);
     setLocationBrowse(null);
     setLocationEditor(null);
     setAuditLocationId('');
     setImportBatchId(batchId);
     setShowImportStorage(false);
-    if(value!==browseCollection||(phone&&phoneHome))setLoading(true);
     setIntakeVisible(false);setBrowseCollection(value);setDetailOpen(false);setPhoneHome(false);
-    if(value!=='record'&&sort==='artist')setSort('');
     if(value!==browseCollection||!phone){
       setPage(0);
-      if(phone){setDraftQuery('');setQuery('');setStorage({id:'',label:''});setBrowseView(null);setFiltersOpen(false);}
+      if(phone){setDraftQuery('');setQuery('');setStorage({id:'',label:''});setFiltersOpen(false);}
     }
     if(phone&&toolsPanel.current)toolsPanel.current.open=false;
     if(phone)requestAnimationFrame(()=>{
@@ -226,7 +230,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     setDetailOpen(false);
     setPhoneHome(false);
     setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setPage(0);setFiltersOpen(false);
-    if(path.length||unassigned){setLoading(true);changed();}
+    if(path.length||unassigned)changed();
     if(toolsPanel.current)toolsPanel.current.open=false;
     requestAnimationFrame(()=>{
       collectionHeading.current?.focus({preventScroll:true});
@@ -291,10 +295,6 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(busy||settingsPanel||menuOpen||intakeVisible||detailOpen||locationBrowse||browseCollection||toolsPanel.current?.open||draftQuery||query||(phone&&!phoneHome))return;
     navigation.open(()=>{setFirstRun(true);setSettingsPanel('collection');});
   },[setupPending,firstCount]);
-  const [items, setItems] = useState<InventoryCopy[]>([]);
-  const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState('');
   const [selected, setSelected] = useState<string | null>(first.screen==='item'&&first.id||null);
   const runSave: RunSave = useCallback(async function<T>(action: () => Promise<T>) {
     if (saveLock.current) return;
@@ -308,12 +308,12 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const [refreshLater,setRefreshLater]=useState(false);
   const panelChanged=()=>setRefreshLater(true);
   useEffect(()=>{if(refreshLater&&!selecting){setRefreshLater(false);changed();}},[refreshLater,selecting,changed]);
-  function reloadMoveSelection(){setLoading(true);changed();}
+  function reloadMoveSelection(){changed();}
   function moveCopiesHere(path:Location[]){navigation.open(()=>showMoveHere(path));}
   function showMoveHere(path:Location[]){
     if(!detailGuard.current())return;
     chooseCollection('');
-    setSelected(null);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);setGroupPlace(ALL_GROUPS);
+    setSelected(null);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setPage(0);setGroupPlace(ALL_GROUPS);
     setMoveTo(path);setSelecting(true);
     requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});
   }
@@ -325,7 +325,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     }
     navigation.up(route=>['home','items','unassigned','location'].includes(route.screen),()=>setSelecting(false),()=>{
       if(message){setMoveNotice(message);reloadMoveSelection();}
-      requestAnimationFrame(()=>moveSelectButton.current?.focus({preventScroll:true}));
+      requestAnimationFrame(()=>(moveSelectButton.current||phoneFilters.current)?.focus({preventScroll:true}));
     });
   }
 
@@ -356,25 +356,41 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     window.scrollTo({top:0});
   }
 
-  const grouped=!selecting && !locationBrowse && !importBatchId && !customCollectionId && (browseView??(phone?'copies':'groups'))==='groups' && (!typeFilter || !!types?.[typeFilter]?.grouping);
+  // Albums, Comics and Movies have groups of their own. The definitions may still be loading.
+  const groupable=!!typeFilter&&(types?!!types[typeFilter]?.grouping:['record','comic','movie'].includes(typeFilter));
+  // Comics on a phone are grouped by series, and a wide window starts with its groups. Search results are not grouped until asked.
+  const usualMode:Mode=query||importBatchId?'copies':phone?typeFilter==='comic'?'groups':'copies':'groups';
+  const askedMode:Mode=phone&&groupPlace.code&&groupable&&browseView!=='place'?'groups':browseView??usualMode;
+  // A phone list grows as it is scrolled. Choosing items to move keeps its pages, because the destination is below them.
+  const grows=phone&&!selecting;
+  const listMode:Mode=locationBrowse?'copies':askedMode!=='groups'?askedMode
+    :(phone?groupable:!importBatchId&&!customCollectionId&&(!typeFilter||groupable))?'groups':'copies';
+  // A wide window lists groups that open. A phone lists the items under a heading for each group.
+  const grouped=!phone&&!selecting&&listMode!=='copies';
+  const groupBy=!phone||listMode==='copies'?'':listMode==='place'?'place':'type';
   const activeSort=sort==='artist'&&typeFilter!=='record'?'':sort;
   const titleSort=typeFilter==='comic'?'Series and issue':'Title A–Z';
   const sortLabel=activeSort==='title'?titleSort:activeSort==='artist'?'Artist A–Z':activeSort==='recent'?'Recently added':'';
   const copySort=activeSort?`&sort=${activeSort}`:'';
   const effectiveStorage=locationBrowse?(currentLocation?.id||(locationBrowse.unassigned?'unassigned':'')):storageFilter;
-  const filters=`&q=${encodeURIComponent(query)}${importBatchId?`&import_batch_id=${importBatchId}`:''}${customCollectionId?`&custom_collection_id=${encodeURIComponent(customCollectionId)}`:typeFilter?`&collection_type=${typeFilter}${typeFilter==='other'?'&exclude_custom=true':''}`:''}${effectiveStorage==='unassigned'?'&unassigned=true':effectiveStorage?`&storage_location_id=${effectiveStorage}`:''}`;
+  // The place chosen as a filter includes everything inside it. A location's own list shows only what is directly there.
+  const placeFilter=(place:string)=>place==='unassigned'?'&unassigned=true':place?`&storage_location_id=${place}`:'';
+  const wordFilter=`&q=${encodeURIComponent(query)}${importBatchId?`&import_batch_id=${importBatchId}`:''}`;
+  const typeOnly=customCollectionId?`&custom_collection_id=${encodeURIComponent(customCollectionId)}`:typeFilter?`&collection_type=${typeFilter}${typeFilter==='other'?'&exclude_custom=true':''}`:'';
+  const storagePart=placeFilter(effectiveStorage)+(!locationBrowse&&effectiveStorage&&effectiveStorage!=='unassigned'?'&include_nested=true':'');
+  const filters=wordFilter+typeOnly+storagePart;
   const listExtra:Extra=opening?opening.extra:{search:query||undefined,storageLabel:storageFilter&&storageLabel||undefined};
   // The list behind any item, form or panel. On a wide window the plain list of all items is the opening screen.
   function listRoute():Route|null{
     if(badAddress)return null;
     if(opening)return opening.route;
-    const list={sort:activeSort,covers:view==='bricks',page,searching:!!query},mode=browseView||undefined;
+    const list={sort:activeSort,covers:view==='bricks',page:grows?0:page,searching:!!query},mode=browseView||undefined;
     const plain=!locationBrowse&&!selecting&&!browseCollection&&!importBatchId&&!storageFilter&&!query&&!activeSort&&!browseView&&!page&&!groupPlace.groupPage&&view==='list';
     if(phone?phoneHome:plain)return {screen:'home'};
     if(selecting)return {screen:'move',id:moveTo?.at(-1)?.id,inside:!!locationBrowse,storage:effectiveStorage,collection:browseCollection,batch:importBatchId,mode,...list};
     if(locationBrowse)return currentLocation?{screen:auditLocationId===currentLocation.id?'check':'location',id:currentLocation.id,places:directoryPage,...list}
       :locationBrowse.unassigned?{screen:'unassigned',...list}:{screen:'locations',places:directoryPage};
-    return {screen:'items',collection:browseCollection,batch:importBatchId,storage:storageFilter,mode,...list,...(grouped?{groupPage:groupPlace.groupPage,group:groupPlace.code,groupItems:groupPlace.page}:{})};
+    return {screen:'items',collection:browseCollection,batch:importBatchId,storage:storageFilter,mode,...list,...(grouped?{groupPage:groupPlace.groupPage,group:groupPlace.code,groupItems:groupPlace.page}:groupBy&&!selecting?{group:groupPlace.code}:{})};
   }
   function shownRoute():Route|null{
     if(settingsPanel==='collection')return firstRun?null:{screen:'manage',part:manageView.panel==='list'?'':manageView.panel==='new'?'new':manageView.selected};
@@ -457,7 +473,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(route.searching&&!extra.search)setMoveNotice(wordsGone);
     setSort(route.sort||'');setView(route.covers?'bricks':'list');setBrowseView(route.mode||null);setPage(route.page||0);
     setGroupPlace({groupPage:route.groupPage||0,code:route.group||'',page:route.groupItems||0});
-    setLoading(true);changed();
+    changed();
   }
   // The same draft as it was left, not a new start of the form.
   function showKeptDraft(){
@@ -484,9 +500,8 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     return ()=>navigation.stop();
   },[]);
   const [signOutFailed,setSignOutFailed]=useState(false);
-  const accountActions=useRef<HTMLDivElement>(null),browseOptions=useRef<HTMLDivElement>(null);
+  const accountActions=useRef<HTMLDivElement>(null);
   useBackLayer('menu',accountActions,menuOpen,()=>{setMenuOpen(false);menuButton.current?.focus({preventScroll:true});});
-  useBackLayer('filters',browseOptions,phone&&filtersOpen,()=>{setFiltersOpen(false);phoneFilters.current?.focus({preventScroll:true});});
   useEffect(()=>{
     const seen=()=>{if(document.visibilityState==='visible')checkSession();};
     document.addEventListener('visibilitychange',seen);
@@ -514,6 +529,36 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   }
   // A filter changes the list it is on, so a group or selection that it closes does not stay behind as an earlier screen.
   function refilter(){setPage(0);if(groupPlace.code||selecting)navigation.replaceNext();setGroupPlace(ALL_GROUPS);}
+  function chooseSort(order:Sort){
+    if(order!==activeSort)navigation.open(()=>{if(!locationBrowse)listChoice.current.sort=order;setSort(order);setPage(0);
+      // A wide window can sort only while it is not grouped, so that stays as it is too.
+      if(!phone&&!locationBrowse){listChoice.current.mode='copies';setBrowseView('copies');}});
+  }
+  // Choosing what a list does anyway leaves the choice open, so other lists keep their own usual grouping.
+  function chooseMode(mode:Mode){
+    const next=mode===usualMode?null:mode;
+    navigation.open(()=>{listChoice.current.mode=next;refilter();setSelecting(false);setBrowseView(next);});
+  }
+  function choosePlace(id:string,label:string){navigation.open(()=>{setStorage({id,label});refilter();});}
+  // A collection chosen above a phone list keeps the search, place, sort and grouping.
+  function narrow(value:string){
+    navigation.open(()=>{
+      if(busy)return;
+      refilter();setMoveNotice('');setBrowseCollection(value);setShowImportStorage(false);
+      setSort(listChoice.current.sort);setBrowseView(listChoice.current.mode);
+      window.scrollTo({top:0});
+    });
+  }
+  function resetOptions(){
+    navigation.open(()=>{if(!locationBrowse)listChoice.current={sort:'',mode:null};refilter();setSort('');setBrowseView(null);setStorage({id:'',label:''});setView('list');});
+  }
+  function startSelecting(){
+    navigation.open(()=>{if(!detailGuard.current())return;setFiltersOpen(false);setSelected(null);if(!phone)setPhoneHome(false);setMoveTo(null);setSelecting(true);setMoveNotice('');setPage(0);setGroupPlace(ALL_GROUPS);if(phone)window.scrollTo({top:0});});
+  }
+  function openGroup(id:string|null){
+    const code=groupCode(id);
+    navigation.open(()=>{setGroupNamed({code,id});setGroupPlace({groupPage:0,code,page:0});window.scrollTo({top:0});requestAnimationFrame(()=>document.getElementById('list-group-title')?.focus({preventScroll:true}));});
+  }
   function clearSearch(){
     const show=()=>{setDraftQuery('');setQuery('');refilter();setSort(sort);setView(view);setBrowseView(browseView);setStorage({id:storageFilter,label:storageLabel});searchInput.current?.focus({preventScroll:true});};
     if(!query||selecting){navigation.open(show);return;}
@@ -523,33 +568,55 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const blocked=!!opening||badAddress;
   // Only the phone landing skips the read, so a width change elsewhere keeps a selection.
   const phoneLanding=phone&&phoneHome;
-  useEffect(() => {
-    if(blocked||grouped||locationIndex||phoneLanding){setLoading(false);return;}
-    const controller = new AbortController();
-    setLoading(true); setListError('');
-    api<InventoryCopy[]>(`inventory?limit=${PAGE + 1}&offset=${page * PAGE}${filters}${copySort}`, { signal: controller.signal })
-      .then(result => {
-        if (controller.signal.aborted) return;
-        setItems(result.slice(0, PAGE)); setMore(result.length > PAGE);
-      })
-      .catch(error => { if (!controller.signal.aborted) setListError(errorText(error)); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [filters, copySort, page, refresh, grouped, locationIndex, phoneLanding, blocked]);
+  const listOff=blocked||grouped||locationIndex||phoneLanding;
+  // One group opened from its heading on a phone. Its address holds only a code, so its name may still have to be found.
+  const groupCodeOpen=groupBy&&!selecting?groupPlace.code:'';
+  const [groupNamed,setGroupNamed]=useState<{code:string;id:string|null}|null>(null);
+  const opened=groupCodeOpen&&groupNamed?.code===groupCodeOpen?groupNamed:null;
+  const groupPart=opened?groupBy==='place'?wordFilter+typeOnly+placeFilter(opened.id||'unassigned'):`${filters}&group=${encodeURIComponent(opened.id||'')}`:filters+(groupBy?`&group_order=${groupBy}`:'');
+  const list=useItemList({path:groupPart+copySort,page:grows?undefined:page,refresh,off:listOff||!!groupCodeOpen&&!opened});
+  const {items,more,loading,error:listError}=list;
+  const lastGroup=groupBy&&items.length?groupOf(items[items.length-1],groupBy):undefined;
+  const headings=useGroups(groupBy&&!selecting&&!listOff?(groupBy==='place'?'&group_by=place':'')+filters:null,refresh,
+    found=>groupCodeOpen?found.some(group=>groupCode(group.id)===groupCodeOpen):lastGroup===undefined||found.some(group=>group.id===lastGroup));
+  const openedGroup=groupCodeOpen?headings.groups.find(group=>groupCode(group.id)===groupCodeOpen):undefined;
+  useEffect(()=>{if(openedGroup&&groupNamed?.code!==groupCodeOpen)setGroupNamed({code:groupCodeOpen,id:openedGroup.id});},[openedGroup,groupNamed,groupCodeOpen]);
+  const chips=useCollectionCounts(phone&&!locationBrowse&&!listOff?wordFilter+storagePart:null,refresh);
+  // A collection with nothing in it has nothing to search, sort or select.
+  const [emptyGroups,setEmptyGroups]=useState('');
+  const nothingHere=!locationBrowse&&!query&&!storageFilter&&!importBatchId&&!selecting&&!groupPlace.code
+    &&(grouped?emptyGroups===filters:!listOff&&!loading&&!listError&&!page&&!items.length);
+  useEffect(()=>{if(!phone)setFiltersOpen(false);},[phone]);
 
-  function reloadInventory(){changed();}
   function search(event: FormEvent) {
     event.preventDefault();
     const words=draftQuery.trim();
     if(!words&&query){navigation.open(()=>{clearSearch();changed();});return;}
-    navigation.open(()=>{setMoveNotice('');setQuery(words); setPage(0); setGroupPlace(ALL_GROUPS); changed();});
+    navigation.open(()=>{setMoveNotice('');setQuery(words); setPage(0); setGroupPlace(ALL_GROUPS); changed();
+      // Leaving the field puts the phone's keyboard away, so the results can be seen.
+      if(phone){collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});}});
   }
   const locationCounts=useLocationCopyCounts(currentLocation?`location_id=${currentLocation.id}`:null,refresh);
-  const itemNoun=locationBrowse?['item','items']:['copy','copies'];
   const showingPhoneHome=phoneHome&&!intakeVisible&&!detailOpen&&!importing;
   const skipTarget=settingsPanel==='appearance'?'appearance-editor':settingsPanel==='collection'?'collection-management':importing?'import-title'
     :intakeVisible?'add-find':detailOpen?'record-title':phone&&showingPhoneHome?'collection-home-title':'collection-title';
-  const filterCount=Number(!locationBrowse&&!!storageFilter)+Number(!grouped&&!!activeSort);
+  const optionCount=Number(!locationBrowse&&!!storageFilter)+Number(!!activeSort)+Number(!locationBrowse&&!!browseView&&listMode!==usualMode)+Number(view==='bricks');
+  const unknownGroup=typeFilter&&types?.[typeFilter]?.grouping?.unknown_label||(typeFilter==='record'?'Artist not recorded':typeFilter==='comic'?'Series not recorded':'Title not recorded');
+  const sortOptions=<><option value="">Default order</option><option value="recent">Recently added</option><option value="title">{titleSort}</option>{typeFilter==='record'&&<option value="artist">Artist A–Z</option>}</>;
+  const checklist=<div className="browse-checklist" id="list-checklist" tabIndex={-1}><ChecklistProgress key={customCollectionId} collectionId={customCollectionId} refresh={refresh} locked={busy} addFigure={entryId=>beginFigure(entryId)} /><p className="hint">Checklist progress covers the whole collection. Search and the chosen place change only the list of items.</p></div>;
+  const listTools=<ListTools draft={draftQuery} setDraft={setDraftQuery} searched={!!query} search={search} clear={()=>{if(query)clearSearch();else{setDraftQuery('');searchInput.current?.focus({preventScroll:true});}}}
+    input={searchInput} busy={busy} empty={nothingHere} chips={locationBrowse?null:{...chips,value:browseCollection,name:collectionName,choose:narrow}} changes={optionCount} options={phoneFilters} open={filtersOpen} setOpen={setFiltersOpen}/>;
+  const groupWord=typeFilter==='comic'?'Series':typeFilter==='record'?'Artist':'Title';
+  // Found once the headings have been read as far as this group. A group that has emptied since is not there any more.
+  const groupLost=!!groupCodeOpen&&!opened&&(headings.done||!!headings.error),groupWaits=!!groupCodeOpen&&!opened&&!groupLost;
+  const openedNames=opened&&groupNames(headings.groups,groupBy,unknownGroup)(opened.id,openedGroup,items[0]?.storage_location_name);
+  const groupScope=<div className="list-scope">
+    <h2 id="list-group-title" tabIndex={-1}>{openedNames?openedNames.name:groupLost?headings.error?'This group could not be loaded':'Nothing in this group now':'Loading…'}</h2>
+    {openedNames&&(openedNames.inside||openedNames.code)&&<p>{[openedNames.inside,openedNames.code].filter(Boolean).join(' · ')}</p>}
+    {openedGroup&&<p>{openedGroup.copy_count} {openedGroup.copy_count===1?'item':'items'}</p>}
+    {groupLost&&headings.error&&<p className="error" role="alert">{headings.error} <button type="button" className="text-button" onClick={headings.retry}>Try again</button></p>}
+    <button type="button" disabled={busy} onClick={()=>goGroup(ALL_GROUPS)}>Show all {groupBy==='place'?'places':groupWord==='Series'?'series':groupWord.toLowerCase()+'s'}</button>
+  </div>;
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   const auditing=!!currentLocation&&auditLocationId===currentLocation.id;
   function toggleCheck(){
@@ -700,7 +767,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
           })}/>
           <ItemIntake start={intakeStart} visible={intakeVisible&&(!settingsPanel||settingsPanel==='collection')} covered={!!settingsPanel} guard={intakeGuard} unclearSave={unclearSave} heldChanged={setItemHeld} itemDraft={itemDraft} close={closeIntake} check={target=>navigation.open(()=>{chooseCollection(target);setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setBrowseView('copies');setPage(0);setGroupPlace(ALL_GROUPS);changed();requestAnimationFrame(()=>{collectionHeading.current?.focus({preventScroll:true});window.scrollTo({top:0});});})} openCopy={openCopy} types={types} settings={settings} busy={busy} runSave={runSave} saved={savedCopy} changed={changed}/>
           <section className="collection" hidden={intakeVisible||importing} aria-labelledby="collection-title">
-            <div className="section-heading collection-heading"><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&(!grouped||!!typeFilter)&&viewControls}</div>
+            <div className={`section-heading collection-heading${phone&&!locationBrowse?' heard-only':''}`}><h1 id="collection-title" tabIndex={-1} ref={collectionHeading}>{browseTitle}</h1>{!phone&&!locationIndex&&(!grouped||!!typeFilter||listMode==='place')&&!nothingHere&&viewControls}</div>
             {locationBrowse&&<>
               {currentLocation&&<>
                 <LocationTotal path={locationBrowse.path} read={locationCounts} busy={busy}/>
@@ -730,57 +797,52 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
               <p className="hint">A new item is saved first and placed here second.</p>
             </div>:<div className="collection-actions"><button className={selecting?undefined:'primary'} type="button" disabled={busy} aria-expanded={intakeVisible} onClick={()=>startIntake()}>Add an item</button></div>}
             {importBatchId&&<div className="browse-active" aria-label="Import scope">
-              <span>Showing copies from this import</span>
+              <span>Showing items from this import</span>
               <button className="text-button" type="button" disabled={busy} onClick={()=>navigation.open(()=>{chooseCollection(browseCollection);requestAnimationFrame(()=>collectionHeading.current?.focus());})}>View full collection</button>
               {typeFilter==='comic'&&<button className="text-button" type="button" disabled={busy} aria-expanded={showImportStorage} onClick={()=>setShowImportStorage(open=>!open)}>{showImportStorage?'Close storage mapping':'Map imported storage boxes'}</button>}
             </div>}
             {importBatchId&&showImportStorage&&<ImportStorage replaced={listReplaced} key={importBatchId} batchId={importBatchId} locked={busy} runSave={runSave} changed={changed}/>}
-            <div className={`inventory-results ${grouped&&!typeFilter?'list':view}`}>
-            <div className="browse-toolbar">
+            <div className={`inventory-results ${grouped&&!typeFilter&&listMode!=='place'?'list':view}`}>
+            {phone&&listTools}
+            {!phone&&!nothingHere&&<div className="browse-toolbar">
             <form className="search" onSubmit={search} aria-label="Search inventory">
-              <div className="search-label"><label htmlFor="query">Find a copy</label>{phone&&<label htmlFor="query" className="phone-search-hint"> by title, artist, studio or barcode</label>}</div>
+              <div className="search-label"><label htmlFor="query">Find a copy</label></div>
               <div className="search-controls"><input id="query" ref={searchInput} type="search" maxLength={200} value={draftQuery} onChange={e => setDraftQuery(e.target.value)} placeholder="Title, artist, studio or barcode" disabled={busy} /><button type="submit" disabled={busy}>Search</button></div>
             </form>
-            {phone&&(!grouped||!!typeFilter)&&viewControls}
-            <button type="button" className="phone-filters quiet" ref={phoneFilters} aria-expanded={filtersOpen} aria-controls="browse-options" onClick={()=>setFiltersOpen(open=>!open)}>Filters{filterCount?` (${filterCount})`:''}</button>
-            <div id="browse-options" ref={browseOptions} className="browse-options" data-expanded={filtersOpen}>
-              {!locationBrowse&&<div className="storage-filter"><StorageFilter value={storageFilter} change={(id,label)=>navigation.open(()=>{setStorage({id,label});refilter();})} busy={busy} refresh={refresh} /></div>}
-              <div className="browse-mode"><label htmlFor="collection-browse-view">Browse view</label><select id="collection-browse-view" value={grouped?'groups':'copies'} disabled={busy} onChange={event=>{const mode=event.target.value as 'groups'|'copies';navigation.open(()=>{refilter();setSelecting(false);setBrowseView(mode);});}}><option value="groups" disabled={!!locationBrowse||!!importBatchId||!!customCollectionId||!!typeFilter&&!types?.[typeFilter]?.grouping}>Grouped collection</option><option value="copies">Individual copies</option></select></div>
+            <div id="browse-options" className="browse-options">
+              {!locationBrowse&&<div className="storage-filter"><StorageFilter value={storageFilter} name={storageLabel} change={choosePlace} busy={busy} refresh={refresh} /></div>}
+              <div className="browse-mode"><label htmlFor="collection-browse-view">Browse view</label><select id="collection-browse-view" value={selecting?'copies':listMode} disabled={busy} onChange={event=>chooseMode(event.target.value as Mode)}><option value="groups" disabled={!!locationBrowse||!!importBatchId||!!customCollectionId||!!typeFilter&&!types?.[typeFilter]?.grouping}>Grouped collection</option><option value="place" disabled={!!locationBrowse}>Grouped by place</option><option value="copies">Individual copies</option></select></div>
               {!grouped&&<div className="browse-sort">
                 <label htmlFor="copy-sort">Sort copies</label>
-                <select id="copy-sort" value={activeSort} disabled={busy} onChange={event=>{
-                  const order=event.target.value as Sort;
-                  if(order!==activeSort)navigation.open(()=>{setLoading(true);setSort(order);setBrowseView('copies');setPage(0);});
-                }}>
-                  <option value="">Default order</option>
-                  <option value="recent">Recently added</option>
-                  <option value="title">{titleSort}</option>
-                  {typeFilter==='record'&&<option value="artist">Artist A–Z</option>}
-                </select>
+                <select id="copy-sort" value={activeSort} disabled={busy} onChange={event=>chooseSort(event.target.value as Sort)}>{sortOptions}</select>
               </div>}
             </div>
-            </div>
-            {(query||(!locationBrowse&&storageFilter)||(!grouped&&activeSort))&&<div className="browse-active" aria-label="Active browse options">
+            </div>}
+            {!phone&&(query||(!locationBrowse&&storageFilter)||(!grouped&&activeSort))&&<div className="browse-active" aria-label="Active browse options">
               {query&&<div><span>Search: <strong>{query}</strong></span><button className="text-button" type="button" disabled={busy} onClick={clearSearch}>Clear search</button></div>}
               {!locationBrowse&&storageFilter&&<div><span>Storage: <strong>{storageLabel||'Loading…'}</strong></span><button className="text-button" type="button" disabled={busy} onClick={()=>navigation.open(()=>{setStorage({id:'',label:''});refilter();
-                (phone&&!filtersOpen?phoneFilters.current:document.getElementById('collection-storage-filter'))?.focus({preventScroll:true});
+                document.getElementById('collection-storage-filter')?.focus({preventScroll:true});
               })}>Clear storage filter</button></div>}
               {!grouped&&activeSort&&<span>Sort: <strong>{sortLabel}</strong></span>}
             </div>}
             {moveNotice&&<p role="status">{moveNotice}</p>}
-            {!selecting&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={()=>navigation.open(()=>{if(!detailGuard.current())return;setSelected(null);if(!phone)setPhoneHome(false);setMoveTo(null);setSelecting(true);setMoveNotice('');setBrowseView('copies');if(grouped)setPage(0);setGroupPlace(ALL_GROUPS);})}>Select copies to move</button>}
-            {grouped?<GroupedCollection at={groupPlace} go={goGroup} closeGroup={()=>goGroup({...groupPlace,code:'',page:0})} key={filters} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage||typeFilter)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={reloadInventory} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
-            <div role="status" className="result-status">{loading ? `Loading ${itemNoun[1]}…` : listError ? 'Inventory unavailable' : `${items.length} ${items.length === 1 ? itemNoun[0] : itemNoun[1]}${currentLocation?' directly here':''}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
-            {listError ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={reloadInventory}>Try again</button></p>
-              : loading ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
-              : items.length === 0 && currentLocation && !page ? <LocationEmpty location={currentLocation} read={locationCounts} query={query}/>
-              : items.length === 0 ? <div className="empty"><h3>{page ? 'No more copies on this page' : locationBrowse && !query ? 'No unassigned items' : query || effectiveStorage || typeFilter || customCollectionId ? 'No matching copies' : 'No items yet'}</h3><p>{page ? 'Go back to the previous page.' : query ? 'Clear the search to see more copies.' : locationBrowse ? 'Items without a location appear here.' : storageFilter ? 'Clear the storage filter to see more copies.' : typeFilter || customCollectionId ? importBatchId ? 'There are no active copies from this import.' : 'There are no saved copies in this collection yet.' : 'Add an item to start your collection.'}</p></div>
+            {customCollectionId&&checklistFirst===customCollectionId&&checklist}
+            {!phone&&!selecting&&!nothingHere&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={startSelecting}>Select items to move</button>}
+            {grouped?<GroupedCollection at={groupPlace} go={goGroup} closeGroup={()=>goGroup({...groupPlace,code:'',page:0})} key={listMode+filters} place={listMode==='place'} setEmpty={setEmptyGroups} within={place=>wordFilter+typeOnly+placeFilter(place||'unassigned')} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage||typeFilter)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={changed} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
+            {!!groupCodeOpen&&groupScope}
+            {!groupCodeOpen&&headings.error&&<p className="error" role="alert">The number of items in each group could not be loaded. {headings.error} <button type="button" className="text-button" onClick={headings.retry}>Try again</button></p>}
+            <div role="status" className={`result-status${grows&&!locationBrowse?' heard-only':''}`}>{loading||groupWaits ? 'Loading items…' : listError ? 'Items unavailable' : grows ? `${more?'First ':''}${items.length} ${items.length===1?'item':'items'}${currentLocation?' directly here':''}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}${currentLocation?' directly here':''}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
+            {groupLost?null:listError&&!items.length ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={list.retry}>Try again</button></p>
+              : loading||groupWaits ? <div className="loading-lines" aria-hidden="true"><span /><span /><span /></div>
+              : items.length === 0 && currentLocation && (grows||!page) ? <LocationEmpty location={currentLocation} read={locationCounts} query={query}/>
+              : items.length === 0 ? <div className="empty"><h3>{page&&!grows ? 'No more items on this page' : query || storageFilter ? 'Nothing matches' : locationBrowse ? 'No unassigned items' : typeFilter || customCollectionId || importBatchId ? 'Nothing here yet' : 'No items yet'}</h3><p>{page&&!grows ? 'Go back to the previous page.' : query && storageFilter ? `Clear the search, or look outside ${storageLabel&&storageFilter!=='unassigned'?storageLabel:'the chosen place'}, to see more items.` : query ? 'Clear the search to see more items.' : storageFilter ? 'Choose another place to see more items.' : locationBrowse ? 'Items without a location appear here.' : importBatchId ? 'There are no items from this import here.' : typeFilter || customCollectionId ? 'Add an item to start this collection.' : 'Add an item to start your collection.'}</p></div>
               : selecting?<BulkMoveCopies cancel={cancelMove} replaced={selectionReplaced} startAt={moveTo||undefined} active={!settingsPanel&&!intakeVisible&&!detailOpen&&!phoneLanding} key={`${filters}:${copySort}:${page}:${refresh}`} items={items} types={types} busy={busy} runSave={runSave} selected={selected} open={openCopy} reload={reloadMoveSelection} close={()=>finishMoveSelection()} done={finishMoveSelection}/>
-              : <CollectionRows paged={page>0||more} groupByType={!activeSort&&(!phone||!typeFilter&&!customCollectionId)} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
+              : grows?<ItemList list={list} by={groupCodeOpen?'':groupBy} groups={headings.groups} unknown={unknownGroup} openGroup={openGroup} types={types} busy={busy} selected={selected} open={openCopy}/>
+              : <CollectionRows paged={page>0||more} groupByType={!activeSort} types={types} items={items} busy={busy} selected={selected} open={openCopy}/>}
 
-            <nav className="pagination" data-single-page={page===0&&!more} aria-label="Inventory pages"><button disabled={busy || loading || page === 0} onClick={() => navigation.open(() => {setLoading(true);setPage(value => value - 1);})}>Previous</button><span>Page {page + 1}</span><button disabled={busy || loading || !!listError || !more} onClick={() => navigation.open(() => {setLoading(true);setPage(value => value + 1);})}>Next</button></nav>
+            {!grows&&<nav className="pagination" data-single-page={page===0&&!more} aria-label="Inventory pages"><button disabled={busy || loading || page === 0} onClick={() => navigation.open(() => setPage(value => value - 1))}>Previous</button><span>Page {page + 1}</span><button disabled={busy || loading || !!listError || !more} onClick={() => navigation.open(() => setPage(value => value + 1))}>Next</button></nav>}
             </>}
-            {customCollectionId&&<div className="browse-checklist"><ChecklistProgress key={customCollectionId} collectionId={customCollectionId} refresh={refresh} locked={busy} addFigure={entryId=>beginFigure(entryId)} /><p className="hint">Checklist progress covers the whole collection. Search and storage filters affect the saved copies.</p></div>}
+            {customCollectionId&&checklistFirst!==customCollectionId&&checklist}
             </div>
             </>}
           </section>
@@ -790,6 +852,14 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
           </aside>
         </div>
       </main>
+      {phone&&filtersOpen&&listShown&&<ListOptions close={()=>{setFiltersOpen(false);phoneFilters.current?.focus({preventScroll:true});}} changes={optionCount} reset={resetOptions}>
+        <div><label htmlFor="copy-sort">Sort by</label><select id="copy-sort" value={activeSort} disabled={busy} onChange={event=>chooseSort(event.target.value as Sort)}>{sortOptions}</select></div>
+        {!locationBrowse&&!selecting&&<div><label htmlFor="list-group-by">Group by</label><select id="list-group-by" value={listMode} disabled={busy} onChange={event=>chooseMode(event.target.value as Mode)}><option value="copies">Nothing</option>{groupable&&<option value="groups">{groupWord}</option>}<option value="place">Place</option></select></div>}
+        {!locationBrowse&&<div><StorageFilter title="Place" value={storageFilter} name={storageLabel} change={choosePlace} busy={busy} refresh={refresh}/></div>}
+        <div><p className="list-options-label" aria-hidden="true">Show as</p>{viewControls}</div>
+        {customCollectionId&&<button type="button" onClick={()=>{setFiltersOpen(false);setChecklistFirst(customCollectionId);requestAnimationFrame(()=>{const part=document.getElementById('list-checklist');part?.focus({preventScroll:true});part?.scrollIntoView({block:'start'});});}}>Show checklist progress</button>}
+        {!selecting&&<button type="button" disabled={busy||!!listError||!items.length} onClick={startSelecting}>Select items to move</button>}
+      </ListOptions>}
     </div>
   );
 }

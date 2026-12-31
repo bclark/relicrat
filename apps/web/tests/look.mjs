@@ -42,7 +42,10 @@ export function look(page){
    if(!visible(node)||getComputedStyle(node).display==='inline')continue;
    const small=node.matches('[type=checkbox],[type=radio]'),target=small?node.closest('label')||node:node,box=target.getBoundingClientRect();
    if(!box.width||!box.height)continue;
-   targets.push({node:target,box,name:name(target)});
+   // The part of a row that scrolls sideways that is out of sight has no neighbors.
+   const strip=target.closest('.list-chips')?.getBoundingClientRect();
+   const seen=strip?{top:box.top,bottom:box.bottom,left:Math.max(box.left,strip.left),right:Math.min(box.right,strip.right)}:box;
+   if(seen.right>seen.left)targets.push({node:target,box:seen,name:name(target)});
    if(box.height<least||box.width<least)problems.add(`${name(target)} is ${round(box.width)} by ${round(box.height)}px`);
   }
   // A bar or an open menu lies over the page, so only controls in the same layer are neighbors.

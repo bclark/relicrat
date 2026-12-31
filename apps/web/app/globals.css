@@ -1272,3 +1272,79 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
 .themed-app .form-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .themed-app :is(.form-actions>button,input+.text-button) { margin-top:8px; }
 .themed-app :is(section[aria-label="Checklist progress"],section[aria-label="Export collection definition"]) :is(button,.custom-choice,details) { margin-block:8px; }
+
+/* Item lists (RAT-36): bigger photos and place labels at every width, and the phone's search, collections and options. */
+.heard-only { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.copy-thumbnail { width:72px; height:72px; }
+@media(min-width:761px) and (max-width:1279px) { .inventory-results.list .copy-row { grid-template-columns:minmax(0,1.8fr) minmax(0,.7fr) minmax(0,.9fr); } }
+.collection-journey .copy-identity,
+.collection-journey .inventory-results .copy-row .copy-identity { grid-template-columns:72px minmax(0,1fr); }
+.collection-journey .inventory-results .copy-row :is(strong,small,.copy-edition,.copy-location) { white-space:normal; overflow:visible; overflow-wrap:anywhere; line-height:1.35; }
+.collection-journey .inventory-results.bricks .copy-row .copy-identity strong { display:block; -webkit-line-clamp:none; }
+.collection-journey .inventory-results .copy-row :is(small,.phone-copy-meta,.copy-thumbnail) { margin:0; }
+.collection-journey .bricks .copy-row { min-height:0; }
+.collection-journey .inventory-results .copy-row .copy-location { color:var(--muted); font-size:.875rem; font-weight:400; }
+.collection-journey .inventory-results .copy-row .copy-location[data-placed=true] { padding:2px 8px 2px 6px; border-color:var(--rule); border-left:4px solid var(--frame); border-left-color:light-dark(var(--frame),var(--accent)); color:var(--ink); font-weight:700; }
+.collection-journey .inventory-results .copy-row .copy-location[data-loose=true] { box-sizing:border-box; justify-self:start; width:fit-content; max-width:100%; padding:2px 8px; border:1px dashed var(--accent); border-radius:var(--radius); color:var(--accent); font-weight:600; }
+@media(max-width:760px) {
+ .collection-journey .inventory-results.list .copy-row { grid-template-columns:72px minmax(0,1fr); grid-template-rows:auto auto auto; gap:2px 12px; align-content:center; align-items:start; padding-block:4px; }
+ .collection-journey .inventory-results.list .copy-row .copy-identity { display:contents; }
+ .collection-journey .inventory-results.list .copy-row .copy-thumbnail { grid-row:1 / span 3; align-self:center; }
+ .collection-journey .inventory-results.list .copy-row .copy-identity :is(strong,small) { grid-column:2; align-self:start; }
+ .collection-journey .bricks .copy-row .copy-edition { display:none; }
+ .collection-journey .bricks .copy-row .phone-copy-meta { display:inline; }
+ .collection-journey .inventory-results.list .copy-row .copy-location { grid-column:2; margin:2px 0 0; max-width:100%; }
+ .collection-journey .bricks .copy-thumbnail { height:140px; }
+
+ .list-tools { margin-inline:-16px; }
+ /* Joined to the top bar on a list of items. A location's list comes after its own controls. */
+ .workspace:has(.list-tools[data-scope=items]) { margin-top:0!important; }
+ .list-search-band { display:flex; gap:8px; padding:8px 16px 12px; background:var(--frame); color:var(--frame-text); }
+ .collection-journey .collection .list-search { position:relative; display:flex; flex:1; align-items:center; min-width:0; min-height:48px; margin:0; padding:0; color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:var(--radius); }
+ .list-search:focus-within { outline:2px solid var(--frame-text); outline-offset:2px; }
+ .list-search label { display:flex; flex:none; align-items:center; gap:4px; min-height:48px; margin:0; padding-left:8px; font-size:1rem; font-weight:650; }
+ .collection-journey .collection .list-search input { flex:1; width:auto; min-width:0; min-height:48px; margin:0; padding:0 8px; border:0; outline:0; background:none; font-size:1rem; }
+ .list-search input::-webkit-search-cancel-button { display:none; }
+ .list-search button { margin-left:8px; flex:none; display:grid; place-items:center; width:48px; min-height:48px; padding:0; border:0; }
+ .list-options-button { display:inline-flex; flex:none; align-items:center; gap:6px; min-height:48px; padding:0 10px; }
+ .list-options-button[data-changed=true] { border-color:var(--accent); }
+ .list-options-count { display:inline-grid; place-items:center; min-width:1.5rem; min-height:1.5rem; border-radius:1rem; background:var(--accent); color:var(--accent-text); font-size:.875rem; font-weight:700; }
+ .list-chip-bar { display:flex; align-items:center; gap:8px; padding:8px 16px 8px 0; }
+ .list-chips { position:relative; display:flex; flex:1; gap:8px; min-width:0; padding:3px 4px 3px 16px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+ .list-chips::-webkit-scrollbar { display:none; }
+ .list-chip { flex:none; max-width:80vw; min-height:48px; padding:0 14px; border-radius:24px; font-weight:600; }
+ .list-chip>span { margin-left:2px; font-weight:400; }
+ .list-chip[aria-pressed=true]:not(#\0) { background:var(--frame); color:var(--frame-text); border-color:light-dark(var(--frame),var(--accent)); font-weight:700; }
+ .list-tools>.error { margin:0 16px 8px; }
+
+ .list-group { margin:0 -16px; }
+ .collection-journey .inventory-results .item-list section .inventory-list { padding-block:4px; }
+ .list-group :is(small,.list-group-count) { font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+ .list-group>button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:48px; padding:6px 16px; border:0; border-top:1px solid var(--rule); border-radius:0; background:var(--soft); text-align:left; font-size:1rem; line-height:1.3; overflow-wrap:anywhere; }
+ .list-group small { display:block; color:var(--muted); font-size:.875rem; font-weight:400; }
+ .list-group-count { flex:none; color:var(--muted); font-size:.875rem; font-weight:500; }
+ .list-scope { padding:0 0 12px; overflow-wrap:anywhere; }
+ .list-scope h2 { margin:4px 0; font-size:1.25rem; line-height:1.3; }
+ .list-scope p { margin:0 0 8px; color:var(--muted); }
+ .list-foot { padding-block:16px; text-align:center; scroll-margin-bottom:calc(var(--frame-bottom,0px) + 8px); }
+ .list-foot:focus { outline:0; }
+ .list-more { width:100%; min-height:48px; }
+ .list-end { margin:0; color:var(--muted); }
+ /* A failed read is said where the reader is, not only at the end of what was loaded. */
+ .list-foot[data-problem=true] { position:sticky; bottom:var(--frame-bottom,0px); z-index:1; margin-inline:-16px; padding:4px 16px; background:var(--page); border-top:1px solid var(--rule); text-align:left; }
+
+ .list-options { color:var(--ink); background:var(--paper); }
+ .list-options[open] { position:fixed; inset:auto 0 0; width:100%; max-width:none; max-height:calc(100dvh - 24px); margin:0; padding:0; overflow:auto; overscroll-behavior:contain; border:solid var(--rule); border-width:1px 0 0; border-radius:var(--panel-radius) var(--panel-radius) 0 0; }
+ .list-options::backdrop { background:rgb(0 0 0 / .5); }
+ .list-options-body { display:grid; gap:12px; padding:16px max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left)); overflow-wrap:anywhere; }
+ .list-options h2 { margin:0; font-size:1.25rem; line-height:1.3; }
+ .list-options h2:focus { outline:0; }
+ .list-options :is(label,.list-options-label) { display:block; margin:0 0 4px; font-size:1rem; font-weight:600; }
+ .list-options :is(select,input) { width:100%; min-height:48px; margin:0; }
+ .list-options .storage-filter { margin:0; }
+ .list-options .hint { margin:4px 0 0; font-size:.875rem; }
+ .list-options .view-controls { display:flex; gap:8px; }
+ .list-options .view-controls button { flex:1; min-height:48px; }
+ .list-options-end { position:sticky; bottom:0; display:flex; gap:8px; padding-block:8px max(12px,env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--rule); }
+ .list-options-end button { flex:1; }
+}
