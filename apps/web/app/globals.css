@@ -1326,3 +1326,33 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .phone-home.home-empty { padding-top:32px; }
  .home-empty p { margin:0 0 16px; font-size:1.125rem; }
 }
+
+/* RAT-46: on phones the item page and Add an item use the full width, without the outer card. */
+@media(max-width:760px) {
+ .collection-journey .workspace.detail-open,
+ .collection-journey .workspace:has(> .item-intake:not([hidden])) { margin-top:0; }
+ .collection-journey .copy-inspector,
+ .collection-journey .item-intake {
+  box-sizing:border-box;
+  width:auto;
+  max-width:none;
+  margin-left:calc(-1 * max(16px, env(safe-area-inset-left)));
+  margin-right:calc(-1 * max(16px, env(safe-area-inset-right)));
+  padding:16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+  background:none;
+  border:0;
+  border-radius:0;
+ }
+ .collection-journey .copy-inspector:has(.copy-record.editing) { max-width:none; }
+ .collection-journey .copy-record .edit-actions { background:none; }
+ .collection-journey .item-photos .item-photo-strip {
+  margin-left:calc(-1 * max(16px, env(safe-area-inset-left)));
+  margin-right:calc(-1 * max(16px, env(safe-area-inset-right)));
+ }
+ .collection-journey .item-photo-strip img { border-radius:0; }
+ .collection-journey .item-photo-strip > a > span,
+ .collection-journey .item-photo-strip .inspector-cover figcaption {
+  padding-left:max(16px, env(safe-area-inset-left));
+  padding-right:max(16px, env(safe-area-inset-right));
+ }
+}
