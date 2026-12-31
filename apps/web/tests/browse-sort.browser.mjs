@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import {addControl,chooseLocation,pressSearch,chooseView,openOptions,closeOptions,showCovers} from './journey-test-helpers.mjs';
+import {addControl,chooseCollection,chooseLocation,pressSearch,chooseView,openOptions,closeOptions,showCovers} from './journey-test-helpers.mjs';
 
 const base = process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base && new URL(base).hostname === '127.0.0.1' && new URL(base).port !== '56742',
@@ -42,7 +42,8 @@ test('phone sorting, place and Covers keep an ordered list across Back', async t
   page.on('request',request=>{const url=new URL(request.url());if(url.pathname.endsWith('/collection-groups')||url.searchParams.has('group'))groupReads.push(url);});
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
-  await page.getByRole('navigation',{name:'Collections'}).getByRole('button',{name:'Albums',exact:true}).tap();
+  await chooseCollection(page,'record');
+  assert.equal(await page.getByRole('searchbox').getAttribute('placeholder'),'Title, artist, barcode');
   for(const label of await page.locator('label[for="query"]').all())assert.equal(await label.isVisible(),true);
   await page.getByRole('searchbox',{name:'Search',exact:true}).fill(prefix);
   await page.keyboard.press('Tab');
@@ -151,11 +152,11 @@ for (const width of [1440, 390]) test(`All items groups ignore Covers, and long 
   const nav = page.getByRole('navigation', { name: 'Collections', exact: true });
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await page.goto(base);
-  await nav.getByRole('button', { name: 'Albums', exact: true }).click();
+  await chooseCollection(page, 'record');
   await showCovers(page);
   assert.match(await page.locator('.inventory-results').getAttribute('class'), /bricks/);
   if (width < 760) await back.click();
-  await nav.getByRole('button', { name: 'All items', exact: true }).click();
+  await chooseCollection(page, '');
   if (width >= 760) {
     await chooseView(page,'groups');
     const group = page.locator('.collection-group-toggle').first();

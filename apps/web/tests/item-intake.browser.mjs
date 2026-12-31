@@ -477,6 +477,9 @@ async function openDirtyCopy(page,context,title){
  await page.locator('#copy-title').fill('Unsaved copy edit');
  await page.getByRole('button',{name:'Back',exact:true}).click();
 }
+// Turning the phone closes More, which steps back in history. That can cancel a sign-in load that has just begun, and the
+// app then starts it again. So this waits for the sign-in page itself, not for the first load of it.
+async function signedOut(page){await page.getByLabel('Owner password',{exact:true}).waitFor();assert.equal(new URL(page.url()).pathname,'/login');}
 const pressSignOut=page=>openOver(page,async()=>{const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await moreTab(page).click();await button.click();});
 async function stayOnReload(page,dialogs){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);}
 for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const state of ['saving','unclear'])
@@ -495,7 +498,7 @@ test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at $
  control.accept=true;await pressSignOut(page);
  // The item save finishing during an accepted sign-out must not bring the copy's warning back.
  if(state==='saving'){release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();}
- finish();await page.waitForURL('**/login');
+ finish();await signedOut(page);
  assert.deepEqual(dialogs,[question]);assert.equal(logouts,2);assert.equal(sends(),1);
 });
 for(const width of [1440,390])for(const kind of ['built-in','custom'])
@@ -507,7 +510,7 @@ test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as t
  release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
  control.accept=false;await stayOnReload(page,dialogs);
  // With no item save pending, Sign out keeps the copy's own question and warning.
- fail=false;control.accept=true;await pressSignOut(page);await page.waitForURL('**/login');
+ fail=false;control.accept=true;await pressSignOut(page);await signedOut(page);
  assert.deepEqual(dialogs,['confirm: Discard the unsaved changes to this copy and open another item?']);
 });
 for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const choice of ['leaves','stays'])

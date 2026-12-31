@@ -30,12 +30,20 @@ export async function pressBrand(page){
  if(await mainBar(page).isVisible())await (await brandLink(page)).click();
  else await openOver(page,()=>page.getByRole('link',{name:'RelicRat',exact:true}).click());
 }
-// Choose from the desktop rail or the phone's collection home.
+// Choose from the desktop rail or the phone's Home. On a phone, all items are behind Items.
 export async function chooseCollection(page,value){
+ if(value===''&&page.viewportSize().width<=760){await leaveTask(page);await mainTab(page,'Items').click();return;}
  const nav=page.getByRole('navigation',{name:'Collections',exact:true});
- // On a phone, one Back for each screen above the home list.
- for(let step=0;step<4&&!(await nav.isVisible());step++)await screenBack(page).click();
- const choice=typeof value==='object'?nav.getByRole('button',{name:value.label,exact:true}):nav.locator('[data-collection='+JSON.stringify(value)+']');
+ // On a phone, one Back for each screen above Home. Either can take a moment to be drawn, also after a turn.
+ const phone=page.viewportSize().width<=760,top=phone?page.locator('.phone-home'):nav;
+ await top.or(screenBack(page)).filter({visible:true}).first().waitFor();
+ for(let step=0;step<4&&!(await top.isVisible());step++)await screenBack(page).click();
+ const choice=typeof value==='object'?nav.getByRole('button',phone?{name:value.label+', '}:{name:value.label,exact:true}):nav.locator('[data-collection='+JSON.stringify(value)+']');
+ if(phone){
+  await page.locator('.home-collections,.home-empty,.phone-home .error').filter({visible:true}).first().waitFor();
+  // Home leaves out a collection without items. A phone turned sideways has the rail, which lists every one.
+  if(!await choice.count()){const size=page.viewportSize();await page.setViewportSize({...size,width:900});await choice.click();await page.setViewportSize(size);return;}
+ }
  await choice.click();
 }
 export async function showIntake(page){

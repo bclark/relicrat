@@ -45,9 +45,7 @@ async function directoryRow(page,place){
  return row;
 }
 async function openLocation(page,place){
- if(!await button(page,'Browse locations').isVisible())await chooseCollection(page,'');
- if(!await button(page,'Browse locations').isVisible())await page.locator('#screen-back').click();
- await button(page,'Browse locations').click();
+ await leaveTask(page);await mainTab(page,'Places').click();
  await(await directoryRow(page,place)).click();await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();
 }
 async function saveAt(page,place,title){
@@ -283,9 +281,7 @@ for(const width of [1440,390]){
   assert.equal(await page.locator('.intake-place').count(),0);
 
   // Unassigned keeps the ordinary button.
-  if(width<760)await chooseCollection(page,'');
-  if(width<760)await page.locator('#screen-back').click();
-  await button(page,'Browse locations').click();await button(page,'Unassigned').click();
+  await leaveTask(page);await mainTab(page,'Places').click();await button(page,'Unassigned').click();
   await addControl(page).click();await page.locator('#find-title').waitFor();assert.equal(await note.count(),0);
 
   // Add another item keeps both the collection and the place.

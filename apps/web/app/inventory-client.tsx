@@ -4,6 +4,7 @@ import ItemIntake,{type CopyStart,type IntakeStart,type UnclearSave} from './ite
 import SignOut, { SignOutFailed } from './sign-out';
 import CollectionManager,{type ManageView} from './collection-manager';
 import CollectionFilter from './collection-filter';
+import PhoneHome from './home';
 import ChecklistProgress from './checklist-progress';
 import Appearance from './appearance';
 import CsvImport from './csv-import';
@@ -59,7 +60,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   const [phone,setPhone]=useState(false);
   const [phoneHome,setPhoneHome]=useState(!['items','move','locations','unassigned','location','check'].includes(first.screen));
   const [filtersOpen,setFiltersOpen]=useState(false);
-  const addTab=useRef<HTMLButtonElement>(null);
+  const addTab=useRef<HTMLButtonElement>(null),homeControl=useRef<HTMLElement|null>(null);
   // Where a screen's own menu goes on a phone, and how Back leaves an open edit form or a selection.
   const [screenMenu,setScreenMenu]=useState<HTMLDivElement|null>(null);
   const [closeEdit,setCloseEdit]=useState<(()=>void)|null>(null);
@@ -356,6 +357,34 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     window.scrollTo({top:0});
   }
 
+  // Home's own ways into the lists. Each starts from every item, without what an earlier list was narrowed to.
+  function openAllItems(words:string,order:Sort){navigation.open(()=>{
+    if(busy)return;
+    showCollection('','');
+    setDraftQuery(words);setQuery(words);setSort(order);setStorage({id:'',label:''});setBrowseView(null);setPage(0);setGroupPlace(ALL_GROUPS);setFiltersOpen(false);
+  });}
+  // A collection opens whole, with as many items as its row on Home says. The order and grouping chosen before go along.
+  function openHomeCollection(value:string){navigation.open(()=>{
+    if(busy)return;
+    showCollection(value,'');
+    setDraftQuery('');setQuery('');setStorage({id:'',label:''});setPage(0);setGroupPlace(ALL_GROUPS);setFiltersOpen(false);
+  });}
+  function openCheck(id:string){navigation.open(()=>{
+    if(busy)return;
+    const path=paths.current.get(id);
+    if(path){showLocations(path,false);setAuditLocationId(id);return;}
+    setMoveNotice('');setSetupNotice('');setPhoneHome(false);
+    setOpening({route:{screen:'check',id},extra:{}});
+    window.scrollTo({top:0});
+  });}
+  function openChecks(){navigation.open(()=>{
+    showLocations([],false);
+    requestAnimationFrame(()=>{
+      const list=document.querySelector<HTMLDetailsElement>('.location-attention');
+      if(list){list.open=true;list.querySelector('summary')?.focus();}
+    });
+  });}
+
   // Albums, Comics and Movies have groups of their own. The definitions may still be loading.
   const groupable=!!typeFilter&&(types?!!types[typeFilter]?.grouping:['record','comic','movie'].includes(typeFilter));
   // Comics on a phone are grouped by series, and a wide window starts with its groups. Search results are not grouped until asked.
@@ -433,9 +462,10 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     requestAnimationFrame(()=>{
       const home=document.getElementById('collection-home-title'),phoneTop=phone&&route.screen==='home';
       const target=opener()||(route.screen==='item'?document.getElementById('record-title'):route.screen==='add'?document.getElementById('add-find')
-        :phoneTop?left.add?addTab.current:!left.item&&home?.parentElement?.querySelector<HTMLElement>('[data-collection="'+CSS.escape(browseCollection)+'"]')||home
+        :phoneTop?left.add?addTab.current:homeControl.current?.isConnected?homeControl.current:home
         :left.item&&document.getElementById(`copy-row-${left.item}`)||collectionHeading.current);
       target?.focus({preventScroll:true});
+      if(phoneTop)homeControl.current=null;
     });
   }
   const wide=(r:Route):Route=>!phone&&r.screen==='home'?{...r,screen:'items'}:r;
@@ -460,8 +490,8 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     setOpening(null);
     setPhoneHome(route.screen==='home');
     setSelecting(route.screen==='move');
-    // The phone's list of collections keeps the last list as it was behind it.
-    if(phone&&route.screen==='home')return;
+    // The phone's Home keeps the last list as it was behind it, but not a contents check: that is a full-screen task.
+    if(phone&&route.screen==='home'){setAuditLocationId('');return;}
     const locations=route.screen==='locations'||route.screen==='location'||route.screen==='check'||!!route.inside;
     const unassigned=route.screen==='unassigned'||!!route.inside&&route.storage==='unassigned';
     setMoveTo(route.screen==='move'&&route.id&&path?path:null);
@@ -545,8 +575,8 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   function narrow(value:string){
     navigation.open(()=>{
       if(busy)return;
+      // The order and grouping on screen stay. They may come from Home instead of a choice made here.
       refilter();setMoveNotice('');setBrowseCollection(value);setShowImportStorage(false);
-      setSort(listChoice.current.sort);setBrowseView(listChoice.current.mode);
       window.scrollTo({top:0});
     });
   }
@@ -626,10 +656,12 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   </div>;
   const viewControls=<div className="view-controls" role="group" aria-label="Collection view"><button type="button" className="quiet" aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button><button type="button" className="quiet" aria-pressed={view==='bricks'} onClick={()=>setView('bricks')}>Covers</button></div>;
   const auditing=!!currentLocation&&auditLocationId===currentLocation.id;
+  // A phone's Home opens a contents check and the items without a place directly, so Back from either returns to it.
+  const fromHome=(route:Route)=>phone&&route.screen==='home';
   function toggleCheck(){
     if(!currentLocation)return;
     if(!auditing){navigation.open(()=>setAuditLocationId(currentLocation.id));return;}
-    navigation.up(route=>route.screen==='location'&&route.id===currentLocation.id,()=>setAuditLocationId(''));
+    navigation.up(route=>route.screen==='location'&&route.id===currentLocation.id||fromHome(route),()=>setAuditLocationId(''));
   }
   // The one Back control on a screen. It is null where there is nothing on screen to go back from.
   function backControl():Back{
@@ -642,7 +674,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     if(auditing)return {disabled:busy,run:toggleCheck};
     if(locationBrowse&&!locationIndex)return {disabled:busy,run:()=>{
       const path=locationBrowse.path.slice(0,-1),id=path.at(-1)?.id;
-      navigation.up(route=>id?route.screen==='location'&&route.id===id:route.screen==='locations',()=>browseLocations(path));
+      navigation.up(route=>id?route.screen==='location'&&route.id===id:route.screen==='locations'||!!locationBrowse.unassigned&&fromHome(route),()=>browseLocations(path));
     }};
     return phone&&!phoneHome?{disabled:busy,run:showCollections}:null;
   }
@@ -758,15 +790,17 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
         <Appearance applied={setAppearanceStyles} open={settingsPanel === 'appearance'} />
         <CollectionManager view={manageView} setView={setManageView} toList={backToManageList} firstRun={firstRun} listed={listedTypes} open={settingsPanel==='collection'} close={closeSettings} guard={managementGuard} types={types} settings={settings} runSave={runSave} busy={busy} saved={setSettings} changed={()=>{panelChanged();setCollectionVersion(v=>v+1);}} browse={value=>navigation.open(()=>{chooseCollection(value);setSettingsPanel(null);requestAnimationFrame(()=>collectionHeading.current?.focus());})} browseLocations={()=>navigation.open(()=>{browseLocations();setSettingsPanel(null);})}/>
         {settingsError && <p className="error" role="alert">{settingsError} Collection preferences are unavailable. <button disabled={busy} onClick={()=>setSettingsVersion(value=>value+1)}>Reload settings</button> <button disabled={busy} onClick={()=>navigation.open(()=>{if(!detailGuard.current()||!intakeGuard.current())return;setSettingsPanel(null);setTypes(old=>old||({other:{schema_version:1,id:'other',label:'Other finds',plural_label:'Other finds',title:{key:'title',label:'Title',max_length:500,placeholder:'',suggested:true},fields:[{key:'notes',label:'Notes',max_length:10000,placeholder:'',suggested:true}],entry_order:['title','notes'],grouping:null}} as CollectionTypes));setSettings({status:'skipped',default_type:'other',records_enabled:false,record_fields:[],revision:0});setBrowseCollection('other');setLocationBrowse(null);setImportBatchId('');setShowImportStorage(false);setIntakeStart(old=>({target:'other',scope:'other',name:'Other finds',sequence:old.sequence+1}));setIntakeVisible(true);setDetailOpen(false);})}>Use generic entry</button></p>}
-        {!settings && !settingsError && <p role="status">Loading collection settings…</p>}
+        {!settings && !settingsError && <p role="status" className="settings-loading">Loading collection settings…</p>}
         <details className="collection-tools" ref={toolsPanel} hidden={!!settingsPanel}><summary>Collection tools and imports</summary><button id="import-control" className="quiet" type="button" onClick={()=>openPanel('import')}>Import CSV</button></details>
         {setupNotice&&!settingsPanel&&<p role="status">{setupNotice}</p>}
         {opening&&!opening.error&&listShown&&<p role="status">Opening storage location…</p>}
         {opening?.error&&listShown&&<p role="alert" className="error">Could not open this location. {opening.error} <a href={routeHref(opening.route)}>Try again</a> <a href="/">Open RelicRat</a></p>}
         {badAddress&&listShown&&<p role="alert" className="error">This address does not match a screen in RelicRat. Check it, or start from your collection. <a href="/">Open RelicRat</a></p>}
         <div hidden={!importing&&(!!settingsPanel||blocked&&listShown)} data-phone-home={showingPhoneHome} className={`workspace${detailOpen ? ' detail-open' : ''}${selected ? ' has-selection' : ''}`}>
-          <aside className="collection-sidebar" hidden={blocked}><CollectionFilter browseLocations={()=>browseLocations()} homeHeadingId={phone?"collection-home-title":undefined} value={locationBrowse?'locations':browseCollection} change={chooseCollection} types={types} listed={listedTypes} busy={busy} refresh={collectionVersion} />
+          <aside className="collection-sidebar" hidden={blocked}><CollectionFilter browseLocations={()=>browseLocations()} value={locationBrowse?'locations':browseCollection} change={chooseCollection} types={types} listed={listedTypes} busy={busy} refresh={collectionVersion} />
           </aside>
+          <PhoneHome headingId={phone?'collection-home-title':undefined} active={phone&&showingPhoneHome&&listShown&&!blocked} busy={busy} refresh={refresh} pressed={homeControl} openCopy={openCopy} openCollection={openHomeCollection}
+            search={words=>openAllItems(words,'')} seeAll={()=>openAllItems('','recent')} openUnplaced={()=>browseLocations([],true)} openCheck={openCheck} openChecks={openChecks} add={()=>startIntakeHere('')}/>
           <CsvImport open={importing} runSave={runSave} locked={busy} changed={panelChanged} openCopy={openCopy} browse={(type,batchId)=>navigation.open(()=>{
             if(toolsPanel.current)toolsPanel.current.open=false;
             setDraftQuery('');setQuery('');setStorage({id:'',label:''});setSort('');setPage(0);setGroupPlace(ALL_GROUPS);chooseCollection(type,batchId);

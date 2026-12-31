@@ -1,4 +1,4 @@
-import {addControl,moreTab,chooseCollection,showIntake,editCopy,openDisclosure,openMove,openAddPhoto,pressSearch,startMoving,chooseView,filterPlace,openOptions,closeOptions} from './journey-test-helpers.mjs';
+import {skipSetup,addControl,moreTab,chooseCollection,showIntake,editCopy,openDisclosure,openMove,openAddPhoto,pressSearch,startMoving,chooseView,filterPlace,openOptions,closeOptions} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { mkdir } from 'node:fs/promises';
@@ -886,6 +886,12 @@ test('obsolete catalog searches are cancelled and changing catalog clears the se
 });
 
 test('private owner login blocks guests, protects photos, and logout invalidates captured cookies', async t => {
+  // One item with a photo. An empty collection shows setup or nothing to sort, and has no photo to protect.
+  const owner = await browser.newContext(), headers = { Origin: base }, send = async (path, options) => { const answer = await owner.request.post(`${base}/api/v1/${path}`, { headers, ...options }); assert.ok(answer.ok(), await answer.text()); return answer.json(); };
+  await signIn(owner); await skipSetup(owner.request, base);
+  const kept = await send('inventory', { data: { title: 'Synthetic protected item', collection_type: 'other' } });
+  await send(`inventory/${kept.id}/photos`, { multipart: { file: { name: 'synthetic.png', mimeType: 'image/png', buffer: png } } });
+  await owner.close();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1050 } });
   t.after(() => context.close());
   const page = await context.newPage(); await page.goto(base);
@@ -1733,10 +1739,17 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.route('**/api/v1/custom-collections/'+custom.id+'/progress',route=>route.fulfill({
     json:{completed:0,total:2,unassigned_copies:1,entries:[]},
   }));
+  const homeGroups = url => url.searchParams.get('split_custom')==='true'&&url.searchParams.get('limit')==='100';
+  await page.route('**/api/v1/collection-groups?**',route=>homeGroups(new URL(route.request().url()))?route.fulfill({json:[
+    {collection_type:'record',value:null,label:'Albums',copy_count:2},{collection_type:'comic',value:null,label:'Comics',copy_count:1},
+    {collection_type:'other',value:null,label:custom.name,copy_count:1,custom_collection_id:custom.id},
+  ]}):route.fallback());
+  await page.reload();
   const nav = page.getByRole('navigation',{name:'Collections',exact:true});
-  await nav.getByRole('button',{name:custom.name,exact:true}).waitFor();
-  assert.deepEqual((await nav.getByRole('button').allTextContents()).sort(),['Albums','All items','Comics','Movies','Other finds',custom.name].sort());
-  assert.equal(await page.getByRole('searchbox').count(),0);
+  await nav.getByRole('button',{name:custom.name+', 1 item',exact:true}).waitFor();
+  // Only collections that hold items, and one field that searches all of them.
+  assert.deepEqual(await nav.getByRole('button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Albums, 2 items','Comics, 1 item',custom.name+', 1 item']);
+  assert.equal(await page.getByRole('searchbox',{name:'Search all items',exact:true}).count(),1);
   assert.equal(await page.getByRole('combobox').count(),0);
   assert.equal(await page.getByRole('form',{name:'Add an item'}).count(),0);
   const capture=async name=>{
@@ -1745,7 +1758,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
     await page.screenshot({path:dir+'/'+name+'.png'});
   };
   await capture('phone-home');
-  await nav.getByRole('button',{name:'Albums',exact:true}).tap();
+  await nav.getByRole('button',{name:'Albums, 2 items',exact:true}).tap();
   const row=page.getByRole('button',{name:'Open Mira Vale — Harbor Signals',exact:true});
   await row.waitFor();
   assert.ok((await row.boundingBox()).y<500);
@@ -1764,7 +1777,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   assert.equal(await page.getByLabel('Place',{exact:true}).inputValue(),shelf.id);
   assert.equal(await page.getByLabel('Group by',{exact:true}).inputValue(),'copies');
   await closeOptions(page);
-  await page.route('**/api/v1/collection-groups?**',route=>route.fulfill({
+  await page.route('**/api/v1/collection-groups?**',route=>homeGroups(new URL(route.request().url()))?route.fallback():route.fulfill({
     json:[{collection_type:'record',value:'Mira Vale',label:'Mira Vale',copy_count:1}],
   }));
   await chooseView(page,'groups');
@@ -1776,7 +1789,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.setViewportSize({width:320,height:800});
-  await nav.getByRole('button',{name:custom.name,exact:true}).tap();
+  await nav.getByRole('button',{name:custom.name+', 1 item',exact:true}).tap();
   await page.getByRole('button',{name:'Open Moon Scout',exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await capture('phone-custom-320');
