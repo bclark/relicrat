@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import {addControl,chooseLocation} from './journey-test-helpers.mjs';
+import {addControl,chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
 
 const base = process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base && new URL(base).hostname === '127.0.0.1' && new URL(base).port !== '56742',
@@ -161,7 +161,7 @@ for (const width of [1440, 390]) test(`All items groups ignore Covers, and long 
   await page.getByRole('button', { name: 'Covers', exact: true }).click();
   assert.match(await page.locator('.inventory-results').getAttribute('class'), /bricks/);
   if (width < 760) await back.click();
-  await nav.getByRole('button', { name: 'All items', exact: true }).click();
+  await chooseCollection(page, '');
   if (width < 760) await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByLabel('Browse view', { exact: true }).selectOption('groups');
   const group = page.locator('.collection-group-toggle').first();

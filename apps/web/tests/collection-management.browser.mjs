@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {addControl,moreTab,skipSetup} from './journey-test-helpers.mjs';
+import {addControl,chooseCollection,moreTab,skipSetup} from './journey-test-helpers.mjs';
 import {chromium} from 'playwright';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);return {page,context};}
@@ -19,7 +19,7 @@ test('management: panel and authoring transitions hand keyboard focus to the rev
  await page.getByRole('button',{name:'Back',exact:true}).click();await focused('Manage collections');
  await page.getByRole('button',{name:'New-item defaults and supported types',exact:true}).click();await focused('Collection setup · Step 1 of 3');
  await page.getByRole('button',{name:'Back',exact:true}).click();await focused('Manage collections');
- await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('navigation',{name:'Collections',exact:true}).getByRole('button',{name:'Movies',exact:true}).click();await page.getByRole('heading',{name:'Movies',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Back',exact:true}).click();await chooseCollection(page,'movie');await page.getByRole('heading',{name:'Movies',exact:true}).waitFor();
 });
 async function capture(page,name){const dir=process.env.RELICRAT_CAPTURE_DIR;if(!dir)return;await mkdir(dir,{recursive:true});await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:dir+'/'+name+'.png',fullPage:true});}
 async function proposal(){const p=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const id='management-'+randomUUID();p.type_definition.id=id;p.collection.id=id;p.collection.type_id=id;p.collection.name='Synthetic figures '+id.slice(-8);p.type_definition.optional_fields=[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:30}];return p;}

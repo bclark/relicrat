@@ -119,7 +119,7 @@ test('on-screen Back and the phone Back agree, and history does not grow',async 
  await it.back();await it.at('/');assert.equal(await page.locator('.copy-inspector').isVisible(),false,'Back does not reopen the item');
  await it.heading('Your collections').waitFor();
  // The same through locations: up two levels on screen, then one Back is the phone home.
- await it.button('Browse locations').tap();await it.at('/?screen=locations');
+ await mainTab(page,'Places').tap();await it.at('/?screen=locations');
  await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
  await it.button(seed.box.name).tap();await it.at('/?location='+seed.box.id);
  await it.button('Check contents').tap();await it.at('/?screen=check&location='+seed.box.id);
@@ -416,7 +416,7 @@ test('the storage mapping question says what happens to the typed name',async t=
 for(const width of [412,800,1440])for(const kind of ['copy','new item'])test(`quick presses of Back never leave during a running ${kind} save at ${width}px`,async t=>{
  const it=await phone(t,{viewport:{width,height:915}}),{page}=it;await page.goto(base);
  // Enough earlier screens for five presses. Past the first one, the browser's own warning is the limit.
- await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
+ await mainTab(page,'Places').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);
  await it.button(seed.box.name).tap();await it.at('/?location='+seed.box.id);await it.button('Check contents').tap();await it.at(/screen=check/);
  let save,title=`Pressed ${kind} ${width} ${run}`;
  if(kind==='copy'){

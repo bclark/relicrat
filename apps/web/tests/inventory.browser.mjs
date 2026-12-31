@@ -1733,10 +1733,17 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.route('**/api/v1/custom-collections/'+custom.id+'/progress',route=>route.fulfill({
     json:{completed:0,total:2,unassigned_copies:1,entries:[]},
   }));
+  const homeGroups = url => url.searchParams.get('split_custom')==='true'&&url.searchParams.get('limit')==='100';
+  await page.route('**/api/v1/collection-groups?**',route=>homeGroups(new URL(route.request().url()))?route.fulfill({json:[
+    {collection_type:'record',value:null,label:'Albums',copy_count:2},{collection_type:'comic',value:null,label:'Comics',copy_count:1},
+    {collection_type:'other',value:null,label:custom.name,copy_count:1,custom_collection_id:custom.id},
+  ]}):route.fallback());
+  await page.reload();
   const nav = page.getByRole('navigation',{name:'Collections',exact:true});
   await nav.getByRole('button',{name:custom.name,exact:true}).waitFor();
-  assert.deepEqual((await nav.getByRole('button').allTextContents()).sort(),['Albums','All items','Comics','Movies','Other finds',custom.name].sort());
-  assert.equal(await page.getByRole('searchbox').count(),0);
+  // Only collections that hold items, and one field that searches all of them.
+  assert.deepEqual(await nav.getByRole('button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Albums','Comics',custom.name]);
+  assert.equal(await page.getByRole('searchbox',{name:'Search all items',exact:true}).count(),1);
   assert.equal(await page.getByRole('combobox').count(),0);
   assert.equal(await page.getByRole('form',{name:'Add an item'}).count(),0);
   const capture=async name=>{
@@ -1765,7 +1772,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
   assert.equal(await page.getByLabel('Storage location',{exact:true}).inputValue(),shelf.id);
   assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'copies');
-  await page.route('**/api/v1/collection-groups?**',route=>route.fulfill({
+  await page.route('**/api/v1/collection-groups?**',route=>homeGroups(new URL(route.request().url()))?route.fallback():route.fulfill({
     json:[{collection_type:'record',value:'Mira Vale',label:'Mira Vale',copy_count:1}],
   }));
   await page.getByLabel('Browse view',{exact:true}).selectOption('groups');

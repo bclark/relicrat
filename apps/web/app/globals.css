@@ -1067,20 +1067,16 @@ h3 {
   border-radius: var(--radius);
 }
 
-/* On phones, the same collection navigation becomes the opening screen. */
+/* On phones, Home takes the place of the collection navigation. */
 .phone-filters,.collection-journey .copy-row .phone-copy-meta { display:none; }
 .browse-checklist { margin-top:24px; padding-top:12px; border-top:1px solid var(--rule); }
 @media(max-width:760px) {
  .collection-journey .phone-filters { display:inline-block; min-height:48px; }
  .collection-journey .collection-tools:not([open]) { display:none; }
- .collection-journey .workspace:not([data-phone-home=true]) .collection-sidebar,
+ .collection-journey .collection-sidebar,
  .collection-journey .workspace[data-phone-home=true] .collection,
  .collection-journey .collection-actions { display:none; }
  .collection-journey .workspace .collection { margin-top:0; }
- .collection-sidebar h1 { font-size:1.8rem; letter-spacing:-.01em; line-height:1.2; margin:0 0 16px; }
- .collection-sidebar .collection-link { min-height:56px; border-bottom:1px solid var(--rule); border-radius:0; padding-inline:8px; font-weight:650; }
- .collection-sidebar .collection-link:first-of-type { border-top:1px solid var(--rule); }
- .collection-sidebar .collection-link::after { content:""; float:right; width:7px; height:7px; margin:8px 4px; border-top:1px solid; border-right:1px solid; transform:rotate(45deg); }
  .collection-journey .browse-toolbar { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"search search" "view filters" "options options"; align-items:start; gap:8px; margin:12px 0; }
  .collection-journey .browse-toolbar .phone-search-hint { display:inline; font-weight:400; }
  .collection-journey .browse-toolbar :is(.search-controls button,.phone-filters) { padding-inline:8px; }
@@ -1272,3 +1268,50 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
 .themed-app .form-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .themed-app :is(.form-actions>button,input+.text-button) { margin-top:8px; }
 .themed-app :is(section[aria-label="Checklist progress"],section[aria-label="Export collection definition"]) :is(button,.custom-choice,details) { margin-block:8px; }
+
+/* Home on phones (home.tsx). Wider windows keep the collection rail. */
+.phone-home { display:none; }
+@media(max-width:760px) {
+ .workspace[data-phone-home=true] .phone-home { display:block; }
+ .collection-journey .workspace[data-phone-home=true] { margin-top:0; }
+ .collection-main:has(>.workspace[data-phone-home=true]) .collection-tools[open] { margin-bottom:12px; }
+ .home-quiet,.collection-main:has(>.workspace[data-phone-home=true]:not([hidden]))>.settings-loading { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+ /* The search field sits in the frame, so in dark themes the thin line goes below it. */
+ .themed-app:has(.workspace[data-phone-home=true]:not([hidden]) .home-search) .app-frame { border-bottom-color:transparent; }
+ .home-search { --edge-left:max(16px,env(safe-area-inset-left)); --edge-right:max(16px,env(safe-area-inset-right)); position:relative; margin:0 calc(-1 * var(--edge-right)) 0 calc(-1 * var(--edge-left)); padding:4px var(--edge-right) 16px var(--edge-left); background:var(--frame); border-bottom:1px solid light-dark(transparent,var(--accent)); }
+ .home-search .icon { position:absolute; top:4px; height:calc(100% - 21px); left:calc(var(--edge-left) + 14px); color:var(--muted); pointer-events:none; }
+ .home-search input { min-height:52px; margin:0; padding-left:48px; font-size:max(16px,1rem); text-overflow:ellipsis; border-color:var(--rule); border-radius:var(--panel-radius); }
+ .themed-app .home-search input:focus-visible { outline-color:var(--frame-text); outline-offset:2px; }
+ .phone-home section { margin-top:24px; }
+ .phone-home h2 { margin:0 0 12px; }
+ .home-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 16px; margin-bottom:8px; }
+ .phone-home .home-heading h2 { margin:0; }
+ .home-heading .text-button { min-width:48px; text-align:right; }
+ /* Only this row moves sideways. Its padding keeps focus outlines inside it. */
+ .home-arrivals { display:flex; align-items:flex-start; gap:12px; margin:0 -16px; padding:0 16px 8px; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; scroll-padding-inline:16px; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
+ .home-arrivals>* { flex:0 0 8.25rem; max-width:80vw; min-width:0; }
+ .phone-home .home-card { display:block; width:100%; min-height:12.5rem; padding:0; border:0; background:none; color:var(--ink); font-size:1rem; line-height:1.35; text-align:left; }
+ .phone-home .home-card:hover:not(:disabled) strong { text-decoration:underline; }
+ .phone-home .home-card:focus-visible { outline-offset:-3px; }
+ .home-card>:is(strong,small) { display:block; padding-inline:4px; overflow-wrap:anywhere; }
+ .home-card strong { font-weight:600; }
+ .home-card small { margin-top:4px; color:var(--muted); font-size:.875rem; font-weight:400; }
+ .home-photo { display:grid; place-items:center; width:100%; height:9.375rem; margin-bottom:8px; object-fit:contain; background:var(--soft); color:var(--muted); border-radius:var(--radius); font-size:.875rem; font-weight:400; }
+ .home-tasks { margin:0; padding:0; list-style:none; background:var(--paper); border:1px solid var(--rule); border-radius:var(--panel-radius); }
+ .home-tasks li { padding:4px; }
+ .home-tasks li+li { border-top:1px solid var(--rule); }
+ .phone-home .home-tasks button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:52px; padding:8px 12px; border:0; background:none; font-size:1rem; text-align:left; }
+ .home-tasks button>span { min-width:0; overflow-wrap:anywhere; }
+ .home-tasks button::after { content:""; flex:none; width:9px; height:9px; margin-right:4px; border-top:2px solid var(--muted); border-right:2px solid var(--muted); transform:rotate(45deg); }
+ .home-collections { margin:0; padding:0; list-style:none; }
+ .home-collections li { padding-block:4px; border-bottom:1px solid var(--rule); }
+ .phone-home .home-collections button { display:flex; align-items:center; gap:14px; width:100%; min-height:64px; padding:4px 0; border:0; background:none; font-size:1.0625rem; text-align:left; }
+ .home-collections strong { flex:1; min-width:0; font-weight:600; overflow-wrap:anywhere; }
+ .home-collections :is(img,.home-letter) { flex:none; display:grid; place-items:center; width:56px; height:56px; object-fit:contain; background:var(--soft); color:var(--muted); border-radius:var(--radius); font-size:1.25rem; }
+ .home-count { color:var(--muted); font-size:1rem; font-weight:400; font-variant-numeric:tabular-nums; }
+ .phone-home .home-collections button:focus-visible { outline-offset:0; }
+ .home-waiting span { display:block; height:60px; margin-bottom:1px; background:var(--soft); border-radius:var(--radius); }
+ #home-collections-title~.home-waiting span { height:64px; margin-bottom:9px; }
+ .phone-home.home-empty { padding-top:32px; }
+ .home-empty p { margin:0 0 16px; font-size:1.125rem; }
+}

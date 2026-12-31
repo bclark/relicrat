@@ -3014,3 +3014,34 @@ the same cases, and inventory's owner login case failed as well: on a fresh data
 races the first-run setup offer, on the base too (3 of 6 runs), and it passes 8 of 8 on
 both once setup is skipped. The 390px sign-out after a save and the changed
 `screen-history` case each passed 15 of 15.
+
+### Home on phones · December 31, 2026
+
+RAT-35. Search, New arrivals, To sort out and Collections in place of the collection links
+at 760px and below. Synthetic data, disposable PostgreSQL 17 databases and Chromium on
+Windows. No API file changed, so the API suite was not repeated.
+
+- `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+  case in `postcss-security.test.mjs` failed.
+- `tests/home.browser.mjs` (**11 passed**) covers each part with nothing, one and many
+  things, slow and failed reads, a collection without items, long names, more than one
+  page of collections, Back to the same position and control from every destination, an
+  ended session, the keyboard in the arrivals row, and no sideways page scroll at 320 and
+  412px.
+- `tests/look.browser.mjs` (**3 passed**) now also measures Home while it loads, when every
+  part failed and without items, in light and dark at 100% and 150% text. It found Import
+  CSV 4px from the search field when Collection tools was open on Home; the gap is wider.
+- Tests that opened collections from the old phone Home were changed to the new one. The
+  phone home case in `inventory`, which failed before this change, now passes.
+- Browser files with no failures: app-frame 51, after-save 56, appearance 18, browse-sort 3,
+  bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
+  import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
+  item-page 17, location-audit 25, location-browse 14, screen-history 38, storage-mapping 4.
+  One item-intake-drafts case failed once on a busy computer: typing in a custom collection
+  while its fields load, at 390px. It then passed 38 repeats, and the whole file passed again.
+- Failing before this change and still failing in the same cases: inventory 24
+  (25 when its owner login case loses the race described above),
+  collection-authoring 4, collection-copy 4, collection-export 3, barcode 2,
+  custom-browsing 2, movies 1 and operations 1. Their later steps are not proven here.
+
+Not run: the Linux install browser file, a physical phone, iOS, and WebKit.

@@ -60,6 +60,8 @@ List settings are `sort`, `view`, `show`, `page`, `groups`, `groupitems` and `pl
 - Home, Items, Add, Places, and everything inside More except Sign out use
   `navigation.go`. It asks and refuses as `open` does,
   adds an entry for the screen, and does nothing when that screen is already showing.
+- A phone's Home opens the items without a place and a place's contents check directly.
+  Their on-screen Back then returns to Home. Opened from Places, they lead back there.
 - An item opened from a finished Add an item screen takes that screen's entry.
 - First-time setup opens without a tap, so it has no entry. Browsers may skip
   entries that were added without one.
