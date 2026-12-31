@@ -359,7 +359,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   // Albums, Comics and Movies have groups of their own. The definitions may still be loading.
   const groupable=!!typeFilter&&(types?!!types[typeFilter]?.grouping:['record','comic','movie'].includes(typeFilter));
   // Comics on a phone are grouped by series, and a wide window starts with its groups. Search results are not grouped until asked.
-  const usualMode:Mode=query||importBatchId?'copies':phone?typeFilter==='comic'?'groups':'copies':'groups';
+  const usualMode:Mode=query||importBatchId?'copies':phone?typeFilter==='comic'?'groups':'copies':sort?'copies':'groups';
   const askedMode:Mode=phone&&groupPlace.code&&groupable&&browseView!=='place'?'groups':browseView??usualMode;
   // A phone list grows as it is scrolled. Choosing items to move keeps its pages, because the destination is below them.
   const grows=phone&&!selecting;
@@ -536,7 +536,8 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   }
   // Choosing what a list does anyway leaves the choice open, so other lists keep their own usual grouping.
   function chooseMode(mode:Mode){
-    const next=mode===usualMode?null:mode;
+    // Chosen while searching, it still holds when the search is cleared.
+    const next=mode===usualMode&&!query?null:mode;
     navigation.open(()=>{listChoice.current.mode=next;refilter();setSelecting(false);setBrowseView(next);});
   }
   function choosePlace(id:string,label:string){navigation.open(()=>{setStorage({id,label});refilter();});}
@@ -553,7 +554,9 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
     navigation.open(()=>{if(!locationBrowse)listChoice.current={sort:'',mode:null};refilter();setSort('');setBrowseView(null);setStorage({id:'',label:''});setView('list');});
   }
   function startSelecting(){
-    navigation.open(()=>{if(!detailGuard.current())return;setFiltersOpen(false);setSelected(null);if(!phone)setPhoneHome(false);setMoveTo(null);setSelecting(true);setMoveNotice('');setPage(0);setGroupPlace(ALL_GROUPS);if(phone)window.scrollTo({top:0});});
+    navigation.open(()=>{if(!detailGuard.current())return;setFiltersOpen(false);setSelected(null);if(!phone)setPhoneHome(false);setMoveTo(null);setSelecting(true);setMoveNotice('');
+      // A wide window keeps the page of items it shows.
+      if(grouped||phone)setPage(0);setGroupPlace(ALL_GROUPS);if(phone)window.scrollTo({top:0});});
   }
   function openGroup(id:string|null){
     const code=groupCode(id);
@@ -828,7 +831,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
             {moveNotice&&<p role="status">{moveNotice}</p>}
             {customCollectionId&&checklistFirst===customCollectionId&&checklist}
             {!phone&&!selecting&&!nothingHere&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={startSelecting}>Select items to move</button>}
-            {grouped?<GroupedCollection at={groupPlace} go={goGroup} closeGroup={()=>goGroup({...groupPlace,code:'',page:0})} key={listMode+filters} place={listMode==='place'} setEmpty={setEmptyGroups} within={place=>wordFilter+typeOnly+placeFilter(place||'unassigned')} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage||typeFilter)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={changed} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
+            {grouped?<GroupedCollection at={groupPlace} go={goGroup} closeGroup={()=>goGroup({...groupPlace,code:'',page:0})} key={listMode+filters} place={listMode==='place'} setEmpty={setEmptyGroups} within={place=>wordFilter+typeOnly+placeFilter(place||'unassigned')} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={changed} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
             {!!groupCodeOpen&&groupScope}
             {!groupCodeOpen&&headings.error&&<p className="error" role="alert">The number of items in each group could not be loaded. {headings.error} <button type="button" className="text-button" onClick={headings.retry}>Try again</button></p>}
             <div role="status" className={`result-status${grows&&!locationBrowse?' heard-only':''}`}>{loading||groupWaits ? 'Loading items…' : listError ? 'Items unavailable' : grows ? `${more?'First ':''}${items.length} ${items.length===1?'item':'items'}${currentLocation?' directly here':''}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}${currentLocation?' directly here':''}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>

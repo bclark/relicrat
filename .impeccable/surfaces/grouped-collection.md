@@ -35,3 +35,10 @@ list row, including custom and bulk-selection rows, shows a wrapping place or
 Unassigned below its title; unknown placed names retain Location assigned.
 Desktop rows and Covers retain their location presentation. No save, API, theme,
 breakpoint, dependency or migration changes.
+
+RAT-36 (2026-12-31), implemented for review: on phones this replaces the closed
+groups, the Filters panel, the visible pager and the 44px photos described above.
+Items appear under inline headings in one growing list, with chips and one Options
+sheet. Wide windows keep the closed groups and the toolbar, and gain Grouped by
+place, 72px photos and the new place labels. The rules are under Phone lists in
+DESIGN.md.

@@ -104,3 +104,26 @@ export async function skipSetup(request,origin){
  const saved=await request.post(origin+'/api/v1/collection-settings',{data:{...values,status:'skipped',expected_revision:revision},headers:{Origin:origin}});
  if(!saved.ok())throw new Error('Could not skip setup: '+await saved.text());
 }
+// The search field above a list. A wide window has a Search button; a phone uses its keyboard's search key.
+export async function pressSearch(scope){
+ const field=scope.locator('#query');await field.waitFor();
+ const button=scope.getByRole('button',{name:'Search',exact:true});
+ if(await button.isVisible())await button.click();else await field.press('Enter');
+}
+const optionsSheet=page=>page.getByRole('dialog',{name:'Options',exact:true});
+// On a phone, sort, grouping, place, List or Covers and choosing items to move are all in one sheet.
+export async function openOptions(page){
+ await page.locator('.list-options-button:visible,.browse-toolbar:visible').first().waitFor();
+ if(!await optionsSheet(page).isVisible()&&await page.locator('.list-options-button').isVisible()){await page.locator('.list-options-button').click();await optionsSheet(page).waitFor();}
+}
+export async function closeOptions(page){
+ const sheet=optionsSheet(page);if(!await sheet.isVisible())return;
+ await sheet.getByRole('button',{name:'Done',exact:true}).click();await sheet.waitFor({state:'hidden'});
+}
+export async function sortBy(page,order){await openOptions(page);await page.locator('#copy-sort').selectOption(order);await closeOptions(page);}
+export async function filterPlace(page,value){await openOptions(page);await chooseLocation(page.locator('#collection-storage-filter'),value,'filter locations');await closeOptions(page);}
+export async function showCovers(page){await openOptions(page);await page.getByRole('button',{name:'Covers',exact:true}).click();await closeOptions(page);}
+export async function startMoving(page){await openOptions(page);await page.getByRole('button',{name:'Select items to move',exact:true}).click();}
+export async function chooseView(page,mode){
+ await openOptions(page);await page.locator('#collection-browse-view:visible,#list-group-by:visible').selectOption(mode);await closeOptions(page);
+}

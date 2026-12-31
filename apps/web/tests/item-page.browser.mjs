@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {chooseCollection,chooseLocation,openAddPhoto,openDisclosure,openMore,openMove} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openAddPhoto,openDisclosure,openMore,openMove,pressSearch,chooseView} from './journey-test-helpers.mjs';
 import {base,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -19,8 +19,7 @@ async function place(context,copy){
 }
 async function find(page,title){
  await chooseCollection(page,'comic');
- if(!await page.getByLabel('Browse view',{exact:true}).isVisible())await page.getByRole('button',{name:/^Filters/}).click();
- await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.locator('#query').fill(title);await button(page,'Search').click();
+ await chooseView(page,'copies');await page.locator('#query').fill(title);await pressSearch(page);
 }
 async function open(page,copy){await find(page,copy.title);await page.locator('#copy-row-'+copy.id).click();await page.waitForFunction(()=>document.activeElement?.id==='record-title'&&document.querySelector('#copy-move'));}
 async function shot(page,name){const dir=process.env.RELICRAT_TEST_ARTIFACTS;if(!dir)return;await mkdir(dir,{recursive:true});await page.screenshot({path:`${dir}/${name}.png`,fullPage:true});}
@@ -89,7 +88,7 @@ test('an item opened from far down a long list starts at its photo',async t=>{
  for(const copy of [last])await addPhoto(context,copy);
  await find(page,title);
  // The unfiltered list can already show this row. Scroll only once the search results have replaced it.
- await page.getByLabel('Active browse options',{exact:true}).getByText(title,{exact:true}).waitFor();await page.locator('.result-status').getByText(/^19 copies/).waitFor();
+ await page.getByText('End of the list. 19 items.',{exact:true}).waitFor();
  assert.equal(await page.locator('.copy-row').filter({visible:true}).count(),19);
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));const before=await page.evaluate(()=>scrollY);assert.ok(before>300,`scrolled to ${before}`);
  await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>scrollY),before,'the settled list keeps its place');

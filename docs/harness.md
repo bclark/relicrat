@@ -3014,3 +3014,35 @@ the same cases, and inventory's owner login case failed as well: on a fresh data
 races the first-run setup offer, on the base too (3 of 6 runs), and it passes 8 of 8 on
 both once setup is skipped. The 390px sign-out after a save and the changed
 `screen-history` case each passed 15 of 15.
+
+### Items first in lists and search · December 31, 2026
+
+RAT-36. The phone's search, collections, Options sheet and growing lists, place filters that
+include nested places, grouped order in the API, and bigger photos and place labels at every
+width. No migration. All runs used synthetic data, disposable PostgreSQL 17 databases and
+Chromium on Windows.
+
+- API suite: **566 passed**. `tests/test_list_browsing.py` covers nested places, group
+  order, places with one name, the rejected combinations and unchanged older answers.
+- `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+  case failed.
+- `tests/item-lists.browser.mjs` (**15 passed**) covers the chips, the sheet and its Back,
+  growing lists, failed reads, a list that changes meanwhile, old addresses and Back from
+  far down.
+- At 412x915 the first item starts at 202px and seven whole rows show, or six under a
+  group heading, in light and dark.
+- 5,200 items in 445 nested places: 17 list and heading reads took 13–55 ms at the median
+  and at most 70 ms at the 95th percentile, over 25 reads each. No index was added.
+- Chromium at a quarter of its speed scrolled through 5,000 items without a gap or
+  duplicate in 54 seconds. Back returned to the same row in under 5 seconds. Longer lists
+  were not tried; search or a collection shortens them.
+- Passed with no failures: after-save 56, app-frame 51, appearance 18, browse-sort 3,
+  bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
+  import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
+  item-page 17, location-audit 25, location-browse 14, look 3, screen-history 38,
+  storage-mapping 4.
+- The eight files that fail on the base still fail, in the same cases. Two inventory cases,
+  a kept phone edit draft and a renamed matched edition, fail now and then on both.
+
+Not run: `theme-transfer`, the Linux install browser file, the Linux container web checks,
+an emulator, a physical phone, iOS and WebKit.

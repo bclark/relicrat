@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
-import {addControl,brandLink,closeSignOutFailed,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection} from './journey-test-helpers.mjs';
+import {addControl,brandLink,closeSignOutFailed,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection,pressSearch} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,fieldsLoaded,newCustomCollection,setup} from './item-intake-helpers.mjs';
 async function code(page){const summary=page.locator('.intake-barcode-options > summary');if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();}
 const data={provider:'musicbrainz',provider_label:'MusicBrainz',candidates:[{id:'00000000-0000-0000-0000-000000000001',title:'Synthetic Album',description:'Synthetic Artist · Vinyl',source_url:'https://musicbrainz.org/release/00000000-0000-0000-0000-000000000001',cover_url:null,fields:{title:'Synthetic Album',artist:'Synthetic Artist',format:'Vinyl'}}]};
@@ -245,8 +245,8 @@ test(`unclear ${kind} save with a ${failure} is checked, never resent at ${width
  await page.reload();
  // A search left on the collection must not hide the item being looked for.
  await chooseCollection(page,'');
- await page.getByLabel('Find a copy',{exact:true}).fill('matches nothing');
- await page.getByRole('button',{name:'Search',exact:true}).click();
+ await page.locator('#query').fill('matches nothing');
+ await pressSearch(page);
  await addControl(page).click();
  await page.locator('#intake-destination').selectOption(target);
  if(collection)await fieldsLoaded(page);
@@ -269,10 +269,10 @@ test(`unclear ${kind} save with a ${failure} is checked, never resent at ${width
 
  await page.getByRole('button',{name:'Check collection',exact:true}).click();
  await page.getByRole('heading',{name,exact:true,level:1}).waitFor();
- assert.equal(await page.getByLabel('Find a copy',{exact:true}).inputValue(),'');
+ assert.equal(await page.locator('#query').inputValue(),'');
  const saved=failure==='server error'?0:1;
  if(saved)await page.getByRole('button',{name:new RegExp(title)}).waitFor();
- else await page.locator('.result-status').filter({hasText:/^\d+ cop/}).waitFor();
+ else await page.locator('.result-status').filter({hasText:/^\d+ items?/}).waitFor();
  assert.equal(await page.getByRole('button',{name:new RegExp(title)}).count(),saved);
  if(shots)await page.screenshot({path:`${shots}/checked-${kind}-${saved?'saved':'absent'}-${width}.png`,fullPage:true});
 
@@ -530,7 +530,7 @@ test(`an expired session asks once when the collector ${choice} with an unclear 
  assert.deepEqual(dialogs.splice(0),['beforeunload']);
  assert.equal(await page.locator('#find-title').inputValue(),title);
  // Something new that is refused may ask again, once.
- await page.getByRole('button',{name:'Search',exact:true}).click();
+ await pressSearch(page);
  await page.waitForTimeout(500);
  assert.deepEqual(dialogs.splice(0),['beforeunload']);
  // On a phone the link is on Home, and Add returns to the same save from everywhere.

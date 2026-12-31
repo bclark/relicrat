@@ -13,7 +13,8 @@ collection rows. No brand, theme-schema, asset or navigation redesign.
 STORY: Select a visible page's copies, choose a physical destination, review old
 and new locations, confirm, then inspect saved history. Stale selections and lost
 responses stop confirmation until reload and a fresh review.
-FIRST VIEWPORT: The selection action sits outside Filters above the results.
+FIRST VIEWPORT: The selection action sits above the results on a wide screen. On a phone it is
+Select items to move in the list's Options sheet (RAT-36).
 Selection counts and cancellation precede copy checkboxes. Review replaces those
 rows with per-copy origin/edition/identity and an explicit confirmation.
 FORM: Ordinary extension of the incumbent Operate surface, not a new visual world.
@@ -30,7 +31,8 @@ The source of the behavior is [the bulk-move contract](../../docs/bulk-copy-move
 `apps/web/app/bulk-move-copies.tsx`, `collection-rows.tsx`, `inventory-client.tsx`
 and the scoped bulk selectors in `globals.css`.
 
-The built selection action sits above results outside Filters. Selection uses
+The built selection action sits above results outside Filters on a wide screen, and in the
+Options sheet on a phone since RAT-36. Selection uses
 the incumbent copy rows with native checkboxes inside 44px labels. The review
 lists title, edition, shortened copy identity and previous location, names the
 destination in its heading, and requires an explicit review checkbox before the

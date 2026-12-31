@@ -304,11 +304,19 @@ beside the entry definitions in the collection-type JSON configs.
 
 **Individual copies** retains the previous flat browsing mode. The Other finds collection is always
 shown individually. Search, collection type and the separate **Storage location**
-filter apply to both views. Storage matches copies assigned directly to that
-location; CSV box/folder labels still need a reviewed assignment before they can
+filter apply to both views. Storage matches copies in that place and in every place
+inside it; a location's own page, moving and contents checks count only what is
+directly in it. CSV box/folder labels still need a reviewed assignment before they can
 match. Location options can be explicitly loaded beyond the first 100. Filter
 changes reset browsing pages, cancel obsolete reads and preserve intake/edit
 drafts. The choice is page-local and does not change intake defaults or settings.
+
+Copies can also be grouped by place. At 760px and narrower, a list has one search
+field, a row of collections with counts, and an **Options** sheet for sorting, grouping,
+place, List or Covers and choosing items to move. Items follow their group headings in
+one list that grows while scrolling; numbered pages stay on wide screens and while
+choosing items to move. [ADR 0015](../../docs/decisions/0015-screen-history.md) says
+what the address keeps.
 
 The dedicated generated-volume browser coverage runs with an owned disposable
 loopback URL using `node --test apps/web/tests/groups.browser.mjs`. The existing
@@ -318,7 +326,7 @@ original copy-workflow coverage. Do not point test commands at the private trial
 ## Collection browse, inspect and edit
 
 The approved November 4 journey replaces the earlier intake rail. Collections
-lead desktop navigation; phones use a native chooser. Search, exact storage
+lead desktop navigation; phones use a row of collections above the list. Search, storage
 filters and existing server artist/series/title groups retain their scope.
 List and Covers share the same records, with authenticated existing artwork or
 an explicit missing-art fallback. Add a find opens a preserved intake draft;

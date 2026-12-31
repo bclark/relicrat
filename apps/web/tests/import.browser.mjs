@@ -1,4 +1,4 @@
-import {mainTab,moreTab,openOver,chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
+import {mainTab,moreTab,openOver,chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup,pressSearch,chooseView,sortBy,filterPlace,showCovers} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -53,9 +53,9 @@ test('real UI imports 1915 synthetic copies, retains source, scopes pages and bl
  await openDisclosure(page,'Import history');
  const rowButton=page.getByRole('button',{name:/Discogs Albums · 465 copies/});await rowButton.click();await page.getByRole('heading',{name:'Original source rows · Discogs Albums'}).waitFor();await page.getByRole('button',{name:'Next source rows',exact:true}).click();await page.getByRole('button',{name:'Open copy from row 22, copy 1',exact:true}).waitFor();
  await page.getByRole('button',{name:'Back',exact:true}).click();
- await chooseCollection(page,'record');await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('status').filter({hasText:'20 copies on this page · Albums'}).waitFor();await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();
+ await chooseCollection(page,'record');await chooseView(page,'copies');await page.getByRole('status').filter({hasText:'20 items on this page · Albums'}).waitFor();await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();
  if(process.env.RELICRAT_SCREENSHOTS){const path=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(path,{recursive:true});await page.screenshot({path:path+'/volume-desktop.png',fullPage:true});}
- await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic volume album 464');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic band — Synthetic volume album 464',exact:true}).waitFor();
+ await page.locator('#query').fill('Synthetic volume album 464');await pressSearch(page);await page.getByRole('button',{name:'Open Synthetic band — Synthetic volume album 464',exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Import CSV',exact:true}).click();await upload(page,'discogs',csv('discogs',465));await page.getByRole('status').filter({hasText:'This exact file was already imported'}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.RELICRAT_SCREENSHOTS)await page.locator('section[aria-label="CSV imports"]').screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS)+'/import-mobile.png'});
 });
@@ -311,25 +311,29 @@ for (const [layout, viewport] of [
   const scope=page.getByRole('button',{name:'View full collection',exact:true});
   await scope.waitFor();
   const inventory=page.getByRole('region',{name:'Comics',exact:true});
-  await inventory.getByRole('status').filter({hasText:'20 copies on this page'}).waitFor();
-  await inventory.getByLabel('Find a copy').fill(`${title} existing`);
-  await inventory.getByRole('button',{name:'Search',exact:true}).click();
-  await inventory.getByRole('heading',{name:'No matching copies'}).waitFor();
-  await inventory.getByLabel('Find a copy').fill(title);
-  await inventory.getByRole('button',{name:'Search',exact:true}).click();
+  const phone=page.viewportSize().width<760;
+  await inventory.getByRole('status').filter({hasText:phone?'First 40 items':'20 items on this page'}).waitFor();
+  await inventory.locator('#query').fill(`${title} existing`);
+  await pressSearch(inventory);
+  await inventory.getByRole('heading',{name:'Nothing matches'}).waitFor();
+  await inventory.locator('#query').fill(title);
+  await pressSearch(inventory);
   const pages=inventory.getByRole('navigation',{name:'Inventory pages'});
-  await inventory.getByRole('status').filter({hasText:'20 copies on this page'}).waitFor();
-  await pages.getByRole('button',{name:'Next',exact:true}).click();
-  await pages.getByText('Page 2',{exact:true}).waitFor();
-  await inventory.getByRole('status').filter({hasText:'20 copies on this page'}).waitFor();
-  const row=inventory.locator('.copy-row').first();
+  if(!phone){
+   await inventory.getByRole('status').filter({hasText:'20 items on this page'}).waitFor();
+   await pages.getByRole('button',{name:'Next',exact:true}).click();
+   await pages.getByText('Page 2',{exact:true}).waitFor();
+   await inventory.getByRole('status').filter({hasText:'20 items on this page'}).waitFor();
+  }
+  // Far enough down that a phone has had to read more.
+  const row=inventory.locator('.copy-row').nth(phone?45:0);if(phone){await inventory.getByRole('status').filter({hasText:'First 40 items'}).waitFor();await inventory.locator('.copy-row').nth(39).scrollIntoViewIfNeeded();}
   const rowId=await row.getAttribute('id');
   await row.click();
   await page.getByRole('heading',{name:new RegExp(title)}).waitFor();
   const back=page.getByRole('button',{name:'Back',exact:true});
   await back.click();
-  await pages.getByText('Page 2',{exact:true}).waitFor();
-  assert.equal(await inventory.getByLabel('Find a copy').inputValue(),title);
+  if(phone)await row.waitFor();else await pages.getByText('Page 2',{exact:true}).waitFor();
+  assert.equal(await inventory.locator('#query').inputValue(),title);
   assert.equal(await row.getAttribute('id'),rowId);
   assert.equal(await inventory.locator(`#copy-row-${unrelated.id}`).count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -353,10 +357,9 @@ for (const [layout, viewport] of [
 
   await scope.click();
   assert.equal(await scope.count(),0);
-  await inventory.getByLabel('Find a copy').fill(`${title} existing`);
-  await inventory.getByRole('button',{name:'Search',exact:true}).click();
-  const browseMode=inventory.getByLabel('Browse view',{exact:true});
-  if(await browseMode.isVisible())await browseMode.selectOption('copies');
+  await inventory.locator('#query').fill(`${title} existing`);
+  await pressSearch(inventory);
+  await chooseView(page,'copies');
   await inventory.locator(`#copy-row-${unrelated.id}`).waitFor();
  });
 }
@@ -429,23 +432,19 @@ for(const width of [1440,390]){
   const title=`Synthetic panel ${width}`,text=album(title,45);
   await post('imports/commit?source=discogs&reviewed_sha256='+createHash('sha256').update(text).digest('hex'),text,'text/csv');
   await page.goto(base);await chooseCollection(page,'record');
-  const filters=button(page,'Filters');
-  if(width<760)await filters.click();
-  await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
-  await page.getByLabel('Sort copies',{exact:true}).selectOption('title');
-  await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');
-  await page.getByRole('searchbox').fill(title);await button(page,'Search').click();
-  await button(page,'Covers').click();
-  await button(page,'Next').click();
-  await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();
-  await page.locator('.copy-row').filter({hasText:title+' 25'}).waitFor();
+  const phone=width<760;await chooseView(page,'copies');await sortBy(page,'title');await filterPlace(page,'unassigned');
+  await page.getByRole('searchbox').fill(title);await pressSearch(page);
+  await showCovers(page);
+  // A phone's list grows. A wide window has pages.
+  if(!phone){await button(page,'Next').click();await page.getByRole('navigation',{name:'Inventory pages'}).getByText('Page 2',{exact:true}).waitFor();}
+  await page.locator('.copy-row').filter({hasText:title+' 25'}).waitFor();if(phone)await page.locator('.copy-row').nth(39).waitFor();
   const seen=()=>page.evaluate(()=>({
    title:document.querySelector('#collection-title').textContent,search:document.querySelector('#query').value,
-   storage:document.querySelector('#collection-storage-filter').value,sort:document.querySelector('#copy-sort').value,
-   layout:document.querySelector('.inventory-results').className,page:document.querySelector('.collection .pagination span').textContent,
+   storage:document.querySelector('#collection-storage-filter')?.value,sort:document.querySelector('#copy-sort')?.value,options:document.querySelector('.list-options-button')?.textContent,
+   layout:document.querySelector('.inventory-results').className,page:document.querySelector('.collection .pagination span')?.textContent,
    rows:[...document.querySelectorAll('.collection .copy-row')].map(row=>row.id),
   }));
-  const before=await seen();assert.equal(before.rows.length,20);
+  const before=await seen();assert.equal(before.rows.length,phone?40:20);
   let listReads=0;page.on('request',request=>{if(request.url().includes('/inventory?'))listReads++;});
   await openImport();await focused(page,'import-title');
   assert.equal(await page.getByRole('heading',{level:1}).innerText(),'Import a collection');

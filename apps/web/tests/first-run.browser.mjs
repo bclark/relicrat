@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {addControl,moreTab,chooseCollection,showTools} from './journey-test-helpers.mjs';
+import {addControl,moreTab,chooseCollection,showTools,pressSearch,chooseView} from './journey-test-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 const headers={Origin:base};
@@ -172,7 +172,7 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   await waitLinks(page,[...unfinished,'Comics']);
   // RAT-31: a reload opens Add an item again, so start from the first screen.
   await page.goto(base);
-  await page.getByRole('button',{name:'Comics 1 copy · Browse collection',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Comics 1 item · Browse collection',exact:true}).waitFor();
   await waitLinks(page,[...unfinished,'Comics']);
   assert.equal(await wizard(page).count(),0);
   await capture(page,'desktop-existing-copy');
@@ -181,16 +181,20 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
 test('an empty collection and a search or filter with no hits read differently',async t=>{
   const {page}=await setup(t);const state=await synthetic(page,{settings:{...fresh,status:'skipped'}});
   await page.goto(base);await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
-  const noMatch=page.getByText('No matching groups. Try another type, search or storage filter.',{exact:true});
-  await page.getByLabel('Find a copy',{exact:true}).fill('Nothing here');
-  await page.getByRole('button',{name:'Search',exact:true}).click();await noMatch.waitFor();
-  assert.equal(await page.getByRole('heading',{name:'No items yet',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Clear search',exact:true}).click();
-  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
-  await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');await noMatch.waitFor();
+  // Nothing to search, sort or select in an empty collection.
+  const noTools=async()=>{for(const part of ['#query','#collection-storage-filter','#copy-sort','#collection-browse-view'])assert.equal(await page.locator(part).count(),0,part);assert.equal(await page.getByRole('button',{name:'Select items to move',exact:true}).count(),0);};
+  await noTools();
+  await chooseCollection(page,'comic');await page.getByRole('heading',{name:'Nothing here yet',exact:true}).waitFor();await noTools();
+  // With an item, a search and a place that match nothing say so, and can be undone.
+  state.groups=[comics];await page.reload();await page.locator('.collection-group-toggle').first().waitFor();state.groups=[];
+  const noMatch=page.getByRole('heading',{name:'Nothing matches',exact:true});
+  await page.locator('#query').fill('Nothing here');
+  await pressSearch(page);await noMatch.waitFor();
+  assert.equal(await page.getByRole('heading',{name:/^(No items yet|Nothing here yet)$/}).count(),0);
+  await page.locator('#collection-storage-filter').selectOption('unassigned');await noMatch.waitFor();
+  await page.getByRole('button',{name:'Clear search',exact:true}).click();await noMatch.waitFor();
   await page.getByRole('button',{name:'Clear storage filter',exact:true}).click();
-  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
-  await chooseCollection(page,'comic');await noMatch.waitFor();
+  await page.getByRole('heading',{name:'Nothing here yet',exact:true}).waitFor();await noTools();
   assert.equal(state.saves.length,0);
 });
 
@@ -362,10 +366,10 @@ test('an answered count adds to what a save listed, and repeated reads cannot po
   await page.goto(base);await waitLinks(page,[...unfinished,'Comics']);
   // A later count without Comics keeps it listed until the page is reloaded.
   state.groups=[{...comics,collection_type:'record',label:'Albums'}];
-  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await pressSearch(page);
   await waitLinks(page,[...unfinished,'Albums','Comics']);
   const release=holdCounts(state),started=Date.now();
-  for(let i=0;i<4;i++){await page.getByRole('button',{name:'Search',exact:true}).click();await page.waitForTimeout(400);}
+  for(let i=0;i<4;i++){await pressSearch(page);await page.waitForTimeout(400);}
   await waitLinks(page,everything);assert.ok(Date.now()-started<3200);
   await releaseLate(page,state,release,everything);
   await page.reload();await waitLinks(page,[...unfinished,'Albums']);
@@ -377,7 +381,7 @@ test('editing a copy to another type lists every collection when the count is sl
   const made=await context.request.post(base+'/api/v1/inventory',{data:{title,collection_type:'other'},headers});assert.equal(made.status(),201);
   const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other finds'}]});
   await page.goto(base);await waitLinks(page,unfinished);
-  await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+  await chooseView(page,'copies');
   await page.getByRole('button',{name:'Open '+title,exact:true}).click();
   await page.getByRole('button',{name:'Edit details',exact:true}).click();
   await page.getByText('Change collection type',{exact:true}).click();

@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import {addControl,chooseLocation} from './journey-test-helpers.mjs';
+import {addControl,chooseLocation,pressSearch,chooseView,openOptions,closeOptions,showCovers} from './journey-test-helpers.mjs';
 
 const base = process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base && new URL(base).hostname === '127.0.0.1' && new URL(base).port !== '56742',
   'Use a disposable loopback stack');
 
-test('phone sorting, filters and Covers preserve an ordered page across Back', async t => {
+test('phone sorting, place and Covers keep an ordered list across Back', async t => {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -43,37 +43,32 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
   await page.getByRole('navigation',{name:'Collections'}).getByRole('button',{name:'Albums',exact:true}).tap();
-  assert.equal(await page.getByRole('searchbox').getAttribute('placeholder'),'Title, artist, studio or barcode');
   for(const label of await page.locator('label[for="query"]').all())assert.equal(await label.isVisible(),true);
-  await page.getByRole('searchbox',{name:'Find a copy by title, artist, studio or barcode',exact:true}).fill(prefix);
-  for(const name of ['Search','List','Covers','Filters']){
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(()=>document.activeElement?.textContent),name);
-  }
-  await page.getByRole('button',{name:'Search',exact:true}).tap();
-  await page.getByRole('button',{name:'Filters',exact:true}).tap();
-  await page.getByRole('button',{name:'Filters',exact:true}).focus();
-  for(const id of ['collection-storage-filter','collection-browse-view','copy-sort']){
+  await page.getByRole('searchbox',{name:'Search',exact:true}).fill(prefix);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Clear search');
+  assert.equal(await page.getByRole('button',{name:'Search',exact:true}).count(),0,'the keyboard has its own search key');
+  await pressSearch(page);
+  await openOptions(page);
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'list-options-title');
+  for(const id of ['copy-sort','list-group-by','collection-storage-filter']){
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(()=>document.activeElement?.id),id);
   }
-  await page.getByLabel('Sort copies').selectOption('title');
-  await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
+  await page.getByLabel('Sort by').selectOption('title');
+  await closeOptions(page);
   const rows=page.locator('.collection .copy-row');
   await rows.first().filter({hasText:prefix+' 00'}).waitFor();
-  assert.equal(await rows.count(),20);
-  await page.getByRole('button',{name:'Next',exact:true}).tap();
-  await rows.first().filter({hasText:longTitle}).waitFor();
+  await page.getByText('End of the list. 27 items.',{exact:true}).waitFor();
+  assert.equal(await rows.count(),27);
   const blue=page.getByRole('button',{name:'Open Mira Vale — '+longTitle+' · Blue pressing',exact:true});
   await blue.waitFor();
   await page.setViewportSize({width:320,height:844});
-  const filters = page.getByRole('button',{name:'Filters (1)',exact:true});
-  const covers = page.getByRole('button',{name:'Covers',exact:true});
-  await covers.tap();
-  assert.equal(await covers.getAttribute('aria-pressed'),'true');
-  assert.equal(await filters.getAttribute('aria-expanded'),'false');
-  assert.equal(await blue.getByText('Blue pressing',{exact:true}).isVisible(),true);
-  assert.equal(await blue.locator('.phone-copy-meta').isVisible(),false);
+  const options = page.locator('.list-options-button');
+  await showCovers(page);
+  assert.equal(await options.innerText(),'Options\n2\n, 2 changed');
+  assert.equal(await options.getAttribute('aria-expanded'),'false');
+  assert.equal(await blue.getByText(/Blue pressing/).filter({visible:true}).first().isVisible(),true);
   assert.equal(await blue.getByLabel('No artwork',{exact:true}).isVisible(),true);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(process.env.RELICRAT_SCREENSHOTS){
@@ -84,22 +79,21 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   await blue.tap();
   await page.getByRole('heading',{name:'Mira Vale \u2014 '+longTitle,exact:true}).waitFor();
   await page.getByRole('button',{name:'Back',exact:true}).tap();
-  await page.getByText('Page 2',{exact:true}).waitFor();
   await page.waitForFunction(id=>document.activeElement?.id===id,'copy-row-'+variants[0].id);
   assert.equal(await page.getByRole('searchbox').inputValue(),prefix);
-  await page.getByText('Title A–Z',{exact:true}).filter({visible:true}).first().waitFor();
-
-  await filters.tap();
-  await chooseLocation(page.getByLabel('Storage location',{exact:true}),shelf.id,'filter locations');
-  await page.getByRole('button',{name:'Filters (2)',exact:true}).tap();
-  await page.getByRole('status').filter({hasText:'1 copy'}).waitFor();
-  await page.getByText(shelf.name,{exact:true}).filter({visible:true}).first().waitFor();
+  await openOptions(page);
+  assert.equal(await page.getByLabel('Sort by').inputValue(),'title');
+  await chooseLocation(page.getByLabel('Place',{exact:true}),shelf.id,'filter locations');
+  await closeOptions(page);
+  await page.getByText('End of the list. 1 item.',{exact:true}).waitFor();
   await page.getByRole('searchbox').fill('No synthetic match');
-  await page.getByRole('button',{name:'Search',exact:true}).tap();
-  await page.getByRole('heading',{name:'No matching copies'}).waitFor();
+  await pressSearch(page);
+  await page.getByRole('heading',{name:'Nothing matches'}).waitFor();
   await page.getByRole('button',{name:'Clear search',exact:true}).tap();
   await blue.waitFor();
-  await page.getByRole('button',{name:'Clear storage filter',exact:true}).tap();
+  await openOptions(page);
+  await page.getByLabel('Place',{exact:true}).selectOption('');
+  await closeOptions(page);
 
   await page.setViewportSize({width:1440,height:1050});
   const add=addControl(page);
@@ -111,7 +105,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   const searchBox=await page.locator('#query').boundingBox(),storageBox=await page.locator('#collection-storage-filter').boundingBox(),modeBox=await page.locator('#collection-browse-view').boundingBox();
   assert.ok(searchBox.y<modeBox.y&&storageBox.y<modeBox.y);
   assert.ok(searchBox.x<storageBox.x);
-  await page.getByLabel('Browse view').selectOption('groups');
+  await chooseView(page,'groups');
   assert.equal(await page.getByLabel('Sort copies').count(),0);
   await page.locator('.collection-group-toggle').filter({hasText:'Mira Vale'}).click();
   await page.locator('.collection-group-members .copy-row').first().waitFor();
@@ -119,15 +113,15 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   assert.ok(groupReads.every(url=>!url.searchParams.has('sort')),'Hidden sort never enters group or member queries');
   if(process.env.RELICRAT_SCREENSHOTS)await page.screenshot({path:process.env.RELICRAT_SCREENSHOTS+'/grouped-desktop.png'});
   await page.setViewportSize({width:390,height:844});
-  await page.getByRole('button',{name:'Filters',exact:true}).tap();
-  assert.equal(await page.getByLabel('Browse view').inputValue(),'groups');
-  assert.equal(await page.getByLabel('Sort copies').count(),0);
+  await openOptions(page);
+  assert.equal(await page.getByLabel('Group by').inputValue(),'groups');
   await page.setViewportSize({width:1440,height:1050});
-  await page.getByLabel('Browse view').selectOption('copies');
+  await chooseView(page,'copies');
   assert.equal(await page.getByLabel('Sort copies').inputValue(),'title');
   await page.getByLabel('Sort copies').selectOption('artist');
   await page.setViewportSize({width:390,height:844});
-  assert.equal(await page.getByLabel('Sort copies').inputValue(),'artist');
+  await openOptions(page);
+  assert.equal(await page.getByLabel('Sort by').inputValue(),'artist');
   await page.setViewportSize({width:1440,height:1050});
   await rows.first().filter({hasText:'Mira Vale'}).waitFor();
   await page.getByRole('button',{name:'List',exact:true}).click();
@@ -135,7 +129,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   if(process.env.RELICRAT_SCREENSHOTS)
     await page.screenshot({path:process.env.RELICRAT_SCREENSHOTS+'/sorted-list-desktop.png'});
   await page.getByRole('navigation',{name:'Collections'}).getByRole('button',{name:'All items',exact:true}).click();
-  await page.getByLabel('Browse view').selectOption('groups');
+  await chooseView(page,'groups');
   assert.equal(await page.getByRole('group',{name:'Collection view',exact:true}).count(),0);
   assert.deepEqual(errors,[]);
 });
@@ -158,22 +152,21 @@ for (const width of [1440, 390]) test(`All items groups ignore Covers, and long 
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await page.goto(base);
   await nav.getByRole('button', { name: 'Albums', exact: true }).click();
-  await page.getByRole('button', { name: 'Covers', exact: true }).click();
+  await showCovers(page);
   assert.match(await page.locator('.inventory-results').getAttribute('class'), /bricks/);
   if (width < 760) await back.click();
   await nav.getByRole('button', { name: 'All items', exact: true }).click();
-  if (width < 760) await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  await page.getByLabel('Browse view', { exact: true }).selectOption('groups');
-  const group = page.locator('.collection-group-toggle').first();
-  await group.waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Covers', exact: true }).count(), 0);
-  assert.equal(await group.evaluate(row => getComputedStyle(row.closest('.inventory-list')).display), 'block');
   if (width >= 760) {
+    await chooseView(page,'groups');
+    const group = page.locator('.collection-group-toggle').first();
+    await group.waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Covers', exact: true }).count(), 0);
+    assert.equal(await group.evaluate(row => getComputedStyle(row.closest('.inventory-list')).display), 'block');
     const [search, storage] = await Promise.all(['#query', '#collection-storage-filter'].map(id => page.locator(id).boundingBox()));
     assert.ok(Math.abs(search.y-storage.y) < .5, `Search ${search.y} is level with storage ${storage.y}`);
   }
   // Covers is only set aside there, not forgotten.
-  await page.getByLabel('Browse view', { exact: true }).selectOption('copies');
+  if (width >= 760) await chooseView(page,'copies'); else await openOptions(page);
   assert.equal(await page.getByRole('button', { name: 'Covers', exact: true }).getAttribute('aria-pressed'), 'true');
 
   await page.goto(base+'/?location='+place.id);

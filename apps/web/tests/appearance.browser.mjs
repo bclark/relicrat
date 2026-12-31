@@ -1,4 +1,4 @@
-import {addControl,leaveTask,mainTab,moreTab,openOver,chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
+import {addControl,leaveTask,mainTab,moreTab,openOver,chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup,pressSearch,startMoving,sortBy,filterPlace,showCovers} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -62,13 +62,11 @@ for(const width of [1440,390]){
   const title=`Synthetic themed ${width}`;
   for(let n=0;n<25;n++)await post('inventory',{title:`${title} ${String(n).padStart(2,'0')}`,collection_type:'other'});
   await page.goto(base);await chooseCollection(page,'other');
-  if(width<760)await button(page,'Filters').click();
-  await page.getByLabel('Sort copies',{exact:true}).selectOption('title');
-  await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');
-  await page.getByRole('searchbox').fill(title);await button(page,'Search').click();await button(page,'Covers').click();await button(page,'Next').click();
-  await page.locator('.copy-row').filter({hasText:title+' 24'}).waitFor();await page.waitForFunction(()=>document.querySelectorAll('.copy-row').length===5);
-  const seen=()=>page.evaluate(()=>[document.querySelector('#collection-title').textContent,...['#query','#collection-storage-filter','#copy-sort'].map(id=>document.querySelector(id).value),
-   document.querySelector('.inventory-results').className,document.querySelector('.collection .pagination span').textContent,...[...document.querySelectorAll('.copy-row')].map(row=>row.id)]);
+  const phone=width<760;await sortBy(page,'title');await filterPlace(page,'unassigned');
+  await page.getByRole('searchbox').fill(title);await pressSearch(page);await showCovers(page);if(!phone)await button(page,'Next').click();
+  await page.locator('.copy-row').filter({hasText:title+' 24'}).waitFor();await page.waitForFunction(count=>document.querySelectorAll('.copy-row').length===count,phone?25:5);
+  const seen=()=>page.evaluate(()=>[document.querySelector('#collection-title').textContent,...['#query','#collection-storage-filter','#copy-sort'].map(id=>document.querySelector(id)?.value),document.querySelector('.list-options-button')?.textContent,
+   document.querySelector('.inventory-results').className,document.querySelector('.collection .pagination span')?.textContent,...[...document.querySelectorAll('.copy-row')].map(row=>row.id)]);
   const before=await seen(),plain=await color();let listReads=0,writes=0;
   page.on('request',request=>{if(request.url().includes('/inventory?'))listReads++;if(request.method()==='POST'&&request.url().endsWith('/api/v1/appearance'))writes++;});
 
@@ -83,6 +81,8 @@ for(const width of [1440,390]){
   await shot('appearance-preview');
   await resize(width<760?1440:390);assert.deepEqual(await headings(page),['Appearance']);assert.deepEqual(await tabStops(page),['appearance','header']);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await resize(width);
+  // A phone's list and a wide window's page are read apart, so only the change of width may have read one.
+  await page.waitForTimeout(300);listReads=0;
 
   // Closing after Preview is what used to leave its message on every other screen.
   await button(page,'Back').click();await opener();await quiet();assert.equal(await color(),plain);assert.deepEqual(await seen(),before);await shot('appearance-closed');
@@ -190,10 +190,10 @@ for(const width of [1440,390]){
  test(`Appearance returns to an open move review, Import and Manage collections at ${width}px`,async t=>{
   const {page,post,dialogs,control,openAppearance,opener,resize,quiet}=await appPage(t,width);
   const title=`Synthetic reviewed ${width} ${Date.now()}`,box=await post('storage-locations',{name:title+' box'}),copy=await post('inventory',{title,collection_type:'other'});
-  await page.goto(base);await chooseCollection(page,'other');await page.getByRole('searchbox').fill(title);await button(page,'Search').click();await page.locator(`#copy-row-${copy.id}`).waitFor();
-  await page.getByRole('status').filter({hasText:/^1 copy/}).waitFor();
+  await page.goto(base);await chooseCollection(page,'other');await page.getByRole('searchbox').fill(title);await pressSearch(page);await page.locator(`#copy-row-${copy.id}`).waitFor();
+  await page.getByRole('status').filter({hasText:/^1 item/}).waitFor();
   // The phone review sheet is modal, so a panel can only open over it from a wider page.
-  await resize(1440);await button(page,'Select copies to move').click();await button(page,'Select all copies on this page').click();
+  await resize(1440);await startMoving(page);await button(page,'Select all copies on this page').click();
   await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),box.id);await button(page,'Review move').click();
   const tick=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});await tick.check();
   await openAppearance();await resize(width);await openDisclosure(page,'Import or export a theme');

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {closeSignOutFailed,mainTab,moreTab,chooseCollection,chooseLocation,openDisclosure,skipSetup,openMove,openAddPhoto,openMore} from './journey-test-helpers.mjs';
+import {closeSignOutFailed,mainTab,moreTab,chooseCollection,chooseLocation,openDisclosure,skipSetup,openMove,openAddPhoto,openMore,pressSearch,chooseView} from './journey-test-helpers.mjs';
 import {add,assertUnclear} from './item-intake-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.collection-sidebar [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
 async function create(context,data){const r=await context.request.post(base+'/api/v1/inventory',{data,headers:{Origin:base}});assert.equal(r.status(),201,await r.text());return r.json();}
-async function open(page,type,title,name=new RegExp('^Open .*'+title)){await chooseCollection(page,type);if(!(await page.getByLabel('Browse view',{exact:true}).isVisible()))await page.getByRole('button',{name:/^Filters(?: \(\d+\))?$/,exact:true}).click();await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.locator('#query').fill(title);await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();}
+async function open(page,type,title,name=new RegExp('^Open .*'+title)){await chooseCollection(page,type);await chooseView(page,'copies');await page.locator('#query').fill(title);await pressSearch(page);await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();}
 async function editDetails(page,name='Edit details'){
  // Opening schedules autofocus on the first input; fill must not race that focus change.
  await page.waitForFunction(()=>{const input=document.querySelector('.copy-details-form form input');return input&&!input.matches(':disabled');});
@@ -372,7 +372,7 @@ for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'
    await intact();
    if(!held&&itemState==='an unclear save'){
     // The link goes to the unclear item instead of leaving, and the copy's draft is still there.
-    assert.equal(await page.locator('.item-intake').isVisible(),true);await chooseCollection(page,'other');await page.locator('#query').fill(title);await button(page,'Search').click();await button(page,`Open ${title}`).click();
+    assert.equal(await page.locator('.item-intake').isVisible(),true);await chooseCollection(page,'other');await page.locator('#query').fill(title);await pressSearch(page);await button(page,`Open ${title}`).click();
    }
    await warned();await intact();
   }

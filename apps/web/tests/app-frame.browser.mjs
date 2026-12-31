@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {after,before,test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {chooseLocation,mainTab,moreTab,screenBack} from './journey-test-helpers.mjs';
+import {chooseLocation,mainTab,moreTab,screenBack,startMoving} from './journey-test-helpers.mjs';
 import {base,client,enlarge,launch,password,seed} from './frame-fixture.mjs';
 let browser,things;
 before(async()=>{browser=await launch();things=await seed(browser);});
@@ -83,7 +83,7 @@ for(const viewport of [phoneSize,{width:1440,height:900}])test(`More holds what 
  // Nothing covers the menu, and it fits in the window.
  for(const item of await menu.getByRole('button').all())assert.ok(await item.evaluate(node=>{const box=node.getBoundingClientRect(),top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);return box.top>=0&&box.bottom<=innerHeight&&node.contains(top);}));
  await page.keyboard.press('Escape');assert.equal(await menu.isVisible(),false);assert.equal(await more.evaluate(node=>node===document.activeElement),true);
- await more.click();await page.locator('#collection-title').click();assert.equal(await menu.isVisible(),false);
+ await more.click();await (viewport.width<760?page.locator('.list-chip-bar').click({position:{x:4,y:4}}):page.locator('#collection-title').click());assert.equal(await menu.isVisible(),false);
  await more.click();await page.waitForTimeout(400);await page.goBack();await menu.waitFor({state:'hidden'});await at(page,list);
  for(const [name,address] of [['Appearance','/?screen=appearance'],['Manage collections','/?screen=manage']]){await more.click();await button(page,name).click();await at(page,address);await screenBack(page).click();await at(page,list);}
  await more.click();await button(page,'Collection tools and imports').click();await button(page,'Import CSV').click();await at(page,'/?screen=import');await screenBack(page).click();await at(page,list);
@@ -213,7 +213,7 @@ async function readable(page,where){
 // More closes when the message opens, so it and its entry are not counted.
 const entry=page=>page.evaluate(()=>{const {index,layers}=history.state.relicrat,kept=layers.filter(name=>name!=='menu');return {index:index-(layers.length-kept.length),layers:kept,address:location.search};});
 async function openReview(page,go){
- await go('/?screen=items&collection=comic&show=copies');await button(page,'Select copies to move').click();await page.locator('.selectable-copy input[type=checkbox]').first().check();
+ await go('/?screen=items&collection=comic&show=copies');await startMoving(page);await page.locator('.selectable-copy input[type=checkbox]').first().check();
  await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),things.shelf.id);
  const review=page.locator('.move-review'),confirm=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});
  return {review,confirm,open:async()=>{await button(page,'Review move').click();await confirm.check();}};
@@ -319,10 +319,10 @@ for(const way of ['Back','its own control'])test(`a contents check closed with $
 });
 for(const way of ['Back','Cancel selection'])test(`choosing copies to move is left with ${way} by the same rules`,async t=>{
  const {page,go,dialogs,get}=await start(t,{width:900,height:1000}),leave=()=>way==='Back'?screenBack(page):button(page,'Cancel selection'),list='/?screen=items&collection=comic&show=copies';
- const choose=async()=>{await button(page,'Select copies to move').click();await page.locator('.selectable-copy input[type=checkbox]').first().check();await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();};
+ const choose=async()=>{await startMoving(page);await page.locator('.selectable-copy input[type=checkbox]').first().check();await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();};
  // On a phone, a chosen copy is given up without a question, as Cancel selection does.
  await page.setViewportSize(phoneSize);await go(list);await choose();assert.equal(await bar(page).isVisible(),false);
- await leave().click();await button(page,'Select copies to move').waitFor();assert.deepEqual(dialogs,[]);assert.equal(await bar(page).isVisible(),true);
+ await leave().click();await page.locator('.list-options-button:focus').waitFor();assert.deepEqual(dialogs,[]);assert.equal(await bar(page).isVisible(),true);
  // A wider window keeps the bar beside the review, so both controls can be pressed there.
  await page.setViewportSize({width:900,height:1000});await choose();const copy=(await page.locator('.selectable-copy .copy-row').first().getAttribute('id')).replace('copy-row-','');
  await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),things.shelf.id);await button(page,'Review move').click();await page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true}).check();

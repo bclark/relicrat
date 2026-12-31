@@ -1163,7 +1163,7 @@ h3 {
  .move-review-selection { display:block; }
  .move-review-selection h3 { margin:0 0 12px; }
  .move-review-selection .copy-columns { display:none; }
- .collection-journey .move-review-selection .copy-row { grid-template-columns:minmax(0,1fr) fit-content(50%); }
+ .collection-journey .inventory-results .move-review-selection .copy-row { grid-template-columns:minmax(0,1fr); gap:4px; }
  .collection-journey .move-review-selection .copy-edition { display:none; }
 }
 @media(max-width:760px) {
@@ -1276,7 +1276,7 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
 /* Item lists (RAT-36): bigger photos and place labels at every width, and the phone's search, collections and options. */
 .heard-only { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .copy-thumbnail { width:72px; height:72px; }
-@media(min-width:761px) and (max-width:1279px) { .inventory-results.list .copy-row { grid-template-columns:minmax(0,1.8fr) minmax(0,.7fr) minmax(0,.9fr); } }
+@media(min-width:761px) and (max-width:1279px) { :is(.copy-columns,.inventory-results.list .copy-row) { grid-template-columns:minmax(0,1.8fr) minmax(0,.7fr) minmax(0,.9fr); } }
 .collection-journey .copy-identity,
 .collection-journey .inventory-results .copy-row .copy-identity { grid-template-columns:72px minmax(0,1fr); }
 .collection-journey .inventory-results .copy-row :is(strong,small,.copy-edition,.copy-location) { white-space:normal; overflow:visible; overflow-wrap:anywhere; line-height:1.35; }
