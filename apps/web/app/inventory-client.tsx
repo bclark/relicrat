@@ -717,7 +717,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
         {opening?.error&&listShown&&<p role="alert" className="error">Could not open this location. {opening.error} <a href={routeHref(opening.route)}>Try again</a> <a href="/">Open RelicRat</a></p>}
         {badAddress&&listShown&&<p role="alert" className="error">This address does not match a screen in RelicRat. Check it, or start from your collection. <a href="/">Open RelicRat</a></p>}
         <div hidden={!importing&&(!!settingsPanel||blocked&&listShown)} data-phone-home={showingPhoneHome} className={`workspace${detailOpen ? ' detail-open' : ''}${selected ? ' has-selection' : ''}`}>
-          <aside className="collection-sidebar" hidden={blocked}>{!phone&&<CollectionFilter browseLocations={()=>browseLocations()} value={locationBrowse?'locations':browseCollection} change={chooseCollection} types={types} listed={listedTypes} busy={busy} refresh={collectionVersion} />}
+          <aside className="collection-sidebar" hidden={blocked}><CollectionFilter browseLocations={()=>browseLocations()} value={locationBrowse?'locations':browseCollection} change={chooseCollection} types={types} listed={listedTypes} busy={busy} refresh={collectionVersion} />
           </aside>
           <PhoneHome headingId={phone?'collection-home-title':undefined} active={phone&&showingPhoneHome&&listShown&&!blocked} busy={busy} refresh={refresh} pressed={homeControl} openCopy={openCopy} openCollection={chooseCollection}
             search={words=>openAllItems(words,'')} seeAll={()=>openAllItems('','recent')} openUnplaced={()=>browseLocations([],true)} openCheck={openCheck} openChecks={openChecks} add={()=>startIntakeHere('')}/>

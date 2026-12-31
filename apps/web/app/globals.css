@@ -1029,6 +1029,8 @@ h3 {
 .management-list h2 { font-size:1.2rem; margin:0 0 6px; }
 .management-list p { font-size:.9rem; color:var(--muted); margin:0; }
 .management-list button { flex-shrink:0; }
+.management-row-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+@media(max-width:760px) { .management-row-actions { width:100%; } }
 .management-pages,.management-actions { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin:24px 0; }
 .management-pages { font-size:.875rem; }
 .management-split { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,.9fr); gap:32px; align-items:start; }
@@ -1291,6 +1293,8 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .home-arrivals { display:flex; align-items:flex-start; gap:12px; margin:0 -16px; padding:0 16px 8px; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; scroll-padding-inline:16px; scrollbar-width:thin; scrollbar-color:var(--rule) transparent; }
  .home-arrivals>* { flex:0 0 8.25rem; max-width:80vw; min-width:0; }
  .phone-home .home-card { display:block; width:100%; min-height:12.5rem; padding:0; border:0; background:none; color:var(--ink); font-size:1rem; line-height:1.35; text-align:left; }
+ /* Room for a name of three lines until the names are known. */
+ .home-arrivals>.home-card { min-height:14rem; }
  .phone-home .home-card:hover:not(:disabled) strong { text-decoration:underline; }
  .phone-home .home-card:focus-visible { outline-offset:-3px; }
  .home-card>:is(strong,small) { display:block; padding-inline:4px; overflow-wrap:anywhere; }
@@ -1300,9 +1304,16 @@ html { scroll-padding:calc(var(--frame-top,0px) + 8px) 0 calc(var(--frame-bottom
  .home-tasks { margin:0; padding:0; list-style:none; background:var(--paper); border:1px solid var(--rule); border-radius:var(--panel-radius); }
  .home-tasks li { padding:4px; }
  .home-tasks li+li { border-top:1px solid var(--rule); }
- .phone-home .home-tasks button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:52px; padding:8px 12px; border:0; background:none; font-size:1rem; text-align:left; }
- .home-tasks button>span { min-width:0; overflow-wrap:anywhere; }
- .home-tasks button::after { content:""; flex:none; width:9px; height:9px; margin-right:4px; border-top:2px solid var(--muted); border-right:2px solid var(--muted); transform:rotate(45deg); }
+ .phone-home .home-row { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:52px; padding:8px 12px; border:0; background:none; font-size:1rem; text-align:left; }
+ .home-row>span { min-width:0; overflow-wrap:anywhere; }
+ .home-row::after { content:""; flex:none; width:9px; height:9px; margin-right:4px; border-top:2px solid var(--muted); border-right:2px solid var(--muted); transform:rotate(45deg); }
+ .home-tasks .error { margin:0; border:0; }
+ .home-tasks p:not(.error,.home-quiet) { margin:0; padding:14px 12px; }
+ .home-bar { display:block; min-height:52px; background:var(--soft); border-radius:var(--radius); }
+ /* The space a late part has is that of the largest thing it may come to say. */
+ .home-late { display:grid; }
+ .home-late>* { grid-area:1/1; min-width:0; }
+ .home-late>[data-seen=false] { visibility:hidden; }
  .home-collections { margin:0; padding:0; list-style:none; }
  .home-collections li { padding-block:4px; border-bottom:1px solid var(--rule); }
  .phone-home .home-collections button { display:flex; align-items:center; gap:14px; width:100%; min-height:64px; padding:4px 0; border:0; background:none; font-size:1.0625rem; text-align:left; }

@@ -1740,9 +1740,9 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   ]}):route.fallback());
   await page.reload();
   const nav = page.getByRole('navigation',{name:'Collections',exact:true});
-  await nav.getByRole('button',{name:custom.name,exact:true}).waitFor();
+  await nav.getByRole('button',{name:custom.name+', 1 item',exact:true}).waitFor();
   // Only collections that hold items, and one field that searches all of them.
-  assert.deepEqual(await nav.getByRole('button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Albums','Comics',custom.name]);
+  assert.deepEqual(await nav.getByRole('button').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label'))),['Albums, 2 items','Comics, 1 item',custom.name+', 1 item']);
   assert.equal(await page.getByRole('searchbox',{name:'Search all items',exact:true}).count(),1);
   assert.equal(await page.getByRole('combobox').count(),0);
   assert.equal(await page.getByRole('form',{name:'Add an item'}).count(),0);
@@ -1752,7 +1752,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
     await page.screenshot({path:dir+'/'+name+'.png'});
   };
   await capture('phone-home');
-  await nav.getByRole('button',{name:'Albums',exact:true}).tap();
+  await nav.getByRole('button',{name:'Albums, 2 items',exact:true}).tap();
   const row=page.getByRole('button',{name:'Open Mira Vale — Harbor Signals',exact:true});
   await row.waitFor();
   assert.ok((await row.boundingBox()).y<500);
@@ -1785,7 +1785,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.setViewportSize({width:320,height:800});
-  await nav.getByRole('button',{name:custom.name,exact:true}).tap();
+  await nav.getByRole('button',{name:custom.name+', 1 item',exact:true}).tap();
   await page.getByRole('button',{name:'Open Moon Scout',exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await capture('phone-custom-320');

@@ -61,9 +61,8 @@ test('Home shows its parts in order, from real items, and hides empty collection
  assert.equal(await cards.nth(2).locator('.home-photo').innerText(),'No photo');
  // Counts are the server's own, and only collections with items are listed.
  const groups=await get('collection-groups?split_custom=true&limit=100'),rows=section(page,'Collections').getByRole('button');
- assert.deepEqual(await rows.evaluateAll(all=>all.map(row=>[row.getAttribute('aria-label'),row.querySelector('.home-count').textContent])),groups.map(row=>[row.label,String(row.copy_count)]));
- assert.ok(groups.length&&!groups.some(row=>row.label==='Movies'));assert.equal(await button(page,'Movies').count(),0);
- assert.match(await page.locator('.home-collections [data-collection=comic]').getAttribute('aria-description'),/^\d+ items?$/);
+ assert.deepEqual(await rows.evaluateAll(all=>all.map(row=>[row.getAttribute('aria-label'),row.querySelector('.home-count').textContent])),groups.map(row=>[`${row.label}, ${row.copy_count} item${row.copy_count===1?'':'s'}`,String(row.copy_count)]));
+ assert.ok(groups.length&&!groups.some(row=>row.label==='Movies'));assert.equal(await page.locator('.phone-home').getByRole('button',{name:/^Movies/}).count(),0);
  assert.equal(await page.locator('.home-collections [data-collection=comic] img').count(),1,'found further back than the new arrivals');
  // An empty one is in Manage collections.
  await mainTab(page,'More').click();await button(page,'Manage collections').click();await page.locator('.management-list').getByRole('heading',{name:'Movies',exact:true}).waitFor();
@@ -126,18 +125,109 @@ test('each part loads and fails on its own, and a failed count is never nothing'
  assert.equal(await page.locator('.home-empty').count(),0);assert.equal(await page.locator('.phone-home').getByText(/\b0\b/).count(),0);
  for(const name of [...failing]){
   failing.delete(name);await alert(name).getByRole('button',{name:'Try again',exact:true}).click();await alert(name).waitFor({state:'detached'});
-  assert.equal(await page.evaluate(()=>document.activeElement.tagName),'H2','focus stays in the part');for(const other of failing)assert.equal(await alert(other).count(),1,`${other} still says so`);
+  assert.equal(await page.evaluate(()=>document.activeElement.tagName),'H2','focus stays in the part');for(const other of failing)await alert(other).waitFor();
  }
  await page.locator('.home-card strong').first().waitFor();await page.locator('.home-tasks button').nth(1).waitFor();await page.locator('.home-collections button').first().waitFor();
- // One slow part does not hold the others, and says it is loading.
+ // One slow part does not hold the others for long, and says it is loading.
  let release;const slow=new Promise(resolve=>{release=resolve;});await page.unrouteAll();
  await page.route(reads.unplaced,async route=>{await slow;return route.fallback();});await page.route(reads.checks,route=>route.fulfill(json([])));
  await page.reload();await page.locator('.home-card strong').first().waitFor();await page.locator('.home-collections button').first().waitFor();
- await section(page,'To sort out').getByRole('status').filter({hasText:'Loading what to sort out…'}).waitFor();
+ await section(page,'To sort out').getByRole('status').filter({hasText:'Counting items without a place…'}).waitFor();
  const top=()=>page.locator('.home-collections').evaluate(node=>node.getBoundingClientRect().top+scrollY),held=await top();release();await page.getByRole('button',{name:/no place yet$/}).waitFor();
- assert.ok(Math.abs(await top()-held)<16,'the space was kept');
+ assert.equal(await top(),held,'the space was kept');
  // An answer that is not a count is a failure.
  await page.unrouteAll();await answer('unplaced',{locations:{},totals:{},unassigned:null});await answer('checks',[]);await page.reload();await alert('unplaced').waitFor();
+});
+
+// Each read answers, fails, or answers late. Nothing from one of the two is not an empty collection.
+test('only two answers of nothing make an empty collection',async t=>{
+ const states=['empty','failed','slow'];
+ await Promise.all(states.flatMap(arrivals=>states.map(async groups=>{
+  const {page,answer}=await phone(t),name=`arrivals ${arrivals}, collections ${groups}`,wait={};
+  await answer('unplaced',{locations:{},totals:{},unassigned:0});await answer('checks',[]);
+  for(const [read,state] of [['arrivals',arrivals],['groups',groups]]){
+   const late=new Promise(resolve=>{wait[read]=resolve;});
+   await page.route(reads[read],async route=>{if(state==='slow')await late;return route.fulfill(state==='failed'?outage:json([]));});
+  }
+  await page.goto(base);await page.locator('.phone-home h2,.home-empty').first().waitFor();
+  const empty=page.locator('.home-empty'),alert=text=>page.getByRole('alert').filter({hasText:text}),loading=text=>page.getByRole('status').filter({hasText:text});
+  const told=async(state,part,failure,busy)=>{if(state==='failed')await alert(failure).waitFor();else if(state==='slow')await loading(busy).waitFor();};
+  if(arrivals==='empty'&&groups==='empty'){await empty.waitFor();return;}
+  // Longer than one slow part may hold back the rest.
+  await page.waitForTimeout(1400);assert.equal(await empty.count(),0,name);
+  await told(arrivals,'arrivals','New arrivals could not be loaded.','Loading new arrivals…');await told(groups,'groups','Collections could not be loaded.','Loading collections…');
+  assert.equal(await page.locator('.phone-home').getByText(/no items/i).count(),0,name);
+  wait.arrivals();wait.groups();
+  if(arrivals==='failed'||groups==='failed'){await page.waitForTimeout(300);assert.equal(await empty.count(),0,name+', once both are known');}
+  else await empty.waitFor();
+ })));
+});
+
+// Every control that has been on screen, by what it says, and each time one was somewhere else in a later frame.
+const watch=(page,text)=>page.addInitScript(size=>{
+ const seen=new Map();window.moved=[];
+ // The test's own text size is not there from the very first frame.
+ const frame=()=>{if(getComputedStyle(document.documentElement).fontSize===size)for(const control of document.querySelectorAll('.phone-home button')){
+  const box=control.getBoundingClientRect();if(!box.width||!control.checkVisibility({visibilityProperty:true}))continue;
+  const name=control.getAttribute('aria-label')||control.innerText,top=box.top+scrollY,before=seen.get(name);
+  if(before!==undefined&&Math.abs(top-before)>1)window.moved.push(`${name.slice(0,40)}: ${Math.round(before)} to ${Math.round(top)}`);
+  seen.set(name,top);
+ }requestAnimationFrame(frame);};
+ requestAnimationFrame(frame);
+},`${16*text/100}px`);
+const answers={
+ many:{arrivals:[1,2,3].map(n=>copy(n,{title:`${long} ${n}`})),unplaced:12,checks:[1,2,3].map(n=>place(n,`${long} ${n}`)),groups:[group('Albums',2,'record'),group('Other finds',9)]},
+ nothing:{arrivals:[],unplaced:0,checks:[],groups:[]},
+};
+for(const text of [100,150])for(const width of [320,412])test(`a late answer moves nothing that is already on screen at ${width}px, ${text}% text`,async t=>{
+ const cases=Object.keys(reads).flatMap(slow=>[300,1700].flatMap(delay=>['many','nothing','failed'].map(end=>({slow,delay,end}))));
+ // So many pages get a browser of their own, which ends with them.
+ const problems=[],own=await launch();t.after(()=>own.close());
+ const first=await own.newContext();await client(first);const signedIn=await first.storageState();
+ const run=async({slow,delay,end})=>{
+  const context=await own.newContext({viewport:{width,height:915},storageState:signedIn});const page=await context.newPage(),name=`${slow} ${end} after ${delay}ms`;
+  await page.addInitScript(size=>{const apply=()=>{document.documentElement.style.fontSize=size+'%';};if(document.documentElement)apply();document.addEventListener('DOMContentLoaded',apply);},text);await watch(page,text);
+  const body=(read,from)=>json(read==='unplaced'?{locations:{},totals:{},unassigned:from.unplaced}:from[read]);
+  for(const read of Object.keys(reads))await page.route(reads[read],async route=>{
+   if(read!==slow)return route.fulfill(body(read,answers.many));
+   await new Promise(resolve=>setTimeout(resolve,delay));return route.fulfill(end==='failed'?outage:body(read,answers[end]));
+  });
+  await page.route(url=>url.pathname.endsWith('/v1/inventory')&&!reads.arrivals(url),route=>route.fulfill(json([])));
+  await page.goto(base);await page.locator('.phone-home button').first().waitFor();await page.waitForTimeout(delay+600);
+  for(const problem of await page.evaluate(()=>window.moved))problems.push(`${name}: ${problem}`);
+  if(delay>1000&&await page.locator('.phone-home .home-late').count()!==(slow==='groups'?0:1))problems.push(name+': did not keep its space');
+  assert.equal(await page.locator('.home-empty').count(),0,name);
+  if(!(slow==='groups'&&end!=='many'))await page.locator('.home-collections button').first().waitFor();
+  await context.close();
+ };
+ for(let n=0;n<cases.length;n+=8)await Promise.all(cases.slice(n,n+8).map(run));
+ assert.deepEqual(problems,[]);
+});
+
+test('what came late is shown when asked for, and focus stays in its part',async t=>{
+ const {page,answer}=await phone(t);for(const read of ['unplaced','groups'])await answer(read,read==='groups'?answers.many.groups:{locations:{},totals:{},unassigned:0});
+ for(const read of ['arrivals','checks'])await page.route(reads[read],async route=>{await new Promise(resolve=>setTimeout(resolve,1500));return route.fulfill(json(answers.many[read]));});
+ await page.goto(base);
+ for(const [part,name,rows,title] of [['New arrivals','Show new arrivals','.home-card strong','home-arrivals-title'],['To sort out','Show places to look at','.home-tasks .home-row','home-sort-title']]){
+  await section(page,part).getByRole('button',{name,exact:true}).click();await section(page,part).locator(rows).nth(2).waitFor();assert.equal(await page.evaluate(()=>document.activeElement.id),title);
+ }
+ // The next visit starts afresh.
+ await mainTab(page,'Items').click();await page.goBack();await at(page,'/');await page.locator('.home-card strong').first().waitFor();assert.equal(await page.locator('.home-late').count(),0);
+});
+
+test('turning the phone while sign-in loads reads nothing more',async t=>{
+ for(const [from,to] of [[900,412],[412,900]]){
+  const {page,context}=await phone(t,{width:from});await page.goto(base);await page.waitForLoadState('networkidle');
+  let release;const late=new Promise(resolve=>{release=resolve;});await page.route('**/login',async route=>{await late;return route.continue();});
+  const asked=[];await context.clearCookies();
+  const loading=page.waitForRequest('**/login');await mainTab(page,'More').click();await button(page,'Sign out').click();await loading;
+  page.on('request',request=>{if(request.url().includes('/api/'))asked.push(new URL(request.url()).pathname+new URL(request.url()).search);});
+  // The page turns at once, but this call answers only when the load has ended.
+  const turned=page.setViewportSize({width:to,height:915});await page.waitForTimeout(500);
+  // The list behind both widths has always read again on a turn. Home and the collection rail do not.
+  assert.deepEqual(asked.filter(path=>/custom-collections|copy-counts|audits\/open|sort=recent|split_custom=true&limit=100/.test(path)),[],`${from} to ${to}`);
+  release();await turned;await page.getByLabel('Owner password').waitFor();
+ }
 });
 
 test('nothing, one and many things in each part',async t=>{
@@ -146,7 +236,7 @@ test('nothing, one and many things in each part',async t=>{
  const asked=[];await answer('groups',url=>{const offset=+url.searchParams.get('offset');asked.push(offset);return json(state.groups.slice(offset,offset+100));});
  const covers=[];await page.route(url=>url.pathname.endsWith('/v1/inventory')&&!reads.arrivals(url),route=>{covers.push(route.request().url());return route.fulfill(json([]));});
  const open=async()=>{asked.length=covers.length=0;await page.goto(base);await page.waitForLoadState('networkidle');};
- await open();assert.equal(await page.locator('.home-card').count(),1);assert.equal(await section(page,'To sort out').count(),0);assert.equal(await page.locator('.home-collections [data-collection=other]').getAttribute('aria-description'),'1 item');
+ await open();assert.equal(await page.locator('.home-card').count(),1);assert.equal(await section(page,'To sort out').count(),0);assert.equal(await page.getByRole('button',{name:'Other finds, 1 item',exact:true}).count(),1);
  state.unplaced=1;state.checks=[place(1,'Synthetic tray',1)];await open();
  assert.deepEqual(await page.locator('.home-tasks button').allInnerTexts(),['1 item has no place yet','Synthetic tray has 1 thing to look at']);
  // Four places: three of them, and the way to the rest.

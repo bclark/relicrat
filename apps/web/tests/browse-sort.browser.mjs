@@ -42,7 +42,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   page.on('request',request=>{const url=new URL(request.url());if(url.pathname.endsWith('/collection-groups')||url.searchParams.has('group'))groupReads.push(url);});
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base);
-  await page.getByRole('navigation',{name:'Collections'}).getByRole('button',{name:'Albums',exact:true}).tap();
+  await chooseCollection(page,'record');
   assert.equal(await page.getByRole('searchbox').getAttribute('placeholder'),'Title, artist, studio or barcode');
   for(const label of await page.locator('label[for="query"]').all())assert.equal(await label.isVisible(),true);
   await page.getByRole('searchbox',{name:'Find a copy by title, artist, studio or barcode',exact:true}).fill(prefix);
@@ -157,7 +157,7 @@ for (const width of [1440, 390]) test(`All items groups ignore Covers, and long 
   const nav = page.getByRole('navigation', { name: 'Collections', exact: true });
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await page.goto(base);
-  await nav.getByRole('button', { name: 'Albums', exact: true }).click();
+  await chooseCollection(page, 'record');
   await page.getByRole('button', { name: 'Covers', exact: true }).click();
   assert.match(await page.locator('.inventory-results').getAttribute('class'), /bricks/);
   if (width < 760) await back.click();

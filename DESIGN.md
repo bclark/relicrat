@@ -225,9 +225,10 @@ Write for the collector, about their collection. The screen says what happened a
 - **Order.** Search, New arrivals, To sort out, Collections. The search field sits in the frame color under the top bar, and in dark themes the thin accent line goes below it. The keyboard's search key opens the ordinary search of all items; there is no button beside the field.
 - **New arrivals.** The ten newest items as cards in a row that scrolls sideways; the page itself never does. Names wrap in full. An item without a photo says No photo, and catalog artwork is named under its card. See all opens Items, newest first.
 - **To sort out.** Only things that need doing: items with no place yet, and up to three places whose contents check left something to look at, each opening that list or check. A fourth place adds See all places to look at. The section is left out only after both reads say there is nothing.
-- **Collections.** Every collection that holds items, with its count and a small photo or its first letter. Empty ones are in Manage collections.
-- **No items at all.** One sentence and Add an item, nothing else.
-- **Reads.** Each part reads again whenever Home is shown, keeps what it had until the answer comes, and fails on its own with Try again. A failed count is never shown as zero or as nothing to do, and neither is an answer of nothing from before a change.
+- **Collections.** Every collection that holds items, with its count and a small photo or its first letter. The count is part of the row's accessible name. Empty ones are in Manage collections, where every built-in collection has Browse collection.
+- **No items at all.** One sentence and Add an item, nothing else. Home says so only when new arrivals and collections have both answered with nothing; until then each part says what it is doing.
+- **Reads.** Each part reads again whenever Home is shown and fails on its own with Try again. It keeps what it had until the answer comes, unless a list was read again or something was saved since. A failed count is never shown as zero or as nothing to do.
+- **Late answers.** A part's rows appear once every part above it has answered or failed, so a late answer never moves a control that is already there. After one second a slow part no longer holds back the rest. It then keeps a space sized for everything it may still say, and longer content waits behind Show new arrivals or Show places to look at.
 
 ### Navigation
 

@@ -38,7 +38,7 @@ export async function chooseCollection(page,value){
  const phone=page.viewportSize().width<=760,top=phone?page.locator('.phone-home'):nav;
  await top.or(screenBack(page)).filter({visible:true}).first().waitFor();
  for(let step=0;step<4&&!(await top.isVisible());step++)await screenBack(page).click();
- const choice=typeof value==='object'?nav.getByRole('button',{name:value.label,exact:true}):nav.locator('[data-collection='+JSON.stringify(value)+']');
+ const choice=typeof value==='object'?nav.getByRole('button',phone?{name:value.label+', '}:{name:value.label,exact:true}):nav.locator('[data-collection='+JSON.stringify(value)+']');
  if(phone){
   await page.locator('.home-collections,.home-empty,.phone-home .error').filter({visible:true}).first().waitFor();
   // Home leaves out a collection without items. A phone turned sideways has the rail, which lists every one.

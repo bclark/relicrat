@@ -58,7 +58,7 @@ async function poll(read,done,message){
 // Longer than the module waits before it corrects the browser's position.
 const settled=page=>page.waitForTimeout(250);
 const recordsList='/?screen=items&collection=record';
-async function openRecords(it){await it.page.goto(base);await it.heading('Your collections').waitFor();await it.button('Albums').tap();await it.page.locator('.copy-row').first().waitFor();await it.at(recordsList);}
+async function openRecords(it){await it.page.goto(base);await it.heading('Your collections').waitFor();await it.button(/^Albums, \d+ items?$/).tap();await it.page.locator('.copy-row').first().waitFor();await it.at(recordsList);}
 const rows=it=>it.page.locator('.copy-row:visible');
 const stillRunning=['alert','A save is still running. Stay on this screen until it finishes.'];
 const needsReview=['alert','A save needs review. Reload this copy and inspect the saved record before opening another item.'];
@@ -259,7 +259,7 @@ test('sign-in returns to the address, never to another site, and Back after sign
  const it=await phone(t,{signedIn:false}),{page}=it,item=seed.records[4];
  const signIn=async()=>{await page.getByLabel('Owner password').fill(password);await it.button('Sign in').tap();};
  await page.goto(`${base}/?item=${item.id}`);await page.waitForURL('**/login?item='+item.id);await signIn();await page.locator('#record-title').filter({hasText:item.title}).waitFor();await it.at('/?item='+item.id);
- await page.goto(base);await it.button('Albums').tap();await it.at(recordsList);await rows(it).first().waitFor();
+ await page.goto(base);await it.button(/^Albums, \d+ items?$/).tap();await it.at(recordsList);await rows(it).first().waitFor();
  const title=await rows(it).first().locator('strong').first().innerText();
  await moreTab(it.page).tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');
  for(let i=0;i<3;i++){

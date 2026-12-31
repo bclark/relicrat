@@ -52,7 +52,7 @@ async function waitLinks(page,expected){
 }
 // A phone has no rail. Its Home lists exactly the collections that hold items.
 async function waitHome(page,expected){
-  await page.waitForFunction(want=>JSON.stringify([...document.querySelectorAll('.home-collections button')].filter(e=>e.checkVisibility()).map(e=>e.ariaLabel).sort())===want&&!document.querySelector('.home-waiting')?.checkVisibility(),JSON.stringify([...expected].sort()));
+  await page.waitForFunction(want=>JSON.stringify([...document.querySelectorAll('.home-collections button')].filter(e=>e.checkVisibility()).map(e=>e.ariaLabel.replace(/, \d+ items?$/,'')).sort())===want&&!document.querySelector('.home-waiting')?.checkVisibility(),JSON.stringify([...expected].sort()));
 }
 // Hold later navigation counts until the returned function is called.
 function holdCounts(state){
@@ -83,7 +83,7 @@ for(const width of [1440,390])test(`Other finds names the collection in navigati
   const noOldName=async()=>assert.equal(await page.getByText('Other',{exact:true}).evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).length),0);
   await page.goto(base);if(width<760)await waitHome(page,['Other finds']);else await waitLinks(page,everything);
   const navigation=page.getByRole('navigation',{name:'Collections',exact:true});
-  await navigation.getByRole('button',{name:'Other finds',exact:true}).waitFor();
+  await navigation.getByRole('button',{name:width<760?'Other finds, 1 item':'Other finds',exact:true}).waitFor();
   await noOldName();await noOverflow(page);await capture(page,`other-finds-home-${width}`);
 
   await manage(page);
