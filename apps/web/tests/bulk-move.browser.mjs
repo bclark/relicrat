@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {after,before,test} from 'node:test';
 import {chromium} from 'playwright';
-import {chooseCollection,chooseLocation} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,openDisclosure,openMore,pressSearch,startMoving,chooseView} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable synthetic stack');
@@ -43,22 +43,22 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   t.after(()=>t.diagnostic(JSON.stringify(trace.slice(-30))));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
   await page.goto(base);await chooseCollection(page,'other');
-  async function search(){await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await page.getByRole('button',{name:'Search',exact:true}).click();for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();}
+  async function search(){await page.locator('#query').fill(prefix);await pressSearch(page);for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();}
   await search();
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[0].name}`,{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   // Rows alternate their fill, so check the last-opened state on both.
   for(const copy of copies){
    const row=page.locator(`#copy-row-${copy.id}`);
-   if(copy!==copies[0]){await row.click();await page.getByRole('button',{name:'Back to collection',exact:true}).click();}
+   if(copy!==copies[0]){await row.click();await page.getByRole('button',{name:'Back',exact:true}).click();}
    assert.equal(await row.getAttribute('aria-pressed'),'true');
    const ratios=await row.evaluate(readableRatios);
    assert.ok(ratios.length>=2&&ratios.every(item=>item.ratio>=4.5),`Last-opened row stays readable: ${JSON.stringify(ratios)}`);
   }
   let capturedSelection=false;
   async function select(destination,start=true){
-   if(start){await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();}
+   if(start){await startMoving(page);await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();}
    for(const copy of copies)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
    await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),destination.id);
    if(!capturedSelection){await capture('selection');capturedSelection=true;}
@@ -95,12 +95,12 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.getByRole('button',{name:'Review move',exact:true}).click();
   await page.locator('h4:focus').waitFor();
   await page.getByRole('button',{name:'Cancel selection',exact:true}).click();
-  await page.locator('button:focus').filter({hasText:'Select copies to move'}).waitFor();
+  await page.locator('button:focus').filter({hasText:page.viewportSize().width<760?'Options':'Select items to move'}).waitFor();
   await select(boxes[1]);await confirm();
   await page.getByRole('status').filter({hasText:`Moved 2 copies to ${boxes[1].name}.`}).waitFor();
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[1].name}`,{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.reload();await chooseCollection(page,'other');await search();
   for(const copy of copies){
    const saved=await get(`inventory/${copy.id}`);assert.equal(saved.id,copy.id);assert.equal(saved.storage_location_id,boxes[1].id);
@@ -109,9 +109,9 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await page.locator(`#copy-row-${copies[0].id}`).click();
   await page.getByText(`Current location: ${boxes[1].name}`,{exact:true}).waitFor();
   const movement=page.locator('details.movement-history').filter({has:page.locator('summary').filter({hasText:/^Movement history/})});
-  await movement.locator('summary').click();
+  await openMore(page);await movement.locator('summary').click();
   assert.equal(await movement.locator('li').count(),2);
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await select(boxes[0]);
   await post(`inventory/${copies[1].id}/location`,{storage_location_id:boxes[0].id,expected_storage_revision:2});
   let submissions=0;page.on('request',r=>{if(r.url().endsWith('/move-copies')&&r.method()==='POST')submissions++;});
@@ -157,14 +157,15 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
   const rows=()=>page.locator('.collection .copy-row').evaluateAll(nodes=>nodes.map(node=>node.id.replace('copy-row-','')));
   const onPage=number=>page.locator('.pagination span').filter({hasText:new RegExp(`^Page ${number}$`)}).waitFor();
-  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} cop(y|ies)`)}).waitFor();
+  const settled=count=>page.getByRole('status').filter({hasText:new RegExp(`^${count} (cop(y|ies)|items?)`)}).waitFor();
   const find=async()=>{
-   await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
+   await page.locator('#query').fill(prefix);
    // The unfiltered page can show the same count, so wait for the filtered read first.
    const filtered=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/inventory')&&new URL(r.url()).searchParams.get('q')===prefix);
-   await page.getByRole('button',{name:'Search',exact:true}).click();await filtered;await settled(Math.min(count,20));
+   await pressSearch(page);await filtered;
+   if(layout==='mobile')await page.locator('.copy-row').nth(Math.min(count,40)-1).waitFor();else await settled(Math.min(count,20));
   };
-  const beginSelection=async()=>{await page.getByRole('button',{name:'Select copies to move',exact:true}).click();await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
+  const beginSelection=async()=>{await startMoving(page);await page.locator('h3:focus').filter({hasText:'0 copies selected'}).waitFor();};
   const pick=async(chosen,destination)=>{
    for(const copy of chosen)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
    await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),destination.id);
@@ -184,12 +185,14 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   const s=await session(t,`Synthetic paged ${layout}`,45);const {page}=s;
   const target=await s.place('target');
   await page.goto(base);await chooseCollection(page,'other');await s.find();
-  const first=await s.rows();
+  // A phone's list has no pages until items are being chosen, and then it starts at the first.
+  const phone=layout==='mobile';if(phone){await page.locator('.copy-row').nth(39).waitFor();await s.beginSelection();await s.onPage(1);await s.settled(20);}
+  const first=await s.rows();assert.equal(first.length,20);
   await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(2);await s.settled(20);
   const second=await s.rows();
   assert.equal(second.length,20);assert.ok(second.every(id=>!first.includes(id)));
 
-  await s.beginSelection();await s.onPage(2);
+  if(!phone)await s.beginSelection();await s.onPage(2);
   assert.deepEqual(await s.rows(),second,'Selection opens on the copies that were visible');
   const chosen=second.slice(0,2).map(id=>s.copies.find(copy=>copy.id===id));
   await s.pick(chosen,target);await s.reviewing(target.name);
@@ -198,8 +201,9 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await s.capture('page-two-review');
   await s.confirm(2);
   await page.getByRole('status').filter({hasText:`Moved 2 copies to ${target.name}.`}).waitFor();
-  await s.onPage(2);await s.settled(20);
-  assert.deepEqual(await s.rows(),second,'The move returns to the same page');
+  if(phone){await page.locator('.copy-row').nth(39).waitFor();assert.deepEqual((await s.rows()).slice(0,40),[...first,...second],'The move returns to the whole list');}
+  else{await s.onPage(2);await s.settled(20);
+  assert.deepEqual(await s.rows(),second,'The move returns to the same page');}
   await s.capture('page-two-moved');
   for(const copy of s.copies){
    const moved=chosen.includes(copy);
@@ -209,6 +213,7 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
 
   // Changing the page still clears a selection.
   await s.beginSelection();
+  if(phone){await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(2);await s.settled(20);}
   await page.locator('li').filter({has:page.locator(`#copy-row-${chosen[0].id}`)}).getByRole('checkbox').check();
   await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();
   await page.getByRole('button',{name:'Previous',exact:true}).click();await s.onPage(1);
@@ -216,13 +221,16 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   assert.deepEqual(await s.rows(),first);
 
   // Emptying the last page says so, rather than claiming the location is empty.
-  await page.goto(`${base}/?location=${s.start.id}`);await s.settled(20);
+  await page.goto(`${base}/?location=${s.start.id}`);
+  if(phone){await page.locator('.copy-row').nth(39).waitFor();await s.beginSelection();}
+  await s.settled(20);
   await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(2);await s.settled(20);
   await page.getByRole('button',{name:'Next',exact:true}).click();await s.onPage(3);await s.settled(3);
-  await s.beginSelection();
+  if(!phone)await s.beginSelection();
   await s.pick((await s.rows()).map(id=>s.copies.find(copy=>copy.id===id)),target);await s.reviewing(target.name);await s.confirm(3);
   await page.getByRole('status').filter({hasText:'Moved 3 copies'}).waitFor();
-  await page.getByRole('heading',{name:'No more copies on this page',exact:true}).waitFor();
+  if(phone)await page.getByText(/^End of the list\. 40 items\.$/).waitFor();
+  else await page.getByRole('heading',{name:'No more items on this page',exact:true}).waitFor();
 
   // Grouped browsing has no visible copy page, so an earlier list's page is not kept.
   if(layout==='desktop'){
@@ -297,9 +305,9 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
   await post(`inventory/${twin.id}/location`,{storage_location_id:twinBox.id,expected_storage_revision:0});
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
   await page.goto(base);await chooseCollection(page,'');
-  await page.getByLabel('Find a copy',{exact:true}).fill(prefix);
-  await page.getByRole('button',{name:'Search',exact:true}).click();
-  await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+  await page.locator('#query').fill(prefix);
+  await pressSearch(page);
+  await startMoving(page);
   for(const copy of [...placed,loose,extraLoose,twin])await page.locator(`#copy-row-${copy.id}`).waitFor();
 
   // A saved place reads as a label for every item type, with its whole name.
@@ -309,7 +317,8 @@ for(const [layout,viewport] of [['desktop',{width:1440,height:1050}],['mobile',{
    assert.ok(await label.evaluate(node=>parseFloat(getComputedStyle(node).borderTopWidth)>0&&node.scrollWidth<=node.clientWidth),'Label is outlined and not truncated');
    assert.equal(await page.locator(`#copy-row-${copy.id}`).getByText(box.name).filter({visible:true}).count(),1,'The place is shown once');
   }
-  assert.equal(await page.locator(`#copy-row-${loose.id} .copy-location`).evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');
+  // An item without a place says so in a broken outline, not a label's.
+  assert.deepEqual(await page.locator(`#copy-row-${loose.id} .copy-location`).evaluate(node=>[node.textContent,getComputedStyle(node).borderTopStyle]),['No place yet','dashed']);
 
   for(const copy of placed)await page.locator('li').filter({has:page.locator(`#copy-row-${copy.id}`)}).getByRole('checkbox').check();
   const choose=async()=>{await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),target.id);await page.getByRole('button',{name:'Review move',exact:true}).click();await page.locator('h4:focus').filter({hasText:`Review move to ${target.name}`}).waitFor();};
@@ -404,14 +413,14 @@ test('screens stay in collector language and show a code only for copies that re
  const single=await post('inventory',{title:`${prefix} single`,collection_type:'other'});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));
  await page.goto(base);await chooseCollection(page,'');
- await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await page.getByRole('button',{name:'Search',exact:true}).click();
- await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+ await page.locator('#query').fill(prefix);await pressSearch(page);
+ await chooseView(page,'copies');
  // One page of results is a plain count, with no page wording, notices or everyday Reload button.
- await page.getByRole('status').filter({hasText:/^3 copies$/}).waitFor();
+ await page.getByRole('status').filter({hasText:/^3 items$/}).waitFor();
  assert.doesNotMatch(await page.locator('body').innerText(),/trial|provisional|production|on this page/i);
  assert.equal(await page.getByRole('button',{name:/^Reload/}).count(),0);
 
- await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+ await startMoving(page);
  for(const copy of same)await page.getByRole('checkbox',{name:`Select ${copy.title} · Copy ${copy.id.slice(0,8)}`,exact:true}).check();
  await page.getByRole('checkbox',{name:`Select ${single.title}`,exact:true}).check();
  await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),target.id);
@@ -423,13 +432,14 @@ test('screens stay in collector language and show a code only for copies that re
 
  await page.locator(`#copy-row-${single.id}`).click();await page.locator('#copy-edit').waitFor();
  assert.equal(await page.getByRole('button',{name:/^Reload/}).count(),0);
- await page.getByText('Record information',{exact:true}).click();
+ await openDisclosure(page,'Record information');
  await page.getByText('Not identified',{exact:true}).waitFor();await page.getByText(single.id,{exact:true}).waitFor();
 });
 
-// A panel can cover an open review. The page must stay usable, and the review must come back as it was.
+// A panel can cover an open review. The page must stay usable, and the review must come back as it was. A move that is
+// being saved, or is unclear, stays in front instead.
 for(const width of [1440,390])for(const state of ['open review','move being saved','unclear move'])
-test(`Import covers and returns an ${state} across 760px, starting at ${width}px`.replace('an move','a move'),async t=>{
+test(`${state==='open review'?'Import covers and returns an':'Import does not cover an'} ${state} across 760px, starting at ${width}px`.replace('an move','a move'),async t=>{
  const size=value=>({width:value,height:value<760?844:1050});
  const context=await browser.newContext({viewport:size(width)});t.after(()=>context.close());
  const post=async(path,data)=>{const r=await context.request.post(base+'/api/v1/'+path,{headers:{Origin:base},data});assert.ok(r.ok(),await r.text());return r.json();};
@@ -464,45 +474,49 @@ test(`Import covers and returns an ${state} across 760px, starting at ${width}px
   await page.waitForFunction(phone=>document.querySelector('.move-review').matches(':modal')===phone,page.viewportSize().width<760);
  }
  await page.goto(base);await chooseCollection(page,'other');
- await page.getByRole('searchbox').fill(prefix);await press('Search');
+ await page.getByRole('searchbox').fill(prefix);await pressSearch(page);
  for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();
- await page.getByRole('status').filter({hasText:/^2 copies/}).waitFor();
- await press('Select copies to move');await press('Select all copies on this page');
+ await page.getByRole('status').filter({hasText:/^2 items/}).waitFor();
+ await startMoving(page);await press('Select all copies on this page');
  await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),box.id);await press('Review move');
  await tick.check();if(state!=='open review')await press('Move 2 copies');
  await kept();
  // The sheet is modal on a phone, so a panel can only be opened over a review from a wider page.
  await wide();await kept();
  await page.locator('.collection-tools > summary').click();
- // Opened and closed before the browser has reported the dialog closing.
- await page.evaluate(async()=>{
-  document.getElementById('import-control').click();
-  // Let the panel render, but stay ahead of the dialog's queued close event.
-  await new Promise(resolve=>queueMicrotask(resolve));
-  document.querySelector('.csv-import > button').click();
-  await new Promise(resolve=>setTimeout(resolve,200));
- });
- await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
- await press('Import CSV');
- for(const cross of [narrow,wide,narrow]){
-  await cross();
-  assert.equal(await dialog.evaluate(node=>node.open),false);
-  // A real click, on a control that stays available during a save, shows the page is not frozen.
-  const history=page.getByText('Import history',{exact:true}),open=await history.evaluate(node=>node.parentElement.open);
-  await history.click();assert.equal(await history.evaluate(node=>node.parentElement.open),!open);
-  await page.waitForFunction(()=>[...document.querySelectorAll('h1')].filter(node=>node.checkVisibility()).map(node=>node.textContent).join()==='Import a collection');
- }
- if(state==='open review'){
+ if(state!=='open review'){
+  await press('Import CSV');await page.waitForTimeout(150);await kept();assert.equal(await page.locator('.csv-import').isVisible(),false);
+  if(state==='unclear move')await page.waitForFunction(()=>document.activeElement?.matches('.move-review [role=alert]'));
+  await narrow();await kept();await wide();await kept();
+ }else{
+  // Opened and closed before the browser has reported the dialog closing.
+  await page.evaluate(async()=>{
+   document.getElementById('import-control').click();
+   // Let the panel render, but stay ahead of the dialog's queued close event.
+   await new Promise(resolve=>queueMicrotask(resolve));
+   document.getElementById('screen-back').click();
+   await new Promise(resolve=>setTimeout(resolve,200));
+  });
+  await kept();await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+  await press('Import CSV');
+  for(const cross of [narrow,wide,narrow]){
+   await cross();
+   assert.equal(await dialog.evaluate(node=>node.open),false);
+   // A real click, on a control that stays available during a save, shows the page is not frozen.
+   const history=page.getByText('Import history',{exact:true}),open=await history.evaluate(node=>node.parentElement.open);
+   await history.click();assert.equal(await history.evaluate(node=>node.parentElement.open),!open);
+   await page.waitForFunction(()=>[...document.querySelectorAll('h1')].filter(node=>node.checkVisibility()).map(node=>node.textContent).join()==='Import a collection');
+  }
   // A finished import must not read the list again underneath the review.
   await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
   await page.getByLabel('CSV file',{exact:true}).setInputFiles({name:'covered.csv',mimeType:'text/csv',buffer:Buffer.from(`Title,Artist,Format,release_id\n${prefix} album,Synthetic band,CD,${width}`)});
   await press('Preview import');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await press('Import 1 copy');
   await page.getByRole('heading',{name:'Import complete',exact:true}).waitFor();
+  if(width===1440)await wide();
+  await press('Back');await kept();
+  if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
+  else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
  }
- if(width===1440)await wide();
- await press('Back to collection');await kept();
- if(width===1440)await page.waitForFunction(()=>document.activeElement?.id==='import-control');
- else assert.ok(await page.evaluate(()=>document.querySelector('.move-review').contains(document.activeElement)));
  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.RELICRAT_SCREENSHOTS}/covered-${state.replaceAll(' ','-')}-${width}.png`});}
  await (width===1440?narrow:wide)();await kept();
  if(state==='unclear move'){
@@ -521,13 +535,13 @@ test('returning from a panel leaves focus on its opener when no review is open',
  await post('auth/login',{password:'synthetic-only-owner-password'});
  const copy=await post('inventory',{title:'Synthetic selected copy '+Date.now(),collection_type:'other'});
  const page=await context.newPage();await page.goto(base);await chooseCollection(page,'other');
- await page.getByRole('searchbox').fill(copy.title);await page.getByRole('button',{name:'Search',exact:true}).click();
- await page.getByRole('status').filter({hasText:/^1 copy/}).waitFor();
- await page.getByRole('button',{name:'Select copies to move',exact:true}).click();
+ await page.getByRole('searchbox').fill(copy.title);await pressSearch(page);
+ await page.getByRole('status').filter({hasText:/^1 item/}).waitFor();
+ await startMoving(page);
  await page.getByRole('checkbox',{name:new RegExp(copy.title)}).check();
  await page.locator('.collection-tools > summary').click();
  await page.getByRole('button',{name:'Import CSV',exact:true}).click();
- await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
  await page.waitForFunction(()=>document.activeElement?.id==='import-control');await page.waitForTimeout(100);
  assert.equal(await page.evaluate(()=>document.activeElement.id),'import-control');
  await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();

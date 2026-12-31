@@ -26,14 +26,14 @@ Save item creates one physical object using the existing endpoint. A synchronous
 
 ## Adding from a location
 
-A location page offers **Add a copy to {location name}**; the phone's + Add button there does the same. A location is not a collection, so the usual Collection rules apply. While the form is open it says the copy can be placed in that location after saving. After Save item the copy is still Unassigned, and **Place in {location name}** sends one ordinary location move with the copy's storage revision. It never runs by itself and can be skipped.
+A location page offers **Add an item to {location name}**; the phone's + Add button there does the same. A location is not a collection, so the usual Collection rules apply. While the form is open it says the copy can be placed in that location after saving. After Save item the copy is still Unassigned, and **Place in {location name}** sends one ordinary location move with the copy's storage revision. It never runs by itself and can be skipped.
 
 - Placed: the location's name is read again and the confirmation shows it. If that read fails or has not answered yet, it says the copy was placed without naming the location; the move is not repeated. Leaving, covering or replacing the confirmation ends the read. Photos are no longer mentioned, as one may have been added elsewhere. The location's list and count now include the copy.
 - Refused, or the location is gone: the copy is read again. If it is still Unassigned, the screen says so and offers Place in a box or shelf. If it was placed elsewhere or cannot be read, Check this copy opens it.
 - Unclear: a lost response or a 5xx says the place needs checking and offers Check this copy, not another try.
 - Shown again after Appearance, Import or Manage collections covered it: the confirmation stops saying where the copy is or that it has no photos.
 
-While the move is being saved, the RelicRat link stays on the confirmation, Sign out asks the collector to wait, and leaving the app triggers the browser's warning. Panels, width changes, drafts and unclear item saves keep the location. Going back to browsing or starting Add an item elsewhere, including Unassigned copies and the phone's opening screen, forgets it.
+While the move is being saved, the RelicRat link stays on the confirmation, Sign out asks the collector to wait, and leaving the app triggers the browser's warning. Panels, width changes, drafts and unclear item saves keep the location. Going back to browsing or starting Add an item elsewhere, including Unassigned and the phone's opening screen, forgets it.
 
 An unclear save has no confirmed outcome: a lost response, a 5xx, or a custom 409. Built-in and custom collections handle it the same way. The screen says **Saving needs confirmation. Inspect the collection before creating another copy.**, the fields stay locked and Save item stays disabled. Check collection opens the collection the item was being added to, clears search and storage filters, and lists individual copies newest first. Returning to Add an item, from any collection, shows the same draft and message. Clear inspected draft requires confirmation and is the only way to start another item in the same page session. Similar titles are not treated as proof of success, and saves are never resent.
 
@@ -45,7 +45,8 @@ A draft is unfinished once it has any text, custom field, game contents, chosen 
 
 - A save on the open copy that is running or needs review comes before everything else here. The RelicRat link and Sign out then explain that and do not leave. See [leaving an open copy](item-editing.md#leaving-with-unsaved-changes).
 - The RelicRat link and Sign out ask one question that says what is lost and what each choice does. It covers every other unsaved change too, such as an open copy's edits, so no second question follows. Opening the RelicRat link in another tab does not ask.
-- Reload, closing the tab, browser Back and links that leave the app use the browser's own warning.
+- Browser or Android Back to an earlier screen asks one question of its own. It says the draft is kept until RelicRat is closed or reloaded, because it is. A running or unclear save refuses Back and shows its message.
+- Reload, closing the tab, Back out of the app and links that leave the app use the browser's own warning.
 - Staying keeps the draft. After a click or tap, focus returns to the field being used; after a key press it stays on the control. If signing out fails, every warning applies again.
 - A save that is running or unclear keeps its own behavior above and comes before an ordinary draft. While another save runs, leaving is refused as before.
 - Back to the collection, browsing, panels, setup and opening a copy keep the draft and do not ask.

@@ -7,6 +7,15 @@ related_targets: ["apps/web/app/inventory-client.tsx", "apps/web/app/globals.css
 
 # Appearance editor
 
+## Frame color (RAT-34, 2026-12-29)
+
+Status: implemented for review. The owner approved one new theme color, `frame`, and
+Archivo for sans headings. The palette has nine controls; Top bar, the last, sets it, and the
+sample shows a bar in that color with the text the API chose for it. Themes without a
+frame load, import, preview and save, and get one by the fixed rule in decision 0007.
+The top bar's Back replaces Back to collection, and More replaces the header controls.
+Controls are at least 48px high. The records below describe earlier states.
+
 ## Own panel (RAT-22 / F19, 2026-12-27)
 
 Status: implemented for review. Appearance replaces the workspace instead of

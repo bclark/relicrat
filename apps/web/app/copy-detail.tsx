@@ -1,19 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type Dispatch, type FormEvent, type MutableRefObject, type RefObject, type SetStateAction } from 'react';
 import { api, ApiError, copyName, locationNames, errorText, jsonSave, type InventoryCopy, type Location, type Photo, type Movement, type RecordField, type ComicField, type MovieField, type CollectionTypes, type RunSave } from '../lib/inventory-client';
 
 import { GameContentsSummary } from './game-contents';
 import Identification, {releaseName,type Release} from './identification';
-import CopyDetailsForm from './copy-details-form';
+import CopyDetailsForm, { CopyEditHistory } from './copy-details-form';
+import type { SavedCollection } from './custom-collections';
 import ChecklistMatch from './checklist-match';
 import CopyNotes, { noteText } from './copy-notes';
+import { useBackLayer, useLeaveCheck } from '../lib/use-navigation';
+import type { Leave, Step } from '../lib/navigation';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { editor:Dispatch<SetStateAction<(()=>void)|null>>; startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
-export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
+export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt, editor }: Props) {
   const [editing,setEditing]=useState(false);
   const [detailsDirty,setDetailsDirty]=useState(false);
   const [detailsReview,setDetailsReview]=useState(false);
@@ -30,6 +33,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   const [noteError,setNoteError]=useState('');
   const [noteNotice,setNoteNotice]=useState('');
   const saveRecovery=useRef<HTMLElement>(null);
+  const record=useRef<HTMLElement>(null);
   const detailsChanged=useCallback((dirty:boolean,uncertain:boolean)=>{detailsState.current={dirty,uncertain};setDetailsDirty(dirty);setDetailsReview(uncertain);},[]);
   const [copy, setCopy] = useState<InventoryCopy | null>(null);
   const [saving,setSaving]=useState(false);
@@ -84,6 +88,10 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   const [loadedVersion, setLoadedVersion] = useState(0);
   const [catalogRequested, setCatalogRequested] = useState(false);
   const readLock = useRef(false);
+  // Panels on this page. A caller that asked for a photo or a place starts with that panel open.
+  const [movingOpen, setMovingOpen] = useState(startAt === 'storage');
+  const [addingPhoto, setAddingPhoto] = useState(startAt === 'photo');
+  const [collection, setCollection] = useState<SavedCollection | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,7 +153,11 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   const alreadyAsked=()=>leaveAccepted.current&&(leavingNow.current||!!document.querySelector('.owner-controls button:disabled'));
   const unsaved=()=>!!(detailsState.current.dirty||detailsState.current.uncertain||notesDirty||noteReview||otherDirty||file||name||parent);
   function canLeave(){
-    if(busy||blocked||review||readBusy||(loading&&copy)||detailsState.current.uncertain){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
+    const needsReview=review||detailsState.current.uncertain;
+    // Reloading during a save could drop it, so only a save that ended unclearly says to reload.
+    if(saving||busy&&!needsReview){window.alert('A save is still running. Stay on this screen until it finishes.');return false;}
+    if(needsReview){window.alert('A save needs review. Reload this copy and inspect the saved record before opening another item.');return false;}
+    if(blocked||readBusy||(loading&&copy)){window.alert('This copy is still loading. Wait for it to finish, then try again.');return false;}
     if(!unsaved())return true;
     if(!window.confirm('Discard the unsaved changes to this copy and open another item?'))return false;
     // The brand link unloads the page at once and Sign out does when it finishes, so the browser need not
@@ -155,6 +167,15 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     for(const type of ['click','input','keydown'])window.addEventListener(type,()=>{leaveAccepted.current=false;},{capture:true,once:true});
     return true;
   }
+  // Back keeps the draft in memory. A save it cannot leave says so.
+  const opensAnother=(next:Step)=>next.route.screen==='item'&&next.route.id!==copyId;
+  const leave=(next:Step|null):Leave=>held||detailsState.current.uncertain?{hold:()=>{canLeave();}}
+    :!unsaved()?null:{ask:next&&opensAnother(next)?`${copy?`“${copyName(copy)}”`:'The copy you had open'} has unsaved changes. If you leave, they are lost, because another copy opens.`
+      :'This copy has unsaved changes. If you leave, they are kept until you open another copy, or close or reload RelicRat.'};
+  useLeaveCheck(record,leave,opensAnother);
+  useBackLayer('edit',record,editing,()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus({preventScroll:true}));},{leave});
+  // The top bar's Back leaves the edit form for the item while the form is open.
+  useLayoutEffect(()=>{if(!editing)return;editor(()=>()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());});return()=>editor(null);},[editing,editor]);
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
   function failed(problem: unknown) {
@@ -297,8 +318,15 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   }
   function reloadCopy(){if(unsaved()&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
-  return <section className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div><div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
+  return <section ref={record} className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
+    <div className="detail-trail">{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
+    <div className={`item-lead${!editing&&photos.length?' with-photo':''}`}>
+    {copy && <section hidden={editing} className="item-photos" aria-label="Photos of your copy">
+      <CopyPhotos lead images={photos} copy={copy} />
+    </section>}
+    <div className="item-lead-text">
+    <div className="section-heading"><h2 ref={heading} tabIndex={-1} id="record-title">{editing?'Edit details':copy ? copyName(copy) : 'Copy record'}</h2><button className="quiet" disabled={busy || loading || readBusy} hidden={!review&&!error&&!locationReadFailed} onClick={reloadCopy}>Reload copy</button></div>
+    {copy && <p className="detail-context">{copy.custom_collection_name||types?.[copy.collection_type]?.plural_label||copy.collection_type}{editing?` · ${copyName(copy)}`:''}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {locationReadFailed && <p className="error" role="alert">Some location names could not be loaded. Reload this copy to try again.</p>}
     {review && <section ref={saveRecovery} tabIndex={-1} className="save-inspection" aria-label="Save recovery"><p>Inspect the saved record before replacing your draft.</p>{requestedLocation!==null&&<p>Requested location: <strong>{locationName(requestedLocation)}</strong></p>}{file&&<p>Selected photo: <strong>{file.name}</strong>. Compare it with the saved photos before uploading again.</p>}<button type="button" disabled={busy||readBusy} onClick={inspectSavedCopy}>Inspect saved details</button>{inspected&&<>{notesDirty&&<><h3>Your draft note</h3><p className="copy-notes">{noteText(noteDraft)||'No note'}</p></>}<h3>Saved record — separate from your draft</h3><dl className="copy-summary"><dt>Storage</dt><dd>{locationName(inspectedLocation)}</dd><dt>Title</dt><dd>{copyName(inspected)}</dd><dt>Collection</dt><dd>{inspected.custom_collection_name||types?.[inspected.collection_type]?.label||inspected.collection_type}</dd><dt>Barcode</dt><dd>{inspected.barcode?.value?`${inspected.barcode.value} · ${inspected.barcode.format}${inspected.barcode.supplement?` · ${inspected.barcode.supplement}`:''}`:'Not entered'}</dd><dt>Edition</dt><dd>{inspected.edition_label||'Not entered'}</dd><dt>Notes</dt><dd className="copy-notes">{noteText(inspected.description)||'No note'}</dd>{Object.entries({...inspected.record_details,...inspected.comic_details,...inspected.movie_details,...inspected.custom_details}).map(([key,value])=><Fragment key={key}><dt>{types&&Object.values(types).flatMap(t=>t.fields).find(f=>f.key===key)?.label||key.replaceAll('_',' ')}</dt><dd>{value===null?'Not recorded':Array.isArray(value)?value.join(', ')||'None selected':typeof value==='boolean'?(value?'Yes':'No'):value||'Not entered'}</dd></Fragment>)}</dl><h4>Saved photos of your copy</h4>
@@ -306,21 +334,34 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     <p>Saved catalog covers: {inspectionPhotos.filter(photo=>photo.role==='catalog_cover').length}</p>{inspectionPhotos.filter(photo=>photo.role==='catalog_cover').map(photo=><figure key={photo.id} className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt="Saved catalog artwork"/><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>)}<p className="hint">Your draft is still preserved. Use Reload copy above only after inspection; it replaces the local draft with the saved record.</p></>}</section>}
     <p className="notice" role="status">{notice}</p>
     {loading && <p role="status">{copy ? 'Refreshing saved copy…' : 'Loading copy, photos, and storage…'}</p>}
-    {!copy ? !loading && <p>Reload this copy to try again, or open another copy.</p> : <>
-      <p className="detail-context">{copy.custom_collection_name||types?.[copy.collection_type]?.plural_label||copy.collection_type}{editing?` · ${copyName(copy)}`:''}</p><div hidden={editing} className="item-reading">
-
-      {photos.find(photo=>photo.role==='catalog_cover')&&<figure className="inspector-cover"><img src={`/api/v1/inventory/${copyId}/photos/${photos.find(photo=>photo.role==='catalog_cover')!.id}`} alt={`Catalog cover for ${copyName(copy)}`} /><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>}
-      {copy.collection_type==='game'&&<>
-        <p>Release: {copy.release_id ? (gameRelease?.id===copy.release_id ? gameRelease.label : 'Loading release…') : 'Unspecified'}</p>
-        <GameContentsSummary value={copy.game_contents||{}}/>
-      </>}
-      {!editing&&<button className="primary" type="button" id="copy-edit" disabled={locked||notesOpen} aria-describedby={notesOpen&&!review?'copy-edit-blocked':undefined} onClick={()=>{setNotice('');setNoteNotice('');setEditing(true);requestAnimationFrame(()=>(document.querySelector('.copy-details-form form input') as HTMLInputElement|null)?.focus());}}>{detailsDirty?'Continue editing':'Edit details'}</button>}
+    {!copy ? !loading && <p>Reload this copy to try again, or open another copy. <a href="/">Open RelicRat</a></p> : <>
+      <section hidden={editing} className="item-place" aria-label="Storage">
+      <p className="saved-location">Current location: <strong>{locationName(copy.storage_location_id)}</strong></p>
+      {!copy.storage_location_id && !review && <p className="hint">This copy has no place yet.</p>}
+      <button className={addingPhoto?undefined:"primary"} type="button" id="copy-move" aria-expanded={movingOpen} aria-controls="copy-move-panel" onClick={() => {
+        setMovingOpen(!movingOpen);
+        if (!movingOpen) requestAnimationFrame(() => (locations.length ? document.getElementById('copy-location') : createPlace.current)?.focus());
+      }}>{copy.storage_location_id ? 'Move' : 'Choose a place'}</button>
+      <p className="notice" role="status">{storageResult ? storageResult.created ? `${locationName(storageResult.id)} created. Choose it under Location to move this copy there.` : `Added to ${locationName(storageResult.id)}.` : storageNotice}</p>
+      {!movingOpen && name.trim() && <p className="hint">The new location “{name.trim()}” is not created yet.</p>}
+      <div id="copy-move-panel" hidden={!movingOpen}>
+      <fieldset disabled={locked||detailsDirty||notesOpen} aria-label="Assign storage"><label htmlFor="copy-location">Location</label><select id="copy-location" value={copy.storage_location_id || ''} onChange={e => { void assign(e.target.value); }} aria-describedby="storage-help"><option value="">Unassigned</option>{copy.storage_location_id&&!locations.some(place=>place.id===copy.storage_location_id)&&<option value={copy.storage_location_id}>{locationName(copy.storage_location_id)}</option>}{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select></fieldset>
+      <p className="hint" id="storage-help">{notesOpen&&!review?noteHint('change the location'):detailsDirty&&!review?'Save or cancel your unsaved details first.':'Choosing a location saves it immediately.'}</p>
+      {moreLocations && <button className="quiet" disabled={busy || readBusy || loading} onClick={() => loadMore('locations')}>Load more locations</button>}
+      <details className="new-location"><summary ref={createPlace}>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
+      </div>
+      </section>
+      <section hidden={editing} className="item-photo-add" aria-label="Edit or add a photo">
+      <div className="item-actions">
+        {!editing&&<button type="button" id="copy-edit" disabled={locked||notesOpen} aria-describedby={notesOpen&&!review?'copy-edit-blocked':undefined} onClick={()=>{setNotice('');setNoteNotice('');setEditing(true);requestAnimationFrame(()=>(document.querySelector('.copy-details-form form input') as HTMLInputElement|null)?.focus());}}>{detailsDirty?'Continue editing':'Edit details'}</button>}
+        <button type="button" id="copy-add-photo" aria-expanded={addingPhoto} aria-controls="copy-photo-panel" onClick={() => {
+          setAddingPhoto(!addingPhoto);
+          if (!addingPhoto) requestAnimationFrame(() => photoInput.current?.focus());
+        }}>Add photo</button>
+      </div>
       {notesOpen&&!review&&<p className="hint" id="copy-edit-blocked">{noteHint('edit details')}</p>}
-      </div>{!editing&&copy.custom_collection_id&&<ChecklistMatch key={loadedVersion} collectionId={copy.custom_collection_id} copyId={copy.id} locked={locked} runSave={runSave} changed={()=>{setChecklistDirty(false);changed();}} />}
-      <CopyDetailsForm key={loadedVersion} active={active} editing={editing} cancel={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}} stateChanged={detailsChanged} types={types} fields={recordFields} movieFields={movieFields} comicFields={comicFields} copy={copy} runSave={runSave} locked={locked} saved={(record,artwork) => { setCopy(record);setEditing(false);detailsState.current={dirty:false,uncertain:false};setDetailsReview(false);setInspected(null);setNotice('Changes saved.');requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus()); changed(); if(artwork)void api<Photo[]>(`inventory/${copyId}/photos`).then(setPhotos).catch(()=>setError('Details saved, but artwork could not reload. Reload this copy.')); }} failed={failed} />
-      <div className="copy-operations" hidden={editing}>{photos.some(photo=>photo.role==='catalog_cover')&&<details aria-label="Catalog artwork"><summary>Artwork source</summary><p className="hint">Imported artwork, not photographs of your physical copy.</p><div className="photos catalog-sources">{photos.filter(photo=>photo.role==='catalog_cover').map(photo=><div key={photo.id}><a href={`/api/v1/inventory/${copyId}/photos/${photo.id}`} target="_blank" rel="noreferrer"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt={`Catalog cover for ${copyName(copy)}`} loading="lazy"/></a><p>{photo.source_url&&<a href={photo.source_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Source: {photo.source_provider}</a>}</p></div>)}</div></details>}
-      <div className="copy-media-storage"><section className="item-section"><h3>Photos of your copy</h3>
-      <CopyPhotos images={photos} copy={copy} />
+      {!addingPhoto && file && <p className="hint">{file.name} is chosen but not saved. Use Add photo to finish.</p>}
+      <div id="copy-photo-panel" hidden={!addingPhoto}>
       <form onSubmit={upload} aria-label="Add photo">
         <fieldset disabled={locked}>
           <label htmlFor="photo">Photo file</label>
@@ -343,33 +384,80 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
         </fieldset>
         <p className="notice" role="status">{photoNotice}</p>
       </form>
-      </section><section className="item-section"><h3>Storage</h3><p className="saved-location">Current location: {locationName(copy.storage_location_id)}</p>
-      <fieldset disabled={locked||detailsDirty||notesOpen} aria-label="Assign storage"><label htmlFor="copy-location">Location</label><select id="copy-location" value={copy.storage_location_id || ''} onChange={e => { void assign(e.target.value); }} aria-describedby="storage-help"><option value="">Unassigned</option>{copy.storage_location_id&&!locations.some(place=>place.id===copy.storage_location_id)&&<option value={copy.storage_location_id}>{locationName(copy.storage_location_id)}</option>}{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select></fieldset>
-      <p className="hint" id="storage-help">{notesOpen&&!review?noteHint('change the location'):'Choosing a location saves it immediately.'}</p>
-      <p className="notice" role="status">{storageResult ? storageResult.created ? `${locationName(storageResult.id)} created. Choose it under Location to move this copy there.` : `Added to ${locationName(storageResult.id)}.` : storageNotice}</p>
-      {moreLocations && <button className="quiet" disabled={busy || readBusy || loading} onClick={() => loadMore('locations')}>Load more locations</button>}
-      <details className="new-location"><summary ref={createPlace}>Create a storage location</summary><form onSubmit={createLocation} aria-label="Create storage"><fieldset disabled={locked}><label htmlFor="location-name">Location name</label><input id="location-name" value={name} maxLength={250} required onChange={e => setName(e.target.value)} placeholder="e.g. Comic box A" /><label htmlFor="location-parent">Inside another location</label><select id="location-parent" value={parent} onChange={e => setParent(e.target.value)}><option value="">No parent location</option>{locations.map(location => <option key={location.id} value={location.id}>{locationName(location.id)}</option>)}</select><button type="submit">Create location</button></fieldset></form></details>
-      </section></div>
+      </div>
+      </section>
+    </>}
+    </div>
+    </div>
+    {copy && <>
+      <div hidden={editing}>
+      {copy.collection_type==='game'&&<>
+        <p>Release: {copy.release_id ? (gameRelease?.id===copy.release_id ? gameRelease.label : 'Loading release…') : 'Unspecified'}</p>
+        <GameContentsSummary value={copy.game_contents||{}}/>
+      </>}
+      </div>
+      <CopyDetailsForm key={loadedVersion} collectionChanged={setCollection} active={active} editing={editing} cancel={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}} stateChanged={detailsChanged} types={types} fields={recordFields} movieFields={movieFields} comicFields={comicFields} copy={copy} runSave={runSave} locked={locked} saved={(record,artwork) => { setCopy(record);setEditing(false);detailsState.current={dirty:false,uncertain:false};setDetailsReview(false);setInspected(null);setNotice('Changes saved.');requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus()); changed(); if(artwork)void api<Photo[]>(`inventory/${copyId}/photos`).then(setPhotos).catch(()=>setError('Details saved, but artwork could not reload. Reload this copy.')); }} failed={failed} />
+      <div className="copy-operations" hidden={editing}>
       <CopyNotes note={copy.description} draft={noteDraft} locked={locked} saving={noteSaving} review={noteReview} detailsDraft={detailsDirty} error={noteError} notice={noteNotice}
         change={value=>{setNoteDraft(value);setNoteError('');}}
         open={()=>{setNotice('');setNoteNotice('');setNoteError('');setNoteDraft(copy.description||'');requestAnimationFrame(()=>document.getElementById('copy-note')?.focus());}}
         cancel={()=>{if(!notesDirty||window.confirm('Discard the unsaved note for this copy?'))closeNotes();}} save={saveNotes}/>
+      {!editing&&copy.custom_collection_id&&<ChecklistMatch key={loadedVersion} collectionId={copy.custom_collection_id} copyId={copy.id} locked={locked} runSave={runSave} changed={()=>{setChecklistDirty(false);changed();}} />}
+      {/* CSS shows these lines only while More is closed over something that needs a look. */}
+      <details className="item-more"><summary>More</summary>
+      <CopyEditHistory key={loadedVersion} copy={copy} types={types} collection={collection} locked={locked} />
       <details className="movement-history"><summary>Movement history · {moves.length}{moreMoves ? '+' : ''} recorded</summary><p className="hint">Oldest first.</p>{moves.length ? <ol>{moves.map(move => <li key={move.id}><span>{locationName(move.before_location_id)} to {locationName(move.after_location_id)}</span><small>{new Date(move.created_at).toLocaleString()}</small></li>)}</ol> : <p>No movements recorded.</p>}{moreMoves && <button disabled={busy || readBusy || loading} onClick={() => loadMore('moves')}>Load more movements</button>}</details>
       <details key={loadedVersion} className="new-location" onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}><summary>{copy.collection_type==='game'?'Game release and catalog match':'Advanced: catalog matching'}</summary>{notesOpen&&!review&&<p className="hint">{noteHint('change the catalog match')}</p>}{catalogRequested && <Identification copy={copy} runSave={runSave} locked={locked||detailsDirty||notesOpen} saved={record => {setCatalogDirty(false);setCopy(record);changed();}} failed={failed} />}</details>
+      {photos.some(photo=>photo.role==='catalog_cover')&&<details aria-label="Catalog artwork"><summary>Artwork source</summary><p className="hint">Imported artwork, not photographs of your physical copy.</p><div className="photos catalog-sources">{photos.filter(photo=>photo.role==='catalog_cover').map(photo=><div key={photo.id}><a href={`/api/v1/inventory/${copyId}/photos/${photo.id}`} target="_blank" rel="noreferrer"><img src={`/api/v1/inventory/${copyId}/photos/${photo.id}`} alt={`Catalog cover for ${copyName(copy)}`} loading="lazy"/></a><p>{photo.source_url&&<a href={photo.source_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Source: {photo.source_provider}</a>}</p></div>)}</div></details>}
       <details className="copy-meta"><summary>Record information</summary><dl><dt>Physical copy ID</dt><dd>{copy.id}</dd><dt>Added</dt><dd>{new Date(copy.created_at).toLocaleString()}</dd><dt>Ownership</dt><dd>{copy.ownership_status[0].toUpperCase()+copy.ownership_status.slice(1)}</dd><dt>Identification</dt><dd>{identificationLabels[copy.identification_status]||copy.identification_status}</dd>{copy.catalog_item_id && <><dt>Catalog reference</dt><dd>{copy.catalog_item_id}</dd></>}</dl></details>
+      </details>
+      <p className="hint more-problem">Something under More could not be loaded or saved. Open More to see it.</p>
+      {catalogDirty && <p className="hint more-draft">You have an unsaved catalog match under More.</p>}
       </div>
     </>}
   </section>;
 }
 
-function CopyPhotos({ images, copy }: { images: Photo[]; copy: InventoryCopy }) {
+/** In one column a long name or place takes height from the photo, so Move stays on the first screen. */
+function useRoomForMove(photos: RefObject<HTMLDivElement | null>, shown: boolean) {
+  useLayoutEffect(() => {
+    const strip = photos.current, lead = strip?.closest('.item-lead');
+    if (!strip || !lead) return;
+    const find = (selector: string) => lead.querySelector<HTMLElement>(selector);
+    function fit() {
+      const image = strip!.querySelector('img'), name = find('h2'), kind = find('.detail-context'), place = find('.item-place'), move = find('#copy-move');
+      if (!image?.offsetHeight || !name || !kind || !place || !move) return;
+      const block = strip!.parentElement!.getBoundingClientRect();
+      // Only the name and the way to Move count: an error or an open panel must not resize the photo.
+      const text = name.offsetHeight + kind.offsetHeight + move.getBoundingClientRect().bottom - place.getBoundingClientRect().top;
+      // clientHeight, unlike innerHeight, holds still while a phone's address bar slides away. 64px covers the gaps and some room below.
+      const room = document.documentElement.clientHeight - (parseFloat(document.documentElement.style.getPropertyValue('--frame-bottom')) || 0) - (block.top + window.scrollY) - (block.height - image.offsetHeight) - text - 64;
+      strip!.style.setProperty('--lead-photo', `${Math.round(Math.min(240, Math.max(120, room)))}px`);
+    }
+    fit();
+    const watch = new ResizeObserver(fit);
+    for (const selector of ['h2', '.saved-location']) { const part = find(selector); if (part) watch.observe(part); }
+    window.addEventListener('resize', fit);
+    return () => { watch.disconnect(); window.removeEventListener('resize', fit); };
+  }, [shown]);
+}
+
+function CopyPhotos({ images, copy, lead = false }: { images: Photo[]; copy: InventoryCopy; lead?: boolean }) {
   const photos = images.filter(photo => photo.role !== 'catalog_cover');
-  if (!photos.length) return <p className="hint">No photos yet. Add a clear view of this physical copy.</p>;
-  return <div className="photos">{photos.map((photo, index) => {
-    const url = `/api/v1/inventory/${copy.id}/photos/${photo.id}`;
-    return <a key={photo.id} href={url} target="_blank" rel="noreferrer">
-      <img src={url} alt={`Photo ${index + 1} of ${copyName(copy)}`} loading="lazy" />
-      <span>View photo {index + 1}</span>
-    </a>;
-  })}</div>;
+  const cover = lead ? images.find(photo => photo.role === 'catalog_cover') : undefined;
+  const strip = useRef<HTMLDivElement>(null);
+  useRoomForMove(strip, lead && !!(photos.length || cover));
+  return <>
+    {(!!photos.length || cover) && <div ref={strip} className={`photos${lead ? ' item-photo-strip' : ''}`}>
+      {photos.map((photo, index) => {
+        const url = `/api/v1/inventory/${copy.id}/photos/${photo.id}`;
+        return <a key={photo.id} href={url} target="_blank" rel="noreferrer">
+          <img src={url} alt={`Photo ${index + 1} of ${copyName(copy)}`} loading="lazy" />
+          <span>View photo {index + 1}</span>
+        </a>;
+      })}
+      {cover && <figure className="inspector-cover"><img src={`/api/v1/inventory/${copy.id}/photos/${cover.id}`} alt={`Catalog cover for ${copyName(copy)}`} /><figcaption>Catalog artwork, not a photo of your copy.</figcaption></figure>}
+    </div>}
+    {!photos.length && <p className="no-photos">No photos yet.</p>}
+  </>;
 }

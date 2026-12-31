@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import ts from 'typescript';
 const source=await readFile(new URL('../lib/inventory-client.ts',import.meta.url),'utf8');
-const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
+const compiled=ts.transpileModule(source.replace(/^import .*'.\/navigation';$/m,''),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
 const {copyName,locationNames}=await import('data:text/javascript;base64,'+Buffer.from(compiled).toString('base64'));
 const place=(id,name,parent_id=null)=>({id,name,parent_id});
 test('copy names retain comic issue, album artist and untitled fallback',()=>{

@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {holdHere,useLeaveCheck} from '../lib/use-navigation';
 import {api,ApiError,errorText,jsonSave,type RunSave} from '../lib/inventory-client';
 import type {SavedCollection} from './custom-collections';
 type Match={entry_id:string|null;confirmed:boolean;revision:number};
@@ -8,14 +9,15 @@ export default function ChecklistMatch({collectionId,copyId,locked,runSave,chang
  const path=`custom-collections/${collectionId}/copies/${copyId}`;
  const [collection,setCollection]=useState<SavedCollection|null>(null),[saved,setSaved]=useState<Match|null>(null),[entry,setEntry]=useState(''),[confirmed,setConfirmed]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[review,setReview]=useState(false),[busy,setBusy]=useState(false),[version,setVersion]=useState(0);
  const [history,setHistory]=useState<Event[]>([]),[historyOpen,setHistoryOpen]=useState(false),[historyError,setHistoryError]=useState(''),[historyBusy,setHistoryBusy]=useState(false),[page,setPage]=useState(0),[more,setMore]=useState(false);
- const lock=useRef(false);
+ const lock=useRef(false),match=useRef<HTMLElement>(null);
+ useLeaveCheck(match,()=>review?{hold:holdHere}:null);
  useEffect(()=>{const c=new AbortController();setSaved(null);setCollection(null);setError('');setNotice('');api<SavedCollection>(`custom-collections/${collectionId}`,{signal:c.signal}).then(v=>{if(!c.signal.aborted)setCollection(v);}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));});api<Match>(path+'/checklist-match',{signal:c.signal}).then(v=>{if(!c.signal.aborted){setSaved(v);setEntry(v.entry_id||'');setConfirmed(v.confirmed);setReview(false);}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));});return()=>c.abort();},[path,collectionId,version]);
  useEffect(()=>{if(!historyOpen)return;const c=new AbortController();setHistoryError('');setHistory([]);setMore(false);setHistoryBusy(true);api<Event[]>(path+`/checklist-history?limit=11&offset=${page*10}`,{signal:c.signal}).then(v=>{if(!c.signal.aborted){setHistory(v.slice(0,10));setMore(v.length>10);}}).catch(e=>{if(!c.signal.aborted)setHistoryError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setHistoryBusy(false);});return()=>c.abort();},[path,historyOpen,page,saved?.revision]);
  const entries=collection?.proposal.collection.checklist||[];
  function label(id:string|null,qualifies:boolean){return id?`${entries.find(e=>e.id===id)?.title||id} (${qualifies?'confirmed':'needs review'})`:'Unmatched';}
  async function save(event:FormEvent){event.preventDefault();if(!saved||!collection||locked||busy||review||lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await runSave(async()=>{const value=await api<Match>(path+'/checklist-match',jsonSave({expected_revision:saved.revision,entry_id:entry||null,confirmed:!!entry&&confirmed}));setSaved(value);setEntry(value.entry_id||'');setConfirmed(value.confirmed);setPage(0);setNotice(value.confirmed?'Checklist match saved. This figure counts toward this entry.':value.entry_id?'Checklist link saved for review. It does not count yet.':'Checklist match cleared. Its history is retained.');changed();});}catch(e){setReview(e instanceof ApiError&&(e.uncertain||e.status===409));setError(errorText(e));}finally{lock.current=false;setBusy(false);}}
  const disabled=locked||busy||review||!saved||!collection;
- return <section aria-label="Checklist match"><h3>Checklist match</h3><p>Choose which goal this physical figure represents. Names do not confirm an original release.</p>
+ return <section ref={match} aria-label="Checklist match"><h3>Checklist match</h3><p>Choose which goal this physical figure represents. Names do not confirm an original release.</p>
  {collection&&<p>Eligibility: {collection.proposal.collection.completion.eligibility}</p>}
  {(!saved||!collection)&&!error&&<p role="status">Loading saved checklist match…</p>}
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}

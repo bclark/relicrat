@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, devices} from 'playwright';
-import {chooseCollection, chooseLocation, openDisclosure, showIntake, showTools, skipSetup} from './journey-test-helpers.mjs';
+import {chooseCollection, chooseLocation, openDisclosure, showIntake, showTools, skipSetup, openMove, openAddPhoto, pressSearch} from './journey-test-helpers.mjs';
 
 assert.equal(process.env.RELICRAT_TEST_LINUX_INSTALL, '1', 'Use only the disposable install runner');
 const origin = process.env.RELICRAT_TEST_WEB_URL ?? 'http://127.0.0.1:3000';
@@ -40,12 +40,12 @@ for (const [layout, profile] of [
       await page.getByRole('form', {name: 'Add an item', exact: true}).getByLabel('Title', {exact: true}).fill(title);
       await page.getByRole('button', {name: 'Save item', exact: true}).click();
       await page.getByRole('button', {name: 'View item', exact: true}).click();
-      await page.getByLabel('Photo file', {exact: true}).setInputFiles({
+      await openAddPhoto(page);await page.getByLabel('Photo file', {exact: true}).setInputFiles({
         name: 'synthetic.png', mimeType: 'image/png', buffer: photo,
       });
       await page.getByRole('button', {name: 'Upload photo', exact: true}).click();
       await page.getByText('Photo saved. The copy and its existing history are unchanged.', {exact: true}).waitFor();
-      await openDisclosure(page, 'Create a storage location');
+      await openMove(page);await openDisclosure(page,'Create a storage location');
       await page.getByLabel('Location name', {exact: true}).fill(box);
       const created = page.waitForResponse(response =>
         response.url() === origin + '/api/v1/storage-locations' && response.request().method() === 'POST');
@@ -54,12 +54,12 @@ for (const [layout, profile] of [
       assert.equal(location.status(), 201);
       ({id: boxId} = await location.json());
       await page.getByRole('status').filter({hasText: `${box} created.`}).waitFor();
-      await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
+      await openMove(page);await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
-      await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+      await page.getByRole('button', {name: 'Back', exact: true}).click();
     }
-    await page.getByLabel('Find a copy', {exact: true}).fill(title);
-    await page.getByRole('button', {name: 'Search', exact: true}).click();
+    await page.locator('#query').fill(title);
+    await pressSearch(page);
     await page.getByRole('button', {name: `Open ${title}`, exact: true}).click();
     await page.getByText(`Current location: ${box}`, {exact: true}).waitFor();
     const image = page.getByAltText(`Photo 1 of ${title}`, {exact: true});
@@ -74,14 +74,14 @@ for (const [layout, profile] of [
     if (process.env.RELICRAT_TEST_V010_FIXTURES === '1') return;
 
     const importedTitle = `Synthetic CSV game for ${layout}${suffix}`;
-    await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+    await page.getByRole('button', {name: 'Back', exact: true}).click();
     if (process.env.RELICRAT_TEST_AFTER_RESTART !== '1') {
       if (layout === 'phone') {
-        await page.getByRole('button', {name: 'Back to collections', exact: true}).click();
+        await page.getByRole('button', {name: 'Back', exact: true}).click();
         await showTools(page);
         await page.getByRole('button', {name: 'Import CSV', exact: true}).click();
         await page.locator('h1:focus').filter({hasText: 'Import a collection'}).waitFor();
-        await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+        await page.getByRole('button', {name: 'Back', exact: true}).click();
         await page.getByRole('heading', {name: 'Your collections', exact: true}).waitFor();
       }
       await showTools(page);
@@ -99,13 +99,13 @@ for (const [layout, profile] of [
       await page.getByRole('status').filter({hasText: 'Imported 1 physical copy into Video games.'}).waitFor();
       await page.getByRole('button', {name: 'View imported copies', exact: true}).click();
       await page.getByRole('button', {name: `Open ${importedTitle}`, exact: true}).click();
-      await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
+      await openMove(page);await chooseLocation(page.getByLabel('Location', {exact: true}), boxId, 'locations');
       await page.getByRole('status').filter({hasText: `Added to ${box}.`}).waitFor();
-      await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+      await page.getByRole('button', {name: 'Back', exact: true}).click();
     }
     await chooseCollection(page, 'game');
-    await page.getByLabel('Find a copy', {exact: true}).fill(importedTitle);
-    await page.getByRole('button', {name: 'Search', exact: true}).click();
+    await page.locator('#query').fill(importedTitle);
+    await pressSearch(page);
     await page.getByRole('button', {name: `Open ${importedTitle}`, exact: true}).click();
     await page.getByText(`Current location: ${box}`, {exact: true}).waitFor();
   });
@@ -154,7 +154,7 @@ test('video game release and physical contents survive reload', {skip: process.e
     await page.getByRole('form', {name: 'Edit copy details'}).getByLabel('Manual', {exact: true}).selectOption('missing');
     await page.getByRole('button', {name: 'Save changes', exact: true}).click();
     await page.getByText('Changes saved.', {exact: true}).waitFor();
-    await page.getByRole('button', {name: 'Back to collection', exact: true}).click();
+    await page.getByRole('button', {name: 'Back', exact: true}).click();
   }
   await showIntake(page);
   const titleInput = page.getByRole('form', {name: 'Add an item', exact: true}).getByLabel('Game title', {exact: true});
@@ -208,7 +208,7 @@ test('video game release and physical contents survive reload', {skip: process.e
   await page.getByText('Barcode '+barcode+' · UPC-A', {exact: true}).waitFor();
   await page.getByRole('button', {name: 'Remove barcode from draft', exact: true}).click();
   await titleInput.clear();
-  await page.getByRole('button', {name: 'Back to Video games', exact: true}).click();
+  await page.getByRole('button', {name: 'Back', exact: true}).click();
   await page.getByRole('button', {name: 'Open ' + title, exact: true}).click();
   await page.getByText('Release: ' + release, {exact: true}).waitFor();
   await page.getByRole('definition').filter({hasText: 'Missing'}).waitFor();

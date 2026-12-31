@@ -2932,3 +2932,239 @@ Chromium, using synthetic records only:
 
 Not run locally: `scripts/test-api.sh`, the Linux Compose lanes and the MCP smoke
 test, which CI runs. No physical phone or iOS testing.
+
+### House Colours app frame · December 29, 2026
+
+RAT-34. The app frame, `frame` theme color, migration 0024, lettering, rat and Archivo.
+All runs used synthetic data, disposable PostgreSQL 17 databases and Chromium on Windows.
+
+- API suite, in four shards that each had their own database: **544 passed**.
+- `npm run lint` and `npm run build` passed. `npm test`: **79 passed, 1 failed**; the
+  failure is the known Windows symlink restriction in `postcss-security.test.mjs`.
+- `tests/app-frame.browser.mjs` (**27 passed**) covers the bars, Back, More, every guard,
+  covered content, the keyboard, safe areas, reduced motion and outside hosts.
+- `tests/look.browser.mjs` (**3 passed**) measures contrast, smallest text, target size and
+  spacing at 412, 800 and 1440px, 100% and 150% text, light, dark and compact density.
+- Passed with no failures: after-save 56, appearance 18, browse-sort 3, bulk-move 16,
+  checklist-intake 4, collection-management 9, first-run 27, groups 3, import 21,
+  item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43, item-page 17,
+  location-audit 25, location-browse 14, screen-history 38, storage-mapping 4.
+- Failing before this change and still failing: inventory 25, collection-authoring 4,
+  collection-copy 4, collection-export 3, barcode 2, custom-browsing 2, movies 1 and
+  operations 1. `theme-transfer` needs a prepared server and was not run.
+- The inventory owner-login case fails now and then: first-time setup can open just after
+  Add is pressed. The unchanged base shows the same race.
+- The existing debug Android app on an Android 17 emulator: system bars, keyboard, Back,
+  More and turning sideways. It showed the top bar covering part of a field when 126px of
+  the page was left; the bar now scrolls away there, and a test covers it.
+
+Not run: the backup and restore script, the Linux install browser file, the Linux
+container web checks, a physical phone, iOS, and WebKit.
+
+#### After review · December 30, 2026
+
+Two reviews asked for changes. Each problem was reproduced by a failing test first.
+
+- More could cover a running or unclear save. Everything in it except Sign out now uses
+  the same leave check as the four buttons, and so does Import CSV.
+- Item titles in lists were 14px and in a contents check 14.4px. They are 17px, and
+  `look.mjs` measures them. Its 150% runs had not enlarged anything; they now check the
+  root size first and include 800px. Titles were the only problem found.
+- A field and its label could stay under the top bar after a sideways keyboard closed.
+  A test covers it, and three fields on the Android 17 emulator came back into view.
+- A failed sign-out could go unseen behind a full-screen task or a closed More.
+- `theme-transfer` passed its export and import phases on two clean disposable stacks,
+  not on the Linux install. The saved and exported theme has the derived frame `#0E1727`.
+- The app follows Android's text size setting. A desktop browser's own default text size
+  does not change it, because the root size is fixed at 16px.
+
+`npm run lint` and `npm run build` passed. `npm test`: 79 passed, and the known symlink
+case failed. No API file changed, so the API suite was not repeated. Browser files with no
+failures: app-frame 42, look 3, after-save 56, appearance 18, browse-sort 3, bulk-move 16,
+checklist-intake 4, collection-management 9, first-run 27, groups 3, import 21,
+item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43, item-page 17,
+location-audit 25, location-browse 14, screen-history 38, storage-mapping 4. The eight
+files that fail on the base fail in the same cases and numbers as above. All but one stop
+at the same line; the page-local type counts case in inventory gets further than on the
+base. Two inventory cases fail now and then: owner login, and focus after a phone edit.
+The second also failed in one of two runs of the unchanged base.
+
+#### After the second review · December 30, 2026
+
+Each problem was first reproduced by a failing test in the full app.
+
+- A failed sign-out opened More behind an open move review, or was cut off beside a
+  keyboard. It is now a small modal dialog. Tests hit-test its first and last line over a
+  review at 412x915, 360x640, 740x360, 412x97, 740x97 and 915x126, at 100% and 150% text,
+  and over whole-screen tasks, a draft, and a move that is running or ends meanwhile.
+- Turning a phone while its keyboard closed left the field or its label covered in 22 of
+  48 tried positions, and now in none. A turn with nothing covered moves nothing.
+- Closing More or turning the phone while sign-in loaded after Sign out left a blank page.
+  Tests delay `/login` through a click outside More, a turn, a narrower window, Escape,
+  one Back and two, and send one logout.
+- A `screen-history` test typed before the field had focus. It waits now.
+- On an Android 17 emulator the message covered the review, Back removed only it, and a
+  field came back into view after a turn. Back needs real taps there: Android skips
+  history entries made without one.
+
+`npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+case failed. `theme-transfer` passed both phases. Files with no failures have the counts
+above, except app-frame, which now has 51. The eight files that fail on the base fail in
+the same cases, and inventory's owner login case failed as well: on a fresh database it
+races the first-run setup offer, on the base too (3 of 6 runs), and it passes 8 of 8 on
+both once setup is skipped. The 390px sign-out after a save and the changed
+`screen-history` case each passed 15 of 15.
+
+### Home on phones · December 31, 2026
+
+RAT-35. Search, New arrivals, To sort out and Collections in place of the collection links
+at 760px and below. Synthetic data, disposable PostgreSQL 17 databases and Chromium on
+Windows. No API file changed, so the API suite was not repeated.
+
+- `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+  case in `postcss-security.test.mjs` failed.
+- `tests/home.browser.mjs` (**11 passed**) covers each part with nothing, one and many
+  things, slow and failed reads, a collection without items, long names, more than one
+  page of collections, Back to the same position and control from every destination, an
+  ended session, the keyboard in the arrivals row, and no sideways page scroll at 320 and
+  412px.
+- `tests/look.browser.mjs` (**3 passed**) now also measures Home while it loads, when every
+  part failed and without items, in light and dark at 100% and 150% text. It found Import
+  CSV 4px from the search field when Collection tools was open on Home; the gap is wider.
+- Tests that opened collections from the old phone Home were changed to the new one. The
+  phone home case in `inventory`, which failed before this change, now passes.
+- Browser files with no failures: app-frame 51, after-save 56, appearance 18, browse-sort 3,
+  bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
+  import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
+  item-page 17, location-audit 25, location-browse 14, screen-history 38, storage-mapping 4.
+  One item-intake-drafts case failed once on a busy computer: typing in a custom collection
+  while its fields load, at 390px. It then passed 38 repeats, and the whole file passed again.
+- Failing before this change and still failing in the same cases: inventory 24
+  (25 when its owner login case loses the race described above),
+  collection-authoring 4, collection-copy 4, collection-export 3, barcode 2,
+  custom-browsing 2, movies 1 and operations 1. Their later steps are not proven here.
+
+Not run: the Linux install browser file, a physical phone, iOS, and WebKit.
+
+#### After review · December 31, 2026
+
+Each problem was first reproduced by a failing test on the reviewed commit.
+
+- One answer of nothing, with the other read failed or slow, showed the empty collection. It
+  now takes both. A test covers all nine mixes of empty, failed and slow.
+- Late answers moved rows already on screen by up to 179px. A test now follows every control
+  on Home frame by frame, with each read slow in turn (300 and 1700ms), ending in rows,
+  nothing or a failure, at 320 and 412px and 100% and 150% text. None moves.
+- Turning a phone while sign-in loaded started Home's four reads. It starts none now, and the
+  collection rail is kept behind the phone layout again instead of reading on each turn.
+- Two item-intake cases at 390px failed now and then while waiting for `/login`. Closing More
+  on a turn steps back in history, which can cancel the first load of sign-in; the app then
+  starts it again and arrives. The old wait took the canceled load for a failure, on the
+  base too (2 of 16 runs, 4 of 16 on the reviewed commit). The tests now wait for the sign-in
+  page itself, which passed 16 of 16 runs on the base, the reviewed commit and this one.
+- Collections on Home have their count in the accessible name. Every built-in collection in
+  Manage collections has Browse collection. The look test found the two buttons too wide at
+  800px with 150% text; they wrap now.
+
+Lint and the build passed. `npm test`: 82 passed, and the known symlink case failed. Files
+with no failures have the counts above, except home 18 and collection-management 11. The
+inventory and custom-browsing files fail in the same cases as above. Not repeated:
+barcode, checklist-intake, storage-mapping, collection-authoring, collection-copy,
+collection-export, movies and operations.
+
+Still open: when nothing was saved in the app since Home was last shown, Back shows the earlier
+rows at once. If a read then fails or brings a change made elsewhere, those rows can move.
+
+#### Second review round · December 31, 2026
+
+RAT-46 (full-width item page and Add an item) was merged in. Late new arrivals now appear by
+themselves in the space of their placeholder, without a button. The movement test also checks,
+for arrivals that take 1700ms at 320 and 412px and 100% and 150% text, that the part keeps its
+height with long names, nothing and a failure; that every line of text on a late card is
+whole; and that the full name is in its accessible name. A copy of the app without the limit
+on lines fails that test. Another test holds a press on a placeholder and focus in the search
+field while the cards arrive: nothing opens, and focus stays.
+
+Lint and the build passed. `npm test`: 82 passed, and the known symlink case failed. Browser
+files, each on a fresh database, with no failures: home 19, look 3, app-frame 51,
+screen-history 38, first-run 27, after-save 56, collection-management 11, item-page 25,
+item-edit 88 and item-intake 135. The other browser files were not repeated after the merge.
+
+### Items first in lists and search · December 31, 2026
+
+RAT-36. The phone's search, collections, Options sheet and growing lists, place filters that
+include nested places, grouped order in the API, and bigger photos and place labels at every
+width. No migration. All runs used synthetic data, disposable PostgreSQL 17 databases and
+Chromium on Windows.
+
+- API suite: **566 passed**. `tests/test_list_browsing.py` covers nested places, group
+  order, places with one name, the rejected combinations and unchanged older answers.
+- `npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+  case failed.
+- `tests/item-lists.browser.mjs` (**28 passed**) covers the chips, the sheet and its Back,
+  growing lists, failed reads, a list that changes meanwhile, old addresses and Back from
+  far down. After review it also covers a slow or failed start of a selection, headings
+  while their counts are slow or fail, checks of a list that changed on another device,
+  keyboard focus in light and dark, and turning the phone.
+- At 412x915 the first item starts at 202px and seven whole rows show. Grouped comics show
+  six or seven with three or more issues in each series, and four, with the title of the
+  fifth, when every series has one issue.
+- Reading a whole loaded list again, on loopback: 2,000 items took 0.6–0.7 seconds in 21
+  reads (1.5 MB), and 5,000 took 1.6 seconds in 52 reads (3.9 MB). At a quarter of the
+  processor's speed that was 0.8 and 2.2 seconds, and 1.1 and 3.6 when an item had been
+  added. The reader's row stayed where it was. The reads follow each other, so a slow
+  connection adds its delay to each one.
+- 5,200 items in 445 nested places: 17 list and heading reads took 13–55 ms at the median
+  and at most 70 ms at the 95th percentile, over 25 reads each. No index was added.
+- Chromium at a quarter of its speed scrolled through 5,000 items without a gap or
+  duplicate in 54 seconds. Back returned to the same row in under 5 seconds. Longer lists
+  were not tried; search or a collection shortens them.
+- Passed with no failures: after-save 56, app-frame 51, appearance 18, browse-sort 3,
+  bulk-move 16, checklist-intake 4, collection-management 9, first-run 27, groups 3,
+  import 21, item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43,
+  item-page 17, location-audit 25, location-browse 14, look 3, screen-history 38,
+  storage-mapping 4. After the review fixes all of these passed again except
+  the three item-intake files, which did not run again; app-frame and appearance passed
+  five times each on fresh databases.
+- The eight files that fail on the base still fail, in the same cases. Two inventory cases,
+  a kept phone edit draft and a renamed matched edition, fail now and then on both.
+
+Not run: `theme-transfer`, the Linux install browser file, the Linux container web checks,
+an emulator, a physical phone, iOS and WebKit.
+
+#### Together with Home on phones · December 31, 2026
+
+RAT-35 and RAT-46 were merged in, after a last review fix: a failed refresh keeps the group
+headings and collection counts, and what follows reads them again from the first one. No API
+change since the counts above; the suite ran again: **566 passed**.
+
+- Every browser file ran on a fresh database. No failures: home 19, home-lists 5, item-lists 33,
+  after-save 56, app-frame 51, appearance 18, barcode 26 (with `tests/browser_server.py`),
+  browse-sort 3, bulk-move 16, checklist-intake 4, collection-management 11, first-run 27,
+  groups 3, import 21, item-edit 88, item-intake 135, item-intake-drafts 86,
+  item-intake-fields 43, item-page 25, location-audit 25, location-browse 14, look 3,
+  screen-history 38 and storage-mapping 4.
+- `tests/home-lists.browser.mjs` covers the paths between Home and the lists: search, order, place
+  and Options count from every way in, Back with position and focus, which screen reads what and
+  how often, saves and moves showing on both, and the full-width item page and Add an item. It
+  passed 12 repeats beside other suites.
+- It found two differences between the parts, now fixed. A collection opened from Home kept an
+  earlier search and place, so the list held fewer items than its row on Home said. A chip
+  pressed after See all changed the order.
+- Failing on the merged build and on the feature branch in the same cases: inventory,
+  collection-authoring 4, collection-copy 4, collection-export 3, custom-browsing 2, movies 1,
+  operations 1 and theme-transfer 1. Inventory fails 24 or 25: a matched edition and a kept phone
+  edit draft fail now and then on both. Its owner login case never passed on an empty collection
+  here, because there is no toolbar to use; it now has an item with a photo and passed 9 of 9.
+
+Afterwards Home and the lists were matched in three details: photos and names of new arrivals each
+start on one line, the accent line of dark themes is below the search field on lists too, and
+cards on Home say No place yet. On fresh databases: home 20, home-lists 6, item-lists 33, look 3,
+app-frame 51 and location-browse 14, no failures at the end.
+
+- One Home test, turning the phone while sign-in loads, first failed once beside other suites. It
+  holds the sign-in page back, and its press on Sign out could wait for that same page. With an
+  immediate answer to sign-out the old test failed 5 of 24 runs and the corrected one none of 24.
+  The app did not change for it.
+
+Not run: the Linux install browser file, an emulator, a physical phone, iOS and WebKit.

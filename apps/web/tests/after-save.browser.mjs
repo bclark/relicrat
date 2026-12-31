@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
-import {chooseCollection,chooseLocation,showTools} from './journey-test-helpers.mjs';
+import {addControl,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection,chooseLocation,openMove,showTools,pressSearch} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
@@ -45,13 +45,11 @@ async function directoryRow(page,place){
  return row;
 }
 async function openLocation(page,place){
- if(!await button(page,'Browse locations').isVisible())await chooseCollection(page,'');
- if(!await button(page,'Browse locations').isVisible())await page.locator('.phone-back').click();
- await button(page,'Browse locations').click();
+ await leaveTask(page);await mainTab(page,'Places').click();
  await(await directoryRow(page,place)).click();await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();
 }
 async function saveAt(page,place,title){
- await openLocation(page,place);await button(page,'Add a copy to '+place.name).click();
+ await openLocation(page,place);await button(page,'Add an item to '+place.name).click();
  await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill(title);
  await button(page,'Save item').click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
 }
@@ -63,7 +61,7 @@ for(const width of [1440,390]){
   await saveComic(page,title);
   assert.equal(await status(page),'Saved in Comics. '+unassigned);
   assert.deepEqual((await page.locator('.item-intake .intake-actions button').allInnerTexts()),['Add a photo of this copy','Place in a box or shelf','View item','Add another item']);
-  for(const control of await page.locator('.item-intake button').all())if(!await control.evaluate(e=>e.classList.contains('text-button')))assert.ok((await control.boundingBox()).height>=44);
+  for(const control of await page.locator('.item-intake button').all())if(!await control.evaluate(e=>e.classList.contains('text-button')))assert.ok((await control.boundingBox()).height>=48);
   await noOverflow(page);await shot(page,`confirmation-${width}`);assert.deepEqual(totals(sent),[1,0,0,0]);
 
   await button(page,'Add a photo of this copy').click();await ready(page,'#photo');await shot(page,`photo-control-${width}`);
@@ -74,17 +72,16 @@ for(const width of [1440,390]){
   await button(page,'Upload photo').click();await page.getByText('Uploading photo…',{exact:true}).waitFor();release();
   await page.getByText('Photo saved. The copy and its existing history are unchanged.',{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,0,0]);
-  await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
+  await openMove(page);await chooseLocation(page.locator('#copy-location'),box.id,'locations');await page.getByText(`Added to ${box.name}.`,{exact:true}).waitFor();
   assert.deepEqual(totals(sent),[1,1,1,0]);
 
   // All three ways into the copy come back to the collection.
-  const back=width<760?/^Back to collections?$/:'Back to collection';
   for(const name of ['Add a photo of this copy','Place in a box or shelf','View item']){
-   if(await page.locator('.back-to-collection').isVisible())await page.locator('.back-to-collection').click();
+   if(await page.locator('.copy-inspector').isVisible())await page.locator('#screen-back').click();
    await saveComic(page,`${title} ${name}`);await button(page,name).click();
    if(name==='View item')await page.waitForFunction(()=>document.activeElement?.id==='record-title');
    else await ready(page,name==='Place in a box or shelf'?'#copy-location':'#photo');
-   await page.getByRole('button',{name:back}).click();
+   await button(page,'Back').click();
    await page.getByRole('heading',{name:'Comics',exact:true,level:1}).waitFor();assert.equal(await page.locator('.item-intake').isVisible(),false);
   }
   assert.deepEqual(totals(sent),[4,1,1,0]);assert.equal(f.choosers,0);
@@ -125,11 +122,11 @@ for(const width of [1440,390]){
   const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:longName(width)}),title=`Synthetic shelf copy ${width}`;
   await openLocation(page,place);
   assert.equal(await page.locator('.collection').getByRole('button',{name:'Add an item',exact:true}).count(),0);
-  await page.getByText('A new copy is saved first and placed here second.',{exact:true}).waitFor();
-  const adding=button(page,'Add a copy to '+place.name);
+  await page.getByText('A new item is saved first and placed here second.',{exact:true}).waitFor();
+  const adding=button(page,'Add an item to '+place.name);
   assert.equal(await adding.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);await noOverflow(page);await shot(page,`location-${width}`);
   // The phone's header button takes the same path.
-  await(width<760?button(page,'Add an item'):adding).click();
+  await(width<760?addControl(page):adding).click();
   const note=page.locator('.item-intake').getByText(`After you save, you can place this copy in ${place.name}. Saving does not store it there.`,{exact:true});
   await note.waitFor();assert.equal(await page.locator('#intake-destination').inputValue(),'');await noOverflow(page);await shot(page,`location-intake-${width}`);
   await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill(title);
@@ -144,17 +141,23 @@ for(const width of [1440,390]){
   assert.equal(await button(page,'Add another item').isDisabled(),true);
   // Leaving now would lose the answer.
   const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});
-  await page.evaluate(()=>{window.samePage=true;});await page.getByRole('link',{name:'RelicRat',exact:true}).click();
-  if(width<760)await button(page,'Menu').click();await button(page,'Sign out').click();
-  assert.deepEqual(dialogs,['This copy is still being placed. Wait for it to finish, then sign out.']);assert.equal(await page.evaluate(()=>window.samePage),true);
-  if(width<760)await page.keyboard.press('Escape');
+  await page.evaluate(()=>{window.samePage=true;});
+  // An upright phone has only Back here, and it waits too. Turned sideways, it has every way out.
+  assert.equal(await screenBack(page).isDisabled(),true);
+  if(width<760){assert.equal(await page.getByRole('link',{name:'RelicRat',exact:true}).isVisible(),false);assert.equal(await moreTab(page).isVisible(),false);}
+  await openOver(page,async()=>{
+   await page.getByRole('link',{name:'RelicRat',exact:true}).click();await page.waitForTimeout(150);assert.deepEqual(dialogs,[]);
+   await moreTab(page).click();await button(page,'Sign out').click();
+  });
+  assert.deepEqual(dialogs,['This copy is still being placed. Wait for it to finish, then sign out.']);
+  assert.equal(await page.evaluate(()=>window.samePage),true);
   release();await page.locator('.item-intake [role=status]').getByText(`Saved in Comics. This copy is now in ${place.name}.`,{exact:true}).waitFor();
   assert.equal(await button(page,'Place in '+place.name).count(),0);assert.equal(await button(page,'Place in a box or shelf').count(),0);
   await page.waitForFunction(()=>document.activeElement?.id==='add-find');await shot(page,`location-placed-${width}`);
   assert.deepEqual(totals(sent),[1,0,1,0]);assert.deepEqual(sent.moves,[{storage_location_id:place.id,expected_storage_revision:0}]);
-  await button(page,'Back to '+place.name).click();
-  await page.locator(`#copy-row-${copy.id}`).waitFor();await page.locator('.result-status').getByText('1 copy',{exact:true}).waitFor();
-  await button(page,'All locations').click();const row=await directoryRow(page,place);await row.getByText('1 copy',{exact:true}).waitFor();
+  await button(page,'Back').click();
+  await page.locator(`#copy-row-${copy.id}`).waitFor();await page.locator('.result-status').getByText('1 item directly here',{exact:true}).waitFor();
+  await button(page,'Back').click();const row=await directoryRow(page,place);await row.getByText('1 item',{exact:true}).waitFor();
  });
 
  // Something else changed, or could not be read, between saving the copy and placing it.
@@ -179,13 +182,13 @@ for(const width of [1440,390]){
 
  test(`a confirmation shown again after a panel drops what may have changed at ${width}px`,async t=>{
   const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:`Covered box ${width}`}),intake=page.locator('.item-intake');
-  const cover=async()=>{if(!await button(page,'Appearance').isVisible())await button(page,'Menu').click();await button(page,'Appearance').click();await page.locator('#theme-name').waitFor();assert.equal(await intake.isVisible(),false);await button(page,'Back to collection').click();await intake.waitFor();};
+  const cover=async()=>{await openOver(page,async()=>{await moreTab(page).click();await button(page,'Appearance').click();await page.locator('#theme-name').waitFor();});assert.equal(await intake.isVisible(),false);await button(page,'Back').click();await intake.waitFor();};
   await saveAt(page,place,`Synthetic covered ${width}`);assert.equal(await status(page),'Saved in Comics. '+unassigned);
   await cover();assert.equal(await status(page),'Saved in Comics.');assert.doesNotMatch(await intake.innerText(),/unassigned|no photos/i);
   await button(page,'Place in '+place.name).click();await intake.getByText(`Saved in Comics. This copy is now in ${place.name}.`,{exact:true}).waitFor();
   await cover();assert.equal(await status(page),'Saved in Comics. This copy was placed. View item shows where it is.');assert.deepEqual(totals(sent),[1,0,1,0]);
   // A refused move is checked again rather than repeated.
-  await button(page,'Back to '+place.name).click();await button(page,'Add a copy to '+place.name).click();await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Synthetic covered refusal');await button(page,'Save item').click();
+  await button(page,'Back').click();await button(page,'Add an item to '+place.name).click();await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Synthetic covered refusal');await button(page,'Save item').click();
   await page.route('**/location',r=>r.fulfill({status:404,json:{detail:'Location not found'}}));
   await button(page,'Place in '+place.name).click();await intake.getByRole('alert').waitFor();assert.equal(await status(page),'Saved in Comics. This copy is still Unassigned.');
   await cover();assert.equal(await status(page),'Saved in Comics. Its place needs checking.');assert.doesNotMatch(await intake.innerText(),/unassigned/i);
@@ -200,8 +203,8 @@ for(const width of [1440,390]){
   let release,asked,finished,first=true;const held=new Promise(r=>{release=r;}),asking=new Promise(r=>{asked=r;}),answered=new Promise(r=>{finished=r;});t.after(()=>release());
   await page.route('**/api/v1/storage-locations/'+place.id,async r=>{if(!first)return r.continue();first=false;const response=await r.fetch();asked();await held;await r.fulfill({response}).catch(()=>{});finished();});
   await button(page,'Place in '+place.name).click();await intake.getByText(generic,{exact:true}).waitFor();await asking;await page.waitForFunction(()=>document.activeElement?.id==='add-find');
-  const open=async name=>{if(name==='Import CSV')await showTools(page);else if(!await button(page,name).isVisible())await button(page,'Menu').click();await button(page,name).click();await intake.waitFor({state:'hidden'});};
-  const leave=async()=>{await page.getByRole('button',{name:/^Back to (collection|inventory)$/}).filter({visible:true}).click();await intake.waitFor();};
+  const open=name=>openOver(page,async()=>{if(name==='Import CSV')await showTools(page);else await moreTab(page).click();await button(page,name).click();await intake.waitFor({state:'hidden'});});
+  const leave=async()=>{await page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).click();await intake.waitFor();};
   const another=async title=>{await button(page,'Add another item').click();await page.locator('#find-title').fill(title);await button(page,'Save item').click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();};
   let shown=generic,moves=1;
   if(['Appearance','Manage collections','Import CSV'].includes(next)){await open(next);await leave();}
@@ -213,7 +216,7 @@ for(const width of [1440,390]){
   if(next==='a new unplaced copy'){await another(`Synthetic unplaced ${width}`);shown='Saved in Comics. '+unassigned;}
   if(next==='Add another item'){await button(page,next).click();await page.locator('#find-title').fill('Late draft');}
   if(next==='View item'){await button(page,next).click();await page.waitForFunction(()=>document.activeElement?.id==='record-title');}
-  if(next==='Sign out'){if(!await button(page,next).isVisible())await button(page,'Menu').click();await button(page,next).click();await page.waitForURL('**/login');await page.getByLabel('Owner password').waitFor();}
+  if(next==='Sign out'){await leaveTask(page);await moreTab(page).click();await button(page,next).click();await page.waitForURL('**/login');await page.getByLabel('Owner password').waitFor();}
   await page.waitForTimeout(200);await page.evaluate(()=>{window.focusBefore=document.activeElement;});
   release();await answered;await page.waitForTimeout(200);
   assert.equal(await page.evaluate(()=>document.activeElement===window.focusBefore),true,'Focus stays put');
@@ -257,31 +260,29 @@ for(const width of [1440,390]){
 
  test(`the location is remembered only for its own Add an item at ${width}px`,async t=>{
   const {page,context,sent}=await start(t,width),place=await post(context,'storage-locations',{name:`Remembered box ${width}`});
-  const note=page.locator('.intake-place-note'),adding=button(page,'Add a copy to '+place.name),menu=async name=>{if(!await button(page,name).isVisible())await button(page,'Menu').click();await button(page,name).click();};
+  const note=page.locator('.intake-place-note'),adding=button(page,'Add an item to '+place.name),menu=async name=>{await moreTab(page).click();await button(page,name).click();};
   await openLocation(page,place);await adding.click();await note.waitFor();
   await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Remembered draft');
   for(const panel of ['Appearance','Manage collections']){
-   await menu(panel);await note.waitFor({state:'hidden'});
+   await openOver(page,()=>menu(panel));await note.waitFor({state:'hidden'});
    await page.setViewportSize({width:width<760?900:390,height:1100});
-   await page.getByRole('button',{name:/^Back to (collection|inventory)$/}).first().click();await note.waitFor();
+   await page.getByRole('button',{name:'Back',exact:true}).first().click();await note.waitFor();
    await page.setViewportSize({width,height:1100});await note.waitFor();assert.equal(await page.locator('#find-title').inputValue(),'Remembered draft');
   }
   // Going back forgets it; the draft stays.
-  await button(page,'Back to '+place.name).click();await adding.waitFor();
+  await button(page,'Back').click();await adding.waitFor();
   await add(page,'');assert.equal(await note.count(),0);assert.equal(await page.locator('#find-title').inputValue(),'Remembered draft');
   if(width<760){
    // The opening screen's + Add is a general one, even with a location page underneath.
-   await openLocation(page,place);await page.locator('.phone-back').click();await button(page,'Add an item').click();
+   await openLocation(page,place);await page.locator('#screen-back').click();await addControl(page).click();
    await page.locator('#find-title').waitFor();assert.equal(await note.count(),0);
   }
   await button(page,'Save item').click();await page.getByRole('heading',{name:'Remembered draft added.',exact:true}).waitFor();
   assert.equal(await page.locator('.intake-place').count(),0);
 
-  // Unassigned copies keeps the ordinary button.
-  if(width<760)await chooseCollection(page,'');
-  if(width<760)await page.locator('.phone-back').click();
-  await button(page,'Browse locations').click();await button(page,'Unassigned copies').click();
-  await button(page,'Add an item').click();await page.locator('#find-title').waitFor();assert.equal(await note.count(),0);
+  // Unassigned keeps the ordinary button.
+  await leaveTask(page);await mainTab(page,'Places').click();await button(page,'Unassigned').click();
+  await addControl(page).click();await page.locator('#find-title').waitFor();assert.equal(await note.count(),0);
 
   // Add another item keeps both the collection and the place.
   await saveAt(page,place,'Remembered second');await button(page,'Add another item').click();await note.waitFor();
@@ -290,16 +291,17 @@ for(const width of [1440,390]){
   // An unclear save keeps its lock, its place and the Sign out question.
   await page.route(url=>url.pathname==='/api/v1/inventory',async r=>{if(r.request().method()!=='POST')return r.continue();assert.ok((await r.fetch()).ok());return r.abort('failed');});
   await page.locator('#find-title').fill('Remembered unclear');await button(page,'Save item').click();await assertUnclear(page,'Remembered unclear');
-  await page.getByRole('link',{name:'RelicRat',exact:true}).click();await assertUnclear(page,'Remembered unclear');await note.waitFor();
+  await openOver(page,()=>page.getByRole('link',{name:'RelicRat',exact:true}).click());await assertUnclear(page,'Remembered unclear');await note.waitFor();
   const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
-  await menu('Sign out');assert.equal(dialogs.length,1);assert.match(dialogs[0],/^Your last Add an item save is not confirmed/);
+  await leaveTask(page);await menu('Sign out');assert.equal(dialogs.length,1);assert.match(dialogs[0],/^Your last Add an item save is not confirmed/);
+  if(width<760)await mainTab(page,'Add').click();
   await assertUnclear(page,'Remembered unclear');assert.equal(sent.move,0);assert.equal(sent.item,3);
  });
 
 }
 // Last, because it fills the first page of destinations.
 for(const width of [1440,390]){
- test(`Move existing copies here starts the reviewed move with the location chosen at ${width}px`,async t=>{
+ test(`Move items here starts the reviewed move with the location chosen at ${width}px`,async t=>{
   const {page,context}=await start(t,width),inside=await post(context,'storage-locations',{name:`Room for ${width}`});
   // Later than the first page of destinations.
   for(let i=0;i<101;i++)await post(context,'storage-locations',{name:`Filler ${width} ${i}`,parent_id:inside.id});
@@ -308,9 +310,9 @@ for(const width of [1440,390]){
   await post(context,`inventory/${copies[0].id}/location`,{storage_location_id:place.id,expected_storage_revision:0});
   const moves=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/move-copies'))moves.push(r.postDataJSON());});
   await page.goto(`${base}/?location=${place.id}`);await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();await page.locator(`#copy-row-${copies[0].id}`).waitFor();
-  const moveHere=button(page,'Move existing copies here'),selection=page.getByRole('region',{name:'Move selected copies',exact:true});
+  const moveHere={click:async()=>{await page.locator('#location-more').click();await button(page,'Move items here').click();}},selection=page.getByRole('region',{name:'Move selected copies',exact:true});
   await moveHere.click();await selection.waitFor();
-  const find=async()=>{await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await button(page,'Search').click();await page.locator(`#copy-row-${copies[1].id}`).waitFor();await page.locator('.result-status').getByText('3 copies',{exact:true}).waitFor();};
+  const find=async()=>{await page.locator('#query').fill(prefix);await pressSearch(page);await page.locator(`#copy-row-${copies[1].id}`).waitFor();await page.locator('.result-status').getByText('3 items',{exact:true}).waitFor();};
   await find();
   const destination=page.getByLabel('Move selected copies to',{exact:true});
   assert.equal(await destination.inputValue(),place.id);assert.equal(await destination.locator('option:checked').innerText(),`${inside.name} / ${place.name}`);
@@ -328,7 +330,7 @@ for(const width of [1440,390]){
   await page.getByText(`Moved 2 copies to ${inside.name} / ${place.name}.`,{exact:true}).waitFor();
   await page.getByRole('heading',{name:place.name,exact:true,level:1}).waitFor();for(const copy of copies)await page.locator(`#copy-row-${copy.id}`).waitFor();
   assert.equal(moves.length,1);assert.deepEqual(moves[0].copies.map(c=>c.id).sort(),copies.slice(1).map(c=>c.id).sort());
-  await moveHere.click();await selection.waitFor();await page.getByLabel('Find a copy',{exact:true}).fill(prefix);await button(page,'Search').click();
+  await moveHere.click();await selection.waitFor();await page.locator('#query').fill(prefix);await pressSearch(page);
   await page.getByText(`Every copy on this page is already in ${place.name}. Try another page or search for a copy.`,{exact:true}).waitFor();assert.equal(await button(page,'Review move').isDisabled(),true);
  });
 }

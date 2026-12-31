@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {chooseCollection,chooseLocation,openDisclosure,skipSetup} from './journey-test-helpers.mjs';
+import {closeSignOutFailed,mainTab,moreTab,chooseCollection,chooseLocation,openDisclosure,skipSetup,openMove,openAddPhoto,openMore,pressSearch,chooseView} from './journey-test-helpers.mjs';
 import {add,assertUnclear} from './item-intake-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
-async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.collection-sidebar [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
+async function setup(t,width=1440){const browser=await chromium.launch({executablePath:process.env.RELICRAT_TEST_CHROME});t.after(()=>browser.close());const context=await browser.newContext({viewport:{width,height:1000}});assert.equal((await context.request.post(base+'/api/v1/auth/login',{data:{password:'synthetic-only-owner-password'},headers:{Origin:base}})).status(),200);await skipSetup(context.request,base);const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(()=>assert.deepEqual(errors,[]));await page.goto(base);await page.locator('.management-navigation [data-collection="movie"]').waitFor({state:'attached'});return {page,context};}
 async function create(context,data){const r=await context.request.post(base+'/api/v1/inventory',{data,headers:{Origin:base}});assert.equal(r.status(),201,await r.text());return r.json();}
-async function open(page,type,title,name=new RegExp('^Open .*'+title)){await chooseCollection(page,type);if(!(await page.getByLabel('Browse view',{exact:true}).isVisible()))await page.getByRole('button',{name:/^Filters(?: \(\d+\))?$/,exact:true}).click();await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.locator('#query').fill(title);await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();}
+async function open(page,type,title,name=new RegExp('^Open .*'+title)){await chooseCollection(page,type);await chooseView(page,'copies');await page.locator('#query').fill(title);await pressSearch(page);await page.getByRole('button',{name,exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();}
 async function editDetails(page,name='Edit details'){
  // Opening schedules autofocus on the first input; fill must not race that focus change.
  await page.waitForFunction(()=>{const input=document.querySelector('.copy-details-form form input');return input&&!input.matches(':disabled');});
@@ -17,8 +17,8 @@ async function editDetails(page,name='Edit details'){
 }
 async function capture(page,name){const dir=process.env.RELICRAT_CAPTURE_DIR;if(!dir)return;await mkdir(dir,{recursive:true});await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:dir+'/'+name+'.png',fullPage:true});}
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgl1QGAACGAEwFRbXWAAAAAElFTkSuQmCC','base64');
-test('focused editor: Back keeps the detail draft, independent storage and photos survive save',async t=>{const {page,context}=await setup(t);const title='North Window '+Date.now();const copy=await create(context,{title,description:'Synthetic sleeve note',collection_type:'record',record_details:{artist:'Tideline',format:'Vinyl'},edition_label:'Blue vinyl'});const location=await context.request.post(base+'/api/v1/storage-locations',{data:{name:'Synthetic Box B '+Date.now(),parent_id:null},headers:{Origin:base}});assert.equal(location.status(),201);const loc=await location.json();await open(page,'record',title);assert.equal(await page.locator('.collection').isVisible(),false);assert.equal(await page.getByRole('form',{name:'Edit copy details'}).isVisible(),false);await capture(page,'desktop-view');await editDetails(page);assert.equal(await page.locator('#copy-type').isVisible(),false);await page.getByRole('button',{name:'Back to item',exact:true}).click();await chooseLocation(page.locator('#copy-location'),loc.id,'locations');await page.getByRole('status').filter({hasText:'Added to '+loc.name}).waitFor();await page.getByLabel('Photo file',{exact:true}).setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await page.getByRole('button',{name:'Upload photo',exact:true}).click();await page.getByRole('status').filter({hasText:'Photo saved.'}).waitFor();await editDetails(page);assert.equal(await page.getByRole('button',{name:'Save changes'}).isDisabled(),true);await page.locator('#copy-edition').fill('Numbered blue vinyl');assert.equal(await page.locator('#copy-edition').inputValue(),'Numbered blue vinyl');await capture(page,'desktop-edit');await page.setViewportSize({width:390,height:1000});await capture(page,'phone-edit');await page.getByRole('button',{name:'Back to item'}).click();await editDetails(page,'Continue editing');assert.equal(await page.locator('#copy-edition').inputValue(),'Numbered blue vinyl');await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();const actual=await(await context.request.get(base+'/api/v1/inventory/'+copy.id)).json();assert.equal(actual.storage_location_id,loc.id);assert.equal(actual.description,'Synthetic sleeve note');assert.equal(actual.record_details.artist,'Tideline');assert.equal(actual.edition_label,'Numbered blue vinyl');assert.equal((await(await context.request.get(base+`/api/v1/inventory/${copy.id}/photos`)).json()).length,1);await capture(page,'phone-view');await page.getByRole('button',{name:'Back to collection',exact:true}).click();assert.equal(await page.locator('#query').inputValue(),title);});
-test('focused editor: configured Comics and Movies fields save without changing identity',async t=>{const {page,context}=await setup(t);for(const [type,details,id,value]of [['comic',{comic_details:{issue_number:'12',publisher:'Lantern Press'}},'copy-publisher','New Lantern'],['movie',{movie_details:{media_format:'Blu-ray',studio:'Northlight'}},'copy-studio','New Northlight']]){const title='Synthetic '+type+' '+Date.now();const copy=await create(context,{title,collection_type:type,...details});await open(page,type,title);await editDetails(page);await page.locator('#'+id).fill(value);await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();const actual=await(await context.request.get(base+'/api/v1/inventory/'+copy.id)).json();assert.equal(actual.id,copy.id);assert.equal(actual.collection_type,type);assert.equal(actual[type==='comic'?'comic_details':'movie_details'][type==='comic'?'publisher':'studio'],value);await page.getByRole('button',{name:'Back to collection',exact:true}).click();}});
+test('focused editor: Back keeps the detail draft, independent storage and photos survive save',async t=>{const {page,context}=await setup(t);const title='North Window '+Date.now();const copy=await create(context,{title,description:'Synthetic sleeve note',collection_type:'record',record_details:{artist:'Tideline',format:'Vinyl'},edition_label:'Blue vinyl'});const location=await context.request.post(base+'/api/v1/storage-locations',{data:{name:'Synthetic Box B '+Date.now(),parent_id:null},headers:{Origin:base}});assert.equal(location.status(),201);const loc=await location.json();await open(page,'record',title);assert.equal(await page.locator('.collection').isVisible(),false);assert.equal(await page.getByRole('form',{name:'Edit copy details'}).isVisible(),false);await capture(page,'desktop-view');await editDetails(page);assert.equal(await page.locator('#copy-type').isVisible(),false);await page.getByRole('button',{name:'Back',exact:true}).click();await openMove(page);await chooseLocation(page.locator('#copy-location'),loc.id,'locations');await page.getByRole('status').filter({hasText:'Added to '+loc.name}).waitFor();await openAddPhoto(page);await page.getByLabel('Photo file',{exact:true}).setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await page.getByRole('button',{name:'Upload photo',exact:true}).click();await page.getByRole('status').filter({hasText:'Photo saved.'}).waitFor();await editDetails(page);assert.equal(await page.getByRole('button',{name:'Save changes'}).isDisabled(),true);await page.locator('#copy-edition').fill('Numbered blue vinyl');assert.equal(await page.locator('#copy-edition').inputValue(),'Numbered blue vinyl');await capture(page,'desktop-edit');await page.setViewportSize({width:390,height:1000});await capture(page,'phone-edit');await page.getByRole('button',{name:'Back',exact:true}).click();await editDetails(page,'Continue editing');assert.equal(await page.locator('#copy-edition').inputValue(),'Numbered blue vinyl');await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();const actual=await(await context.request.get(base+'/api/v1/inventory/'+copy.id)).json();assert.equal(actual.storage_location_id,loc.id);assert.equal(actual.description,'Synthetic sleeve note');assert.equal(actual.record_details.artist,'Tideline');assert.equal(actual.edition_label,'Numbered blue vinyl');assert.equal((await(await context.request.get(base+`/api/v1/inventory/${copy.id}/photos`)).json()).length,1);await capture(page,'phone-view');await page.getByRole('button',{name:'Back',exact:true}).click();assert.equal(await page.locator('#query').inputValue(),title);});
+test('focused editor: configured Comics and Movies fields save without changing identity',async t=>{const {page,context}=await setup(t);for(const [type,details,id,value]of [['comic',{comic_details:{issue_number:'12',publisher:'Lantern Press'}},'copy-publisher','New Lantern'],['movie',{movie_details:{media_format:'Blu-ray',studio:'Northlight'}},'copy-studio','New Northlight']]){const title='Synthetic '+type+' '+Date.now();const copy=await create(context,{title,collection_type:type,...details});await open(page,type,title);await editDetails(page);await page.locator('#'+id).fill(value);await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();const actual=await(await context.request.get(base+'/api/v1/inventory/'+copy.id)).json();assert.equal(actual.id,copy.id);assert.equal(actual.collection_type,type);assert.equal(actual[type==='comic'?'comic_details':'movie_details'][type==='comic'?'publisher':'studio'],value);await page.getByRole('button',{name:'Back',exact:true}).click();}});
 test('focused editor: response lost after commit stays locked and saved-state inspection never retries',async t=>{const {page,context}=await setup(t,390);const title='Unconfirmed movie '+Date.now();const copy=await create(context,{title,collection_type:'movie'});await open(page,'movie',title);let writes=0;await page.route(`**/api/v1/inventory/${copy.id}/details`,async route=>{writes++;const response=await route.fetch();assert.equal(response.status(),200);await route.fulfill({status:502,json:{detail:'Synthetic response lost'}});});await editDetails(page);await page.locator('#copy-title').fill(title+' revised');await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('status').filter({hasText:'Save needs review'}).waitFor();assert.equal(await page.getByRole('button',{name:'Save changes'}).isDisabled(),true);await capture(page,'phone-recovery');await page.getByRole('button',{name:'Inspect saved details'}).click();await page.getByRole('heading',{name:'Saved record — separate from your draft'}).waitFor();assert.equal(await page.locator('#copy-title').inputValue(),title+' revised');assert.equal(writes,1);page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Reload copy',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();assert.equal(writes,1);assert.equal((await(await context.request.get(base+'/api/v1/inventory/'+copy.id)).json()).details_revision,1);});
 test('focused editor: custom controls preserve membership, clear boolean and reload a stale definition',async t=>{const {page,context}=await setup(t,390);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='edit-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='edit-'+suffix;raw.collection.name='Synthetic figures '+suffix;raw.type_definition.optional_fields=[{id:'head_variant',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:30},{id:'accessories',label:'Accessories included',input:'checkbox',max_length:5}];const c=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(c.status(),200,await c.text());const collection=await c.json();const r=await context.request.post(base+`/api/v1/custom-collections/${collection.id}/copies`,{data:{request_id:randomUUID(),expected_type_revision:collection.type_revision,title:'Synthetic Scout',custom_details:{head_variant:'Soft',accessories:true}},headers:{Origin:base}});assert.equal(r.status(),200,await r.text());const copy=await r.json();await page.reload();await open(page,'custom:'+collection.id,'Synthetic Scout');await editDetails(page);await page.getByRole('radio',{name:'Hard',exact:true}).check();await page.getByRole('button',{name:'Clear Accessories included',exact:true}).click();page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Cancel',exact:true}).click();await editDetails(page);assert.equal(await page.getByRole('radio',{name:'Soft',exact:true}).isChecked(),true);assert.equal(await page.getByRole('checkbox',{name:'Accessories included',exact:true}).isChecked(),true);assert.equal(await page.getByRole('button',{name:'Save changes'}).isDisabled(),true);await page.getByRole('radio',{name:'Hard',exact:true}).check();await page.getByRole('button',{name:'Clear Accessories included',exact:true}).click();await capture(page,'phone-custom');const definition=structuredClone(collection.proposal.type_definition);definition.title.label='Revised character name';assert.equal((await context.request.post(base+`/api/v1/custom-collections/${collection.id}/definition`,{data:{expected_revision:collection.type_revision,definition},headers:{Origin:base}})).status(),200);await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('alert').filter({hasText:'Reload field controls'}).waitFor();await page.getByRole('button',{name:'Reload field controls',exact:true}).click();await page.getByLabel('Revised character name',{exact:true}).waitFor();assert.equal(await page.getByRole('radio',{name:'Hard',exact:true}).isChecked(),true);await page.getByRole('button',{name:'Save changes'}).click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();const actual=await(await context.request.get(base+'/api/v1/inventory/'+copy.id)).json();assert.equal(actual.custom_collection_id,collection.id);assert.equal(actual.custom_details.head_variant,'Hard');assert.equal(Object.hasOwn(actual.custom_details,'accessories'),false);await editDetails(page);await page.getByRole('group',{name:'Accessories included (optional)',exact:true}).getByText('Not recorded',{exact:true}).waitFor();assert.equal(await page.locator('#copy-type').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);});
 
@@ -56,7 +56,7 @@ for(const width of [1440,390]){
   const text=`Crease on the ${title} sleeve.\n\n  Bought with the poster.`;
   await noteBox(page).fill(text+'\n');
   await notes(page).getByText('Unsaved changes to this note.',{exact:true}).waitFor();
-  for(const control of [button(page,'Save notes'),button(page,'Cancel')])assert.ok((await control.boundingBox()).height>=44);
+  for(const control of [button(page,'Save notes'),button(page,'Cancel')])assert.ok((await control.boundingBox()).height>=48);
   await noSideways(page);await capture(page,`notes-edit-${width}`);
   await button(page,'Save notes').click();
   await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();
@@ -159,7 +159,7 @@ for(const width of [1440,390]){
   await open(page,'other',title);await openNotes(page);await noteBox(page).fill('After');await button(page,'Save notes').click();
   await button(page,'Saving…').waitFor();
   const history=page.locator('details.movement-history').filter({hasText:'Copy edit history'}).locator('summary');
-  await history.focus();const top=(await history.boundingBox()).y;
+  await openMore(page);await history.focus();const top=(await history.boundingBox()).y;
   release();await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();await page.waitForTimeout(200);
   assert.equal(await history.evaluate(summary=>document.activeElement===summary),true);
   assert.ok(Math.abs((await history.boundingBox()).y-top)<400,'the page did not jump to the top');
@@ -171,8 +171,8 @@ for(const width of [1440,390]){
   const place=await(await api(context,'storage-locations',{name:unique('Focus box'),parent_id:null})).json();
   await page.route(`**/api/v1/inventory/${copy.id}/${save==='photo'?'photos':save}`,route=>route.request().method()==='POST'?route.fulfill({status:409,json:{detail:'Synthetic conflict'}}):route.continue());
   await open(page,'other',title);
-  if(save==='location')await chooseLocation(page.locator('#copy-location'),place.id);
-  else if(save==='photo'){await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
+  if(save==='location'){await openMove(page);await chooseLocation(page.locator('#copy-location'),place.id,'locations');}
+  else if(save==='photo'){await openAddPhoto(page);await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
   else{await editDetails(page);await page.locator('#copy-title').fill(title+' two');await button(page,'Save changes').click();}
   await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();await page.waitForTimeout(200);
   assert.notEqual(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Save recovery');
@@ -191,7 +191,7 @@ for(const width of [1440,390]){
   assert.equal(await noteBox(page).inputValue(),'After');assert.equal(await button(page,'Save notes').isDisabled(),true);assert.equal(await button(page,'Cancel').isDisabled(),true);
   await capture(page,`notes-lost-${width}`);
   // An unclear save cannot be left behind for another copy.
-  await button(page,'Back to collection').click();const blocked=answer(page);
+  await button(page,'Back').click();const blocked=answer(page);
   await button(page,`Open ${other.title}`).click();assert.deepEqual(blocked.asked,['alert']);blocked.stop();
   await button(page,`Open ${title}`).click();assert.equal(await noteBox(page).inputValue(),'After');
   const question=answer(page);await button(page,'Reload copy').click();
@@ -205,10 +205,10 @@ for(const width of [1440,390]){
   const title=unique('Two editors'),copy=await create(context,{title,description:'Kept note'});
   await open(page,'other',title);await openNotes(page);await noteBox(page).fill('Note draft');
   assert.equal(await button(page,'Edit details').isDisabled(),true);await page.getByText('Save or cancel your note to edit details.',{exact:true}).waitFor();
-  assert.equal(await page.locator('#copy-location').isDisabled(),true);await page.getByText('Save or cancel your note to change the location.',{exact:true}).waitFor();
+  await openMove(page);assert.equal(await page.locator('#copy-location').isDisabled(),true);await page.getByText('Save or cancel your note to change the location.',{exact:true}).waitFor();
   await button(page,'Save notes').click();await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();
   await editDetails(page);assert.equal(await notes(page).isVisible(),false);
-  await page.locator('#copy-title').fill(title+' draft');await button(page,'Back to item').click();
+  await page.locator('#copy-title').fill(title+' draft');await button(page,'Back').click();
   assert.equal(await button(page,'Edit notes').isDisabled(),true);await notes(page).getByText('Save or cancel your unsaved details first.',{exact:true}).waitFor();
   await editDetails(page,'Continue editing');assert.equal(await page.locator('#copy-title').inputValue(),title+' draft');
   await button(page,'Save changes').click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();
@@ -223,10 +223,10 @@ for(const width of [1440,390]){
   await button(page,'Cancel').click();await page.waitForFunction(()=>document.activeElement?.textContent==='Edit notes');
   await openNotes(page);await noteBox(page).fill('Draft');
   let question=answer(page,false);await button(page,'Cancel').click();assert.deepEqual(question.asked,['confirm']);assert.equal(await noteBox(page).inputValue(),'Draft');
-  await button(page,'Back to collection').click();await button(page,`Open ${other.title}`).click();
+  await button(page,'Back').click();await button(page,`Open ${other.title}`).click();
   assert.deepEqual(question.asked,['confirm','confirm']);question.stop();
   await button(page,`Open ${title}`).click();assert.equal(await noteBox(page).inputValue(),'Draft');
-  question=answer(page);await button(page,'Back to collection').click();await button(page,`Open ${other.title}`).click();
+  question=answer(page);await button(page,'Back').click();await button(page,`Open ${other.title}`).click();
   await page.getByRole('heading',{name:other.title,exact:true}).waitFor();assert.deepEqual(question.asked,['confirm']);
   assert.deepEqual(await events(context,copy),[]);
  });
@@ -248,7 +248,7 @@ for(const width of [1440,390]){
   assert.match(text[3],/^Note removed\s+Show the note before and after/);
   assert.match(text[4],/^Note added\s+Note: No note to Added again/);
   assert.ok((await entries.nth(2).boundingBox()).height<160,'a long note must not flood the list');
-  const summary=entries.nth(2).locator('summary');assert.ok((await summary.boundingBox()).height>=44);
+  const summary=entries.nth(2).locator('summary');assert.ok((await summary.boundingBox()).height>=48);
   await capture(page,`notes-history-${width}`);
   await summary.click();await entries.nth(2).getByText('Line 120 of a long note').waitFor();await noSideways(page);
  });
@@ -259,8 +259,10 @@ for(const width of [1440,390]){
   const box=editor==='notes'?noteBox(page):page.locator('#copy-title');
   const start=async()=>{await open(page,'other',title);if(editor==='notes')await openNotes(page);else await editDetails(page);await box.fill('Draft');};
   await start();
-  const signOut=async()=>{if(!await button(page,'Sign out').isVisible())await button(page,'Menu').click();await button(page,'Sign out').click();};
-  const brand=()=>page.getByRole('link',{name:'RelicRat',exact:true}).click();
+  const signOut=async()=>{if(!await button(page,'Sign out').isVisible())await moreTab(page).click();await button(page,'Sign out').click();};
+  // On a phone the link is on Home, which keeps the draft. Back shows the item again.
+  // After a refused save the first press of Home only checks the session, so it may take another.
+  const brand=async()=>{const link=page.getByRole('link',{name:'RelicRat',exact:true});for(let press=0;press<4&&!await link.isVisible();press++){await mainTab(page,'Home').click();await page.waitForTimeout(400);}await link.click();},returned=async()=>{if(width<760){await page.goBack();await box.waitFor();}};
   const asks=async(accept,expected,action)=>{const question=answer(page,accept);await action();for(let i=0;i<50&&question.asked.length<expected.length;i++)await page.waitForTimeout(100);await page.waitForTimeout(150);question.stop();assert.deepEqual(question.asked,expected);};
   // The browser's own ways out, with nothing pressed on the page in between.
   const browserWarns=async()=>{
@@ -272,7 +274,7 @@ for(const width of [1440,390]){
   await browserWarns();
   // Staying keeps every warning.
   await asks(false,['confirm'],signOut);await browserWarns();
-  await asks(false,['confirm'],brand);await browserWarns();
+  await asks(false,['confirm'],brand);await returned();await browserWarns();
   // An ended session asks before opening Sign in, and staying keeps the draft.
   await page.route('**/api/v1/inventory/**',route=>route.fulfill({status:401,json:{detail:'Sign in to continue'}}));
   await asks(false,['beforeunload'],()=>button(page,editor==='notes'?'Save notes':'Save changes').click());
@@ -280,7 +282,7 @@ for(const width of [1440,390]){
   await page.unroute('**/api/v1/inventory/**');await browserWarns();
   // An accepted sign-out that fails protects the draft again at once.
   await page.route('**/api/v1/auth/logout',route=>route.fulfill({status:502,json:{detail:'Unavailable'}}));
-  await asks(true,['confirm'],async()=>{await signOut();await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();});
+  await asks(true,['confirm'],async()=>{await signOut();await closeSignOutFailed(page);});
   await browserWarns();await page.unroute('**/api/v1/auth/logout');
   // Accepted: one question each, and nothing is saved.
   await asks(true,['confirm'],async()=>{await brand();await box.waitFor({state:'detached'});});
@@ -292,13 +294,21 @@ for(const width of [1440,390]){
 }
 
 // Leaving with something open on the copy page, in Add an item, or in both.
+const running='alert: A save is still running. Stay on this screen until it finishes.';
 const refusal='alert: A save needs review. Reload this copy and inspect the saved record before opening another item.';
 const itemQuestion=way=>`confirm: Your unfinished item in Add an item is not saved. Choose OK to ${way} and lose it, along with any other unsaved changes. Choose Cancel to stay and keep it.`;
 const copyQuestion='confirm: Discard the unsaved changes to this copy and open another item?';
 const unclearQuestion='confirm: Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?';
 const leaving={
- 'Sign out':async page=>{if(!await button(page,'Sign out').isVisible())await button(page,'Menu').click();await button(page,'Sign out').click();},
- RelicRat:page=>page.getByRole('link',{name:'RelicRat',exact:true}).click(),
+ 'Sign out':async page=>{if(!await button(page,'Sign out').isVisible())await moreTab(page).click();await button(page,'Sign out').click();},
+ // On a phone the link is on Home. A copy save that needs review holds the way there. A running one disables it, so
+ // then the phone is turned sideways, where the link is beside the destinations.
+ RelicRat:async page=>{
+  const link=page.getByRole('link',{name:'RelicRat',exact:true}),home=mainTab(page,'Home');
+  if(await link.isVisible())return link.click();
+  if(await home.isDisabled()){const size=page.viewportSize();await page.setViewportSize({...size,width:900});await link.click();return page.setViewportSize(size);}
+  await home.click();if(await link.isVisible())await link.click();
+ },
  reload:page=>page.evaluate(()=>{setTimeout(()=>location.reload(),0);}),
 };
 // Every dialog that one way out opens, answered the same way.
@@ -309,7 +319,7 @@ async function leave(page,way,expected,{accept=false}={}){
  await page.waitForTimeout(150);page.off('dialog',listen);assert.deepEqual(asked,expected,way);
 }
 // On a phone, Sign out leaves the menu open over the page.
-async function closeMenu(page){const menu=button(page,'Menu');if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='true')await menu.click();}
+async function closeMenu(page){const menu=moreTab(page);if(await menu.isVisible()&&await menu.getAttribute('aria-expanded')==='true')await menu.click();}
 const mark=page=>page.evaluate(()=>{window.samePage=true;}),samePage=page=>page.evaluate(()=>window.samePage===true);
 const isSave=route=>route.request().method()==='POST';
 // Holds one kind of save until it is released, or answers that the copy changed elsewhere.
@@ -349,7 +359,7 @@ for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'
    assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),itemState==='nothing'?'':item);
    if(copyState!=='nothing')assert.equal(await box.inputValue(),'Copy draft');
   };
-  const expected=way=>held?[refusal]:itemState==='an unclear save'?way==='Sign out'?[unclearQuestion]:[]
+  const expected=way=>held?[copyState==='a running save'?running:refusal]:itemState==='an unclear save'?way==='Sign out'?[unclearQuestion]:[]
    :itemState==='a draft'?[itemQuestion(way==='Sign out'?'sign out':'leave this page')]:copyState==='a draft'?[copyQuestion]:[];
   const unsaved=copyState!=='nothing'||itemState!=='nothing';
   const warned=()=>leave(page,'reload',['beforeunload']);
@@ -357,16 +367,18 @@ for(const width of [1440,390])for(const [copyState,editor] of [['nothing','copy'
   if(unsaved){
    // Staying, each way. Every warning still applies afterwards.
    await leave(page,'Sign out',expected('Sign out'));await intact();await warned();
-   await leave(page,'RelicRat',expected('RelicRat'));await intact();
+   await leave(page,'RelicRat',expected('RelicRat'));
+   if(!held&&itemState!=='an unclear save'&&width<760)await page.goBack();
+   await intact();
    if(!held&&itemState==='an unclear save'){
     // The link goes to the unclear item instead of leaving, and the copy's draft is still there.
-    assert.equal(await page.locator('.item-intake').isVisible(),true);await chooseCollection(page,'other');await page.locator('#query').fill(title);await button(page,'Search').click();await button(page,`Open ${title}`).click();
+    assert.equal(await page.locator('.item-intake').isVisible(),true);await chooseCollection(page,'other');await page.locator('#query').fill(title);await pressSearch(page);await button(page,`Open ${title}`).click();
    }
    await warned();await intact();
   }
   // An accepted sign-out that fails protects everything again. A held save is never left at all.
   await leave(page,'Sign out',expected('Sign out'),{accept:true});
-  if(!held)await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
+  if(!held)await closeSignOutFailed(page);
   await intact();if(unsaved)await warned();
   await page.unroute('**/api/v1/auth/logout');
   await closeMenu(page);
@@ -391,17 +403,17 @@ for(const width of [1440,390])for(const kind of ['location','photo','catalog'])t
   await open(page,'other',title);
   const path=`**/api/v1/inventory/${copy.id}/${{location:'location',photo:'photos',catalog:'reconcile'}[kind]}`;
   await page.unroute(path);const stopped=await stopSave(t,page,path,state);
-  if(kind==='location')await chooseLocation(page.locator('#copy-location'),state==='running'?place.id:'','locations');
-  else if(kind==='photo'){await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
+  if(kind==='location'){await openMove(page);await chooseLocation(page.locator('#copy-location'),state==='running'?place.id:'','locations');}
+  else if(kind==='photo'){await openAddPhoto(page);await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await button(page,'Upload photo').click();}
   else{
-   if(!await page.locator('#catalog-search').isVisible())await page.getByText('Advanced: catalog matching',{exact:true}).click();
+   if(!await page.locator('#catalog-search').isVisible())await openDisclosure(page,'Advanced: catalog matching');
    await page.locator('#catalog-search').fill(matches[state].canonical_name);await button(page,'Search collectibles').click();
    await page.getByRole('radio',{name:matches[state].canonical_name}).check();await button(page,'Save catalog match').click();
   }
   for(let i=0;i<50&&!stopped.sent.length;i++)await page.waitForTimeout(50);
   if(state==='review')await page.getByRole('region',{name:'Save recovery',exact:true}).waitFor();
   await mark(page);
-  await leave(page,'Sign out',[refusal]);await leave(page,'RelicRat',[refusal]);await leave(page,'reload',['beforeunload']);
+  const refused=[state==='running'?running:refusal];await leave(page,'Sign out',refused);await leave(page,'RelicRat',refused);await leave(page,'reload',['beforeunload']);
   assert.equal(await samePage(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Unfinished item');assert.equal(stopped.sent.length,1);
   if(state==='running'){const done=page.waitForResponse(response=>response.url().includes(copy.id)&&response.request().method()==='POST');stopped.release();assert.ok((await done).ok());await page.waitForFunction(()=>!document.querySelector('#copy-edit')?.disabled);await closeMenu(page);}
  }
@@ -417,8 +429,8 @@ for(const width of [1440,390])test(`leaving at ${width}: an accepted sign-out do
  await leave(page,'Sign out',[itemQuestion('sign out')],{accept:true});await button(page,'Signing out…').waitFor();
  await noteBox(page).press('Tab');await page.keyboard.press('Enter');await button(page,'Saving…').waitFor();
  await leave(page,'reload',['beforeunload']);assert.equal(await samePage(page),true);
- answerSignOut();await page.getByRole('alert').filter({hasText:'Sign out could not be confirmed.'}).waitFor();
- await leave(page,'Sign out',[refusal]);
+ answerSignOut();await closeSignOutFailed(page);
+ await leave(page,'Sign out',[running]);
  stopped.release();await notes(page).getByRole('status').filter({hasText:'Note saved.'}).waitFor();
  await leave(page,'reload',['beforeunload']);assert.equal((await saved(context,copy)).description,'Started late');
 });

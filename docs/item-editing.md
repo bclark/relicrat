@@ -7,6 +7,14 @@ remains on desktop; phone uses the same reading order. Saved observations are
 readable before editing, including values hidden from new-entry preferences.
 Catalog artwork remains identified separately from photos of the physical copy.
 
+The page starts with the photo, the name and the place, so it answers what this
+is and where it lives before anything else. **Move**, or **Choose a place** when
+the copy has none, opens the location choices beside it. **Add photo** opens the
+photo form. **More** holds copy edit history, movement history, catalog matching,
+artwork source and record information. Each still loads only when it did before:
+opening More reads nothing by itself. Closing a panel keeps a chosen photo or an
+unfinished new location, and says so.
+
 **Edit details** opens a focused editor. Labels, order, autocomplete, format choices
 and custom controls reuse existing type definitions and owner preferences. Only
 supported fields are editable; existing legacy title-less provisional copies keep
@@ -16,8 +24,8 @@ suggestions and optional catalog-cover behavior use the existing implementation.
 
 **Save changes** uses the existing details endpoint and revision checks. Confirmed
 success returns to reading with Changes saved. Cancel asks before discarding a
-dirty draft. Back to item retains the mounted draft and offers Continue editing.
-Back to collection preserves search, filters, pagination, selection and scroll;
+dirty draft. Back from the editor retains the mounted draft and offers Continue editing.
+Back from the item preserves search, filters, pagination, selection and scroll;
 replacing an item still checks its unsaved/uncertain guard. Drafts are page-local,
 not refresh-safe or offline storage.
 
@@ -57,6 +65,10 @@ Sign out, reload, closing the tab and links that leave the app.
 - An answer covers that one exit. If signing out fails, or the collector presses
   something else first, the warnings apply again.
 - Opening the RelicRat link in another tab does not ask.
+- Browser or Android Back (RAT-31) closes the edit form first. With unsaved changes
+  it asks one question, and the draft is kept until another copy is opened or
+  RelicRat is closed or reloaded. A save that is running or needs review refuses
+  Back. See [ADR 0015](decisions/0015-screen-history.md).
 
 ## Recovery
 

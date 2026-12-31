@@ -41,7 +41,7 @@ for(const width of [1440,390])test(`contents names, clickable wrapping labels an
  const label=checkbox.locator('..');await label.locator('span').click();assert.equal(await checkbox.isChecked(),true);
  await checkbox.focus();await page.keyboard.press('Space');assert.equal(await checkbox.isChecked(),false);
  const geometry=await label.evaluate(el=>{const a=el.querySelector('input').getBoundingClientRect(),b=el.querySelector('span').getBoundingClientRect(),c=el.getBoundingClientRect();return {gap:b.left-a.right,height:c.height,input:a.width,text:b.width,textHeight:b.height,lineHeight:parseFloat(getComputedStyle(el.querySelector('span')).lineHeight)};});
- assert.ok(geometry.gap>=8&&geometry.gap<=16);assert.ok(geometry.height>=44);assert.equal(geometry.input,20);
+ assert.ok(geometry.gap>=8&&geometry.gap<=16);assert.ok(geometry.height>=48);assert.equal(geometry.input,20);
  if(width===390)assert.ok(geometry.textHeight>geometry.lineHeight,'Long names wrap');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.RELICRAT_SCREENSHOTS,`contents-${width}.png`),fullPage:true});}
@@ -97,7 +97,8 @@ for(const pending of ['none','not-saved','saved'])test(`old v1 draft with ${pend
  let audit=await f.open();await audit.getByRole('button',{name:'Resume audit',exact:true}).waitFor();
  assert.equal(posts,0);
  assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key),draft);
- await page.reload();await page.getByRole('button',{name:'Check contents',exact:true}).click();audit=page.getByRole('region',{name:'Check location contents',exact:true});
+ // RAT-31: a reload opens the contents check again.
+ await page.reload();audit=page.getByRole('region',{name:'Check location contents',exact:true});
  await audit.getByRole('button',{name:'Resume audit',exact:true}).click();assert.equal(posts,0);
  if(pending==='none'){
   await audit.getByRole('checkbox',{name:'Synthetic legacy series #7',exact:true}).waitFor();

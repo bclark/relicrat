@@ -109,13 +109,15 @@ UUIDs and invalid lengths return 422; a missing parent returns 404.
 `GET /api/v1/storage-locations` lists by creation time then UUID, ascending,
 with `limit=50` (1–100) and nonnegative `offset=0`.
 `GET /api/v1/storage-locations/copy-counts?location_id=<uuid>&location_id=<uuid>`
-reads direct-copy counts for up to 100 requested locations with one grouped query.
-It returns `{"locations":{"<uuid>":12},"unassigned":null}`. Set
+reads counts for up to 100 requested locations with one grouped query. It returns
+`{"locations":{"<uuid>":2},"totals":{"<uuid>":36},"unassigned":null}`. `locations`
+counts copies placed directly in each location. `totals` adds every copy in the
+locations nested inside it, at any depth, so a parent requested beside its own
+child includes the child's copies. A cycle in stored parents cannot loop. Set
 `include_unassigned=true` to also count copies without a location (including when
 no location IDs are supplied). Zero means a successful read found no copies;
 failed or pending reads are not zero. Counts exclude soft-deleted copies and
-include the same ownership states as the inventory list. Descendants are not
-included. This separate authenticated read leaves location list responses,
+include the same ownership states as the inventory list. This separate authenticated read leaves location list responses,
 filters, ordering and paging unchanged. No migration is required.
 `GET /api/v1/storage-locations/{id}` returns one location or 404. Responses
 include UUID, parent UUID, name, kind, description and creation/update timestamps.
@@ -406,7 +408,7 @@ Omitting it returns all types. The validated exact type condition is combined
 with literal `q` search and applied before limit/offset; ordering, deletion filters
 and owner access are unchanged. Filtering never changes ownership or type.
 
-## Appearance (schema 0008)
+## Appearance (schema 0008, frame color from 0024)
 
 Owner-only `GET /api/v1/appearance` returns `theme`, allowlisted React `styles`,
 `revision`, `default_theme`, `presets`, and the theme JSON `schema` for authoring.
@@ -421,6 +423,10 @@ increments the independent appearance revision only when values change. A stale
 revision returns 409, invalid values/contrast return 422 with a bounded explanation,
 and unavailable/invalid persisted settings return 503. Unknown fields and executable
 styling are rejected. All three endpoints use the same owner/origin gateway boundary.
+
+`theme.colors.frame` may be left out of a request and is always present in a response.
+Saving a theme that differs only by a filled-in frame writes nothing. Saving a frame
+needs migration `0024_theme_frame`.
 
 Previews and applies do not touch inventory, history, catalog or collection setup.
 Unconfirmed writes require reload/review, with no automatic retry. The app uses
@@ -491,7 +497,8 @@ trimming outer spaces. These are navigation groups, not canonical identities.
 
 Both summaries and `GET inventory` accept the same literal `q`, optional
 `storage_location_id` UUID, and `unassigned` boolean. Location matches the copy's
-exact current location, without descendants. Choosing a location together with
+exact current location, without descendants, unless `include_nested=true` is sent
+(see below). Choosing a location together with
 `unassigned=true` is rejected. Soft-deleted copies are excluded, consistently with
 normal listing. Summaries group across the full filtered result; member paging is
 independent.
@@ -511,6 +518,29 @@ and title/issue ordering combinations are accepted; Other remains ungrouped.
 Grouping performs no writes or inference, changes no UUIDs, and never combines
 physical copies. No migration, provider, new index or stored owner preference is
 introduced.
+
+## Nested places and grouped lists
+
+These read-only parameters are optional. Leaving them out gives the same answers as
+before. There is no migration or new index.
+
+- `include_nested=true` on `GET inventory` and `GET collection-groups` also matches
+  copies in every location inside `storage_location_id`, at any depth, for lists,
+  group counts and totals. It is one recursive query that ends on a damaged cycle.
+  Without a location, or with `unassigned=true`, it returns 422. Location pages,
+  moving, contents checks and location counts do not send it.
+- `GET inventory?group_order=type|place` lists copies in the order of their group
+  headings, so a client can put headings into one paged list. `type` uses the
+  collection's artist, series or title and matches the order of `collection-groups`.
+  It returns 422 where there is no such group. `place` orders by the location's
+  name, then its UUID; copies without a location come last. `sort` still orders the
+  copies inside a group, and every order ends with the copy's UUID.
+- `GET collection-groups?group_by=place` returns one entry for each exact place with
+  matching copies: `storage_location_id` (null for no place), `label`, `path` (the
+  names from the outermost location) and `copy_count`. Two places with one name are
+  two entries. It accepts every collection type and the same filters.
+- `GET collection-groups` also accepts `custom_collection_id`, `exclude_custom` and
+  `import_batch_id`, with the meaning they have on `GET inventory`.
 
 ## Observed barcodes (schema 0011)
 

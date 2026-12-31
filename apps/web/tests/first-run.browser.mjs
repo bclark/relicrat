@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {chooseCollection,showTools} from './journey-test-helpers.mjs';
+import {addControl,moreTab,chooseCollection,showTools,pressSearch,chooseView} from './journey-test-helpers.mjs';
 const base=process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742');
 const headers={Origin:base};
@@ -50,6 +50,10 @@ async function waitLinks(page,expected){
   await page.waitForFunction(want=>JSON.stringify([...document.querySelectorAll('.collection-sidebar .collection-link')].map(e=>e.textContent.trim()).sort())===want,JSON.stringify([...expected].sort()))
     .catch(async()=>assert.deepEqual((await links(page)).sort(),[...expected].sort()));
 }
+// A phone has no rail. Its Home lists exactly the collections that hold items.
+async function waitHome(page,expected){
+  await page.waitForFunction(want=>JSON.stringify([...document.querySelectorAll('.home-collections button')].filter(e=>e.checkVisibility()).map(e=>e.ariaLabel.replace(/, \d+ items?$/,'')).sort())===want&&!document.querySelector('.home-waiting')?.checkVisibility(),JSON.stringify([...expected].sort()));
+}
 // Hold later navigation counts until the returned function is called.
 function holdCounts(state){
   let release;state.held=0;state.hold=new Promise(resolve=>{release=resolve;});
@@ -64,7 +68,7 @@ const unfinished=['Browse locations','All items','Other finds'];
 const everything=[...unfinished,'Albums','Comics','Movies','Video games'];
 async function manage(page){
   const button=page.getByRole('button',{name:'Manage collections',exact:true});
-  if(!await button.isVisible())await page.getByRole('button',{name:'Menu',exact:true}).click();
+  if(!await button.isVisible())await moreTab(page).click();
   await button.click();await page.getByRole('heading',{name:'Manage collections',exact:true}).waitFor();
 }
 async function capture(page,name){
@@ -75,11 +79,11 @@ async function noOverflow(page){assert.ok(await page.evaluate(()=>document.docum
 
 for(const width of [1440,390])test(`Other finds names the collection in navigation, setup and intake at ${width}px`,async t=>{
   const {page}=await setup(t,width);
-  await synthetic(page,{settings:{...fresh,status:'skipped'}});
+  await synthetic(page,{settings:{...fresh,status:'skipped'},groups:width<760?[{collection_type:'other',value:null,label:'Other finds',copy_count:1}]:[]});
   const noOldName=async()=>assert.equal(await page.getByText('Other',{exact:true}).evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).length),0);
-  await page.goto(base);await waitLinks(page,everything);
+  await page.goto(base);if(width<760)await waitHome(page,['Other finds']);else await waitLinks(page,everything);
   const navigation=page.getByRole('navigation',{name:'Collections',exact:true});
-  await navigation.getByRole('button',{name:'Other finds',exact:true}).waitFor();
+  await navigation.getByRole('button',{name:width<760?'Other finds, 1 item':'Other finds',exact:true}).waitFor();
   await noOldName();await noOverflow(page);await capture(page,`other-finds-home-${width}`);
 
   await manage(page);
@@ -88,22 +92,22 @@ for(const width of [1440,390])test(`Other finds names the collection in navigati
   await page.getByRole('region',{name:'Other finds entry preferences',exact:true}).waitFor();
   await page.getByText('The Other finds collection is always available. Its basic entry fields are fixed in this version.',{exact:true}).waitFor();
   await noOldName();await noOverflow(page);await capture(page,`other-finds-preferences-${width}`);
-  await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByRole('button',{name:'New-item defaults and supported types',exact:true}).click();
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   await page.locator('.setup-preview').getByRole('heading',{name:'Other finds',exact:true}).waitFor();
   await page.getByText('New finds start as Other finds. You can change these choices later in Manage collections.',{exact:true}).waitFor();
   await noOldName();await capture(page,`other-finds-preview-${width}`);
-  await page.getByRole('button',{name:'Back to collections',exact:true}).click();
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await page.getByRole('button',{name:'Previous step',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
 
   await chooseCollection(page,'other');
   await page.getByRole('heading',{name:'Other finds',exact:true,level:1}).waitFor();
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await addControl(page).click();
   await page.getByRole('heading',{name:'Add to Other finds',exact:true}).waitFor();
-  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await chooseCollection(page,'');
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await addControl(page).click();
   assert.equal(await page.locator('#intake-destination option[value="other"]').textContent(),'Other finds');
   assert.equal(await page.locator('#intake-destination').inputValue(),'');
   await noOldName();await noOverflow(page);await capture(page,`other-finds-intake-${width}`);
@@ -115,7 +119,7 @@ for(const width of [1440,390])test(`generic entry retains the Other finds name w
   await page.goto(base);
   await page.getByRole('button',{name:'Use generic entry',exact:true}).click();
   await page.getByRole('heading',{name:'Add to Other finds',exact:true}).waitFor();
-  assert.equal(await page.locator('.collection-sidebar [data-collection="other"]').textContent(),'Other finds');
+  if(width>760)assert.equal(await page.locator('.collection-sidebar [data-collection="other"]').textContent(),'Other finds');
   await noOverflow(page);await capture(page,`other-finds-fallback-${width}`);
 });
 
@@ -133,7 +137,7 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   await capture(page,'desktop-first-sign-in');
 
   // Leaving without choosing saves nothing and leaves Add an item available.
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
   await page.waitForFunction(()=>document.activeElement?.id==='collection-title');
   await page.getByText('Add an item to start your collection.',{exact:true}).waitFor();
@@ -141,11 +145,11 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   assert.equal(await page.getByText('No matching groups',{exact:false}).count(),0);
   await waitLinks(page,unfinished);await capture(page,'desktop-empty');
   assert.equal((await settings()).status,'not_started');
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await addControl(page).click();
   await page.locator('#find-title').waitFor();
   assert.deepEqual((await page.locator('#intake-destination option').allTextContents()).sort(),['Albums','Choose a collection','Comics','Movies','Other finds','Video games']);
   assert.equal(await page.locator('#intake-destination').inputValue(),'');
-  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
 
   // Still reachable, and Skip is a confirmed save.
   await manage(page);await page.getByRole('button',{name:'Set up your collection',exact:true}).waitFor();
@@ -154,7 +158,7 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   await page.getByRole('status').filter({hasText:'Setup skipped.'}).waitFor();
   const skipped=await settings();assert.equal(skipped.status,'skipped');
   assert.equal(await page.getByRole('button',{name:'Set up your collection',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();await waitLinks(page,everything);
+  await page.getByRole('button',{name:'Back',exact:true}).click();await waitLinks(page,everything);
   await page.reload();await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
   assert.equal(await wizard(page).count(),0);
 
@@ -163,15 +167,16 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
   const reset=await context.request.post(base+'/api/v1/collection-settings',{data:{...values,status:'not_started',expected_revision:revision},headers});
   assert.equal(reset.status(),200,await reset.text());
   await page.reload();await wizard(page).waitFor();
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();await waitLinks(page,unfinished);
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();await waitLinks(page,unfinished);
+  await addControl(page).click();
   await page.locator('#intake-destination').selectOption('comic');
   await page.locator('#find-title').fill('Synthetic first comic');
   await page.getByRole('button',{name:'Save item',exact:true}).click();
   await page.getByRole('heading',{name:'Synthetic first comic added.',exact:true}).waitFor();
   await waitLinks(page,[...unfinished,'Comics']);
-  await page.reload();
-  await page.getByRole('button',{name:'Comics 1 copy · Browse collection',exact:true}).waitFor();
+  // RAT-31: a reload opens Add an item again, so start from the first screen.
+  await page.goto(base);
+  await page.getByRole('button',{name:'Comics 1 item · Browse collection',exact:true}).waitFor();
   await waitLinks(page,[...unfinished,'Comics']);
   assert.equal(await wizard(page).count(),0);
   await capture(page,'desktop-existing-copy');
@@ -180,29 +185,34 @@ test('a new owner is offered setup, skips it, adds an item, and is not interrupt
 test('an empty collection and a search or filter with no hits read differently',async t=>{
   const {page}=await setup(t);const state=await synthetic(page,{settings:{...fresh,status:'skipped'}});
   await page.goto(base);await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
-  const noMatch=page.getByText('No matching groups. Try another type, search or storage filter.',{exact:true});
-  await page.getByLabel('Find a copy',{exact:true}).fill('Nothing here');
-  await page.getByRole('button',{name:'Search',exact:true}).click();await noMatch.waitFor();
-  assert.equal(await page.getByRole('heading',{name:'No items yet',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Clear search',exact:true}).click();
-  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
-  await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');await noMatch.waitFor();
+  // Nothing to search, sort or select in an empty collection.
+  const noTools=async()=>{for(const part of ['#query','#collection-storage-filter','#copy-sort','#collection-browse-view'])assert.equal(await page.locator(part).count(),0,part);assert.equal(await page.getByRole('button',{name:'Select items to move',exact:true}).count(),0);};
+  await noTools();
+  await chooseCollection(page,'comic');await page.getByRole('heading',{name:'Nothing here yet',exact:true}).waitFor();await noTools();
+  // With an item, a search and a place that match nothing say so, and can be undone.
+  state.groups=[comics];await page.reload();await page.locator('.collection-group-toggle').first().waitFor();state.groups=[];
+  const noMatch=page.getByRole('heading',{name:'Nothing matches',exact:true});
+  await page.locator('#query').fill('Nothing here');
+  await pressSearch(page);await noMatch.waitFor();
+  assert.equal(await page.getByRole('heading',{name:/^(No items yet|Nothing here yet)$/}).count(),0);
+  await page.locator('#collection-storage-filter').selectOption('unassigned');await noMatch.waitFor();
+  await page.getByRole('button',{name:'Clear search',exact:true}).click();await noMatch.waitFor();
   await page.getByRole('button',{name:'Clear storage filter',exact:true}).click();
-  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
-  await chooseCollection(page,'comic');await noMatch.waitFor();
+  await page.getByRole('heading',{name:'Nothing here yet',exact:true}).waitFor();await noTools();
   assert.equal(state.saves.length,0);
 });
 
 for(const width of [1440,390])test(`first setup can be saved or skipped at ${width}px`,async t=>{
+  const listed=page=>width<760?waitHome(page,[]):waitLinks(page,everything);
   const {page}=await setup(t,width);const state=await synthetic(page);
   await page.goto(base);await wizard(page).waitFor();
   const skip=page.getByRole('button',{name:'Skip for now',exact:true});
-  assert.ok((await skip.boundingBox()).height>=44);await noOverflow(page);
+  assert.ok((await skip.boundingBox()).height>=48);await noOverflow(page);
   await capture(page,`setup-${width}`);
   await skip.click();await page.getByRole('status').filter({hasText:'Setup skipped.'}).waitFor();
   assert.equal(state.saves.length,1);assert.equal(state.saves[0].status,'skipped');assert.equal(state.saves[0].default_type,'other');
   await page.waitForFunction(id=>document.activeElement?.id===id,width<760?'collection-home-title':'collection-title');
-  await waitLinks(page,everything);await capture(page,`skipped-${width}`);
+  await listed(page);await capture(page,`skipped-${width}`);
 
   state.settings={...fresh};await page.reload();await wizard(page).waitFor();
   await page.getByRole('checkbox',{name:'Comics',exact:true}).check();
@@ -212,8 +222,8 @@ for(const width of [1440,390])test(`first setup can be saved or skipped at ${wid
   await page.getByRole('button',{name:'Save setup',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Your collection is set up.'}).waitFor();
   assert.equal(state.saves.at(-1).status,'configured');assert.equal(state.saves.at(-1).default_type,'comic');
-  await waitLinks(page,everything);
-  await page.reload();await waitLinks(page,everything);assert.equal(await wizard(page).count(),0);
+  await listed(page);
+  await page.reload();await listed(page);assert.equal(await wizard(page).count(),0);
 
   // The defaults entry keeps working after setup.
   await manage(page);assert.equal(await page.getByRole('button',{name:'Set up your collection',exact:true}).count(),0);
@@ -233,7 +243,7 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   await page.goto(base);await wizard(page).waitFor();
   await page.getByText('Albums, Comics, Movies and Video games have tailored fields. Use Other finds for anything else.',{exact:true}).waitFor();
   assert.equal(await start.count(),0);
-  assert.ok((await page.locator('label').filter({has:box('Video games')}).boundingBox()).height>=44);
+  assert.ok((await page.locator('label').filter({has:box('Video games')}).boundingBox()).height>=48);
 
   // Clearing moves the default back to Other, and only this type's own choice moves it.
   await box('Video games').check();assert.equal(await start.inputValue(),'game');
@@ -247,7 +257,7 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   // Nothing chosen previews Other only.
   await press('Continue');await step(3);
   assert.deepEqual(await preview.locator('h4').allTextContents(),['Other finds']);
-  await press('Back');await step(1);
+  await press('Previous step');await step(1);
 
   // Alone: step 2 has nothing to ask, in both directions.
   await box('Video games').check();await press('Continue');await step(3);
@@ -255,7 +265,7 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   await preview.getByText('Game title: Example game',{exact:true}).waitFor();
   await page.getByText('New finds start as Video game.',{exact:false}).waitFor();
   await noOverflow(page);await capture(page,`games-only-preview-${width}`);
-  await press('Back');await step(1);assert.equal(await box('Video games').isChecked(),true);
+  await press('Previous step');await step(1);assert.equal(await box('Video games').isChecked(),true);
 
   // With another type, step 2 asks about that type only.
   await box('Comics').check();await press('Continue');await step(2);
@@ -277,12 +287,12 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   assert.deepEqual(state.saves.at(-1),{...untouched,status:'configured',games_enabled:true,default_type:'game'});
 
   // The saved default starts new items after a reload, and can be cleared later.
-  await page.reload();await waitLinks(page,everything);
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.reload();if(width<760)await waitHome(page,[]);else await waitLinks(page,everything);
+  await addControl(page).click();
   // The saved default is applied just after the form opens.
   await page.getByLabel('Game title',{exact:true}).waitFor();
   assert.equal(await page.locator('#intake-destination').inputValue(),'game');await capture(page,`games-new-item-${width}`);
-  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await manage(page);await press('New-item defaults and supported types');
   assert.equal(await box('Video games').isChecked(),true);assert.equal(await start.inputValue(),'game');
   await box('Video games').uncheck();await press('Continue');await press('Save setup');
@@ -290,16 +300,17 @@ for(const width of [1440,390])test(`Video games can be chosen alone, with others
   assert.deepEqual(state.saves.at(-1),{...untouched,status:'configured'});
 });
 
-test('phone home lists only what is in use until setup is finished, plus custom collections',async t=>{
+test('phone home lists only collections with items, custom ones too, while setup is unfinished',async t=>{
   const {page}=await setup(t,390);const state=await synthetic(page,{groups:[comics]});
-  state.custom=[{id:'00000000-0000-0000-0000-000000000900',name:'Synthetic figures'}];
-  await page.goto(base);await waitLinks(page,[...unfinished,'Comics','Synthetic figures']);
+  state.custom=[{id:'00000000-0000-0000-0000-000000000900',name:'Synthetic figures'},{id:'00000000-0000-0000-0000-000000000901',name:'Synthetic empty set'}];
+  state.groups=[comics,{collection_type:'other',value:null,label:'Synthetic figures',copy_count:3,custom_collection_id:state.custom[0].id}];
+  await page.goto(base);await waitHome(page,['Comics','Synthetic figures']);
   assert.equal(await wizard(page).count(),0);await noOverflow(page);await capture(page,'phone-home-existing-copies');
   await manage(page);await page.getByRole('button',{name:'Set up your collection',exact:true}).waitFor();
   await noOverflow(page);await capture(page,'phone-manage-unfinished');
   await page.getByRole('button',{name:'Set up your collection',exact:true}).click();await wizard(page).waitFor();
   await page.getByRole('checkbox',{name:'Albums',exact:true}).check();
-  await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
   assert.equal(await page.getByRole('checkbox',{name:'Albums',exact:true}).isChecked(),true);
   assert.equal(state.saves.length,0);
@@ -322,7 +333,7 @@ test('a new save lists its collection at once; a slow count lists everything and
   const {page}=await setup(t);const other={collection_type:'other',value:null,label:'Other finds',copy_count:1};
   const state=await synthetic(page,{groups:[other]});
   await page.goto(base);await waitLinks(page,unfinished);
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await addControl(page).click();
   await page.locator('#intake-destination').selectOption('movie');
   await page.locator('#find-title').fill('Synthetic delayed movie');
   const release=holdCounts(state);
@@ -339,20 +350,23 @@ for(const width of [1440,390])for(const later of ['empty','other types'])test(`a
   // Stretch only the 2 second count limit, so a slow machine still saves before it.
   await page.addInitScript(()=>{const real=window.setTimeout;window.setTimeout=(run,delay,...rest)=>real(run,delay===2000?20000:delay,...rest);});
   const release=holdCounts(state);
-  await page.goto(base);await waitLinks(page,['Browse locations','All items']);
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await page.goto(base);if(width<760)await waitHome(page,[]);else await waitLinks(page,['Browse locations','All items']);
+  await addControl(page).click();
   await page.locator('#intake-destination').selectOption('movie');
   await page.locator('#find-title').fill('Synthetic early movie');
   await page.getByRole('button',{name:'Save item',exact:true}).click();
   await page.getByRole('heading',{name:'Synthetic early movie added.',exact:true}).waitFor();
-  const listed=[...unfinished,'Movies','Synthetic figures'];await waitLinks(page,listed);
+  const listed=[...unfinished,'Movies','Synthetic figures'];if(width>760)await waitLinks(page,listed);
+  // The server counts the save for Home, whatever the first count does.
+  else state.groups=[{...comics,collection_type:'movie',label:'Movies',copy_count:1}];
   // Back on the list with the count still unanswered, nothing else would stop setup from opening.
-  await page.getByRole('button',{name:'Back to All items',exact:true}).click();
-  assert.ok(await rail(page).getByRole('button',{name:'Movies',exact:true}).isVisible());
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  if(width<760)await waitHome(page,['Movies']);else assert.ok(await rail(page).getByRole('button',{name:'Movies',exact:true}).isVisible());
   await capture(page,`saved-while-loading-${width}`);
   const more=later==='empty'?[]:[comics,{...comics,collection_type:'record',label:'Albums'}];
   state.groups=more;
-  await releaseLate(page,state,release,[...listed,...more.map(group=>group.label)]);
+  if(width<760){release();await page.waitForTimeout(300);await waitHome(page,['Movies']);}
+  else await releaseLate(page,state,release,[...listed,...more.map(group=>group.label)]);
   assert.equal(await wizard(page).count(),0);
 });
 
@@ -361,10 +375,10 @@ test('an answered count adds to what a save listed, and repeated reads cannot po
   await page.goto(base);await waitLinks(page,[...unfinished,'Comics']);
   // A later count without Comics keeps it listed until the page is reloaded.
   state.groups=[{...comics,collection_type:'record',label:'Albums'}];
-  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await pressSearch(page);
   await waitLinks(page,[...unfinished,'Albums','Comics']);
   const release=holdCounts(state),started=Date.now();
-  for(let i=0;i<4;i++){await page.getByRole('button',{name:'Search',exact:true}).click();await page.waitForTimeout(400);}
+  for(let i=0;i<4;i++){await pressSearch(page);await page.waitForTimeout(400);}
   await waitLinks(page,everything);assert.ok(Date.now()-started<3200);
   await releaseLate(page,state,release,everything);
   await page.reload();await waitLinks(page,[...unfinished,'Albums']);
@@ -376,7 +390,7 @@ test('editing a copy to another type lists every collection when the count is sl
   const made=await context.request.post(base+'/api/v1/inventory',{data:{title,collection_type:'other'},headers});assert.equal(made.status(),201);
   const state=await synthetic(page,{groups:[{...comics,collection_type:'other',label:'Other finds'}]});
   await page.goto(base);await waitLinks(page,unfinished);
-  await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+  await chooseView(page,'copies');
   await page.getByRole('button',{name:'Open '+title,exact:true}).click();
   await page.getByRole('button',{name:'Edit details',exact:true}).click();
   await page.getByText('Change collection type',{exact:true}).click();
@@ -406,8 +420,14 @@ test('an import lists every collection when the count is slow',async t=>{
   await releaseLate(page,state,release,everything);
 });
 
-for(const width of [1440,390])test(`the first count shows a loading status, then a list whose entries stay put at ${width}px`,async t=>{
-  const {page}=await setup(t,width);const state=await synthetic(page,{groups:[comics]});
+test('a phone whose first count is slow shows Home, and a late empty answer does not open setup',async t=>{
+  const {page}=await setup(t,390);const state=await synthetic(page,{groups:[comics]}),release=holdCounts(state);
+  await page.goto(base);await waitHome(page,['Comics']);await page.waitForTimeout(2300);assert.equal(state.held,1);
+  state.groups=[];release();await page.waitForTimeout(300);assert.equal(await wizard(page).count(),0);await waitHome(page,['Comics']);
+});
+
+test('the first count shows a loading status, then a list whose entries stay put',async t=>{
+  const width=1440,{page}=await setup(t,width);const state=await synthetic(page,{groups:[comics]});
   state.custom=[{id:'00000000-0000-0000-0000-000000000900',name:'Synthetic figures'}];
   let release=holdCounts(state);
   await page.goto(base);await waitLinks(page,['Browse locations','All items']);
@@ -445,11 +465,11 @@ test('leaving first setup through the rail focuses what opened',async t=>{
     await page.getByRole('heading',{name:heading,exact:true,level:1}).waitFor();
     await page.waitForFunction(()=>document.activeElement?.id==='collection-title');
   }
-  // On a phone the way out is Back to inventory, which opens the collection list.
+  // On a phone the way out is Back, which opens the collection list.
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);await wizard(page).waitFor();
   assert.equal(await inRail('Other finds').isVisible(),false);
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.waitForFunction(()=>document.activeElement?.id==='collection-home-title');
 });
 
@@ -460,7 +480,7 @@ test('setup waits for settings and does not take over a linked location or a tas
   await page.goto(base);await page.getByText('Loading collection settings…',{exact:true}).waitFor();
   await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
   assert.equal(await wizard(page).count(),0);
-  await page.getByRole('button',{name:'Add an item',exact:true}).click();
+  await addControl(page).click();
   const read=page.waitForResponse(r=>r.url().endsWith('collection-groups?limit=100'));
   release();await read;await waitLinks(page,unfinished);
   assert.equal(await wizard(page).count(),0);assert.ok(await page.locator('.item-intake').isVisible());
@@ -488,7 +508,7 @@ for(const action of ['Save setup','Skip for now'])test(`an unclear "${action}" k
   assert.equal(await page.getByRole('button',{name:action,exact:true}).isDisabled(),true);
   assert.equal(await page.getByText(/Setup skipped|collection is set up|defaults saved/).count(),0);
   // The same review is waiting in Manage collections.
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();await manage(page);
+  await page.getByRole('button',{name:'Back',exact:true}).click();await manage(page);
   assert.equal(await page.getByRole('button',{name:'Skip for now',exact:true}).isDisabled(),true);
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Reload settings',exact:true}).click();

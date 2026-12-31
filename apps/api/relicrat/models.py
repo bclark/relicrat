@@ -9,7 +9,7 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKe
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, column_property
 from relicrat.barcodes import BARCODE_CHECK
-from relicrat.theme_values import DEFAULT_THEME, THEME_CHECK
+from relicrat.theme_values import STORED_DEFAULT, THEME_CHECK
 
 
 class Base(DeclarativeBase):
@@ -24,7 +24,7 @@ class AppearanceSettings(Base):
         CheckConstraint(THEME_CHECK, name='appearance_theme'),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    theme: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=json.dumps(DEFAULT_THEME))
+    theme: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=json.dumps(STORED_DEFAULT))
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
 
 

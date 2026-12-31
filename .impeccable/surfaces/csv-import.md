@@ -26,7 +26,8 @@ chosen file, preview, decisions, a confirm still being sent and an unclear confi
 are all there on return and nothing is sent again. A list refresh from an import
 waits while copies are being selected or a move is under review behind the panel.
 The choose step says that storage labels do not place copies. Phone home no longer
-has its own import shortcut; Menu leads to Collection tools and Import CSV.
+has its own import shortcut; More leads to Collection tools and Import CSV. RAT-34
+(2026-12-29) put Back to collection in the top bar as the Back arrow, with its rules.
 
 Check desktop/mobile fit, keyboard labels and status announcements, plus real
 synthetic volume, duplicate-file prevention and ambiguous-write recovery.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {forwardApi} from '../lib/api-proxy.mjs';
-import {chooseCollection} from './journey-test-helpers.mjs';
+import {addControl,closeSignOutFailed,moreTab,openOver,pressBrand,chooseCollection} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,setup} from './item-intake-helpers.mjs';
 
 // What an unfinished Add an item draft shows, keeps and asks: failed lookups, source links, leaving and late settings.
@@ -107,7 +107,7 @@ test(`RAT-27: a reviewed match with ${kind} links to its source once at ${width}
  const source=intakeOf(page).getByRole('link',{name:'View release on Synthetic catalog',exact:true});await source.waitFor();
  assert.equal(await links.count(),1);assert.equal(await source.getAttribute('href'),'https://www.upcitemdb.com/upc/first');
  assert.equal(await source.getAttribute('target'),'_blank');assert.equal(await source.getAttribute('rel'),'noopener noreferrer');assert.equal(await source.getAttribute('referrerpolicy'),'no-referrer');
- assert.ok((await source.boundingBox()).height>=44);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.ok((await source.boundingBox()).height>=48);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await source.scrollIntoViewIfNeeded();await shot(page,`source-${kind.replaceAll(' ','-')}-${width}`);
  // Another match replaces the link, and removing the barcode removes it.
  await button(page,type==='record'?'Find album details':'Find movie details').click();await button(page,'Synthetic match second Synthetic retail match Review this match').click();
@@ -117,7 +117,7 @@ test(`RAT-27: a reviewed match with ${kind} links to its source once at ${width}
 for(const width of widths)test(`RAT-27: nothing is shown without a lookup or a source at ${width}px`,async t=>{
  const {page}=await setup(t,width);await page.route('**/api/v1/barcode-lookups/movie',r=>r.fulfill({json:{provider:'synthetic',provider_label:'Synthetic catalog',candidates:[{...match('first',null),source_url:''}]}}));
  await add(page,'comic');await useBarcode(page);assert.equal(await intakeOf(page).getByRole('link').count(),0);
- await button(page,'Remove barcode from draft').click();await intakeOf(page).getByRole('button',{name:/^Back to /}).click();
+ await button(page,'Remove barcode from draft').click();await button(page,'Back').click();
  await add(page,'movie');await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();
  await page.locator('.intake-barcode-options > summary').click();await button(page,'Type a barcode instead').waitFor();
  await useBarcode(page);await button(page,'Synthetic match first Synthetic retail match Review this match').click();
@@ -131,7 +131,8 @@ const question={
 function watch(page){const dialogs=[],control={accept:false};page.on('dialog',async d=>{dialogs.push(d.type()+(d.type()==='beforeunload'?'':': '+d.message()));await(control.accept?d.accept():d.dismiss());});return {dialogs,control};}
 const brand=page=>page.getByRole('link',{name:'RelicRat',exact:true});
 const mark=page=>page.evaluate(()=>{window.samePage=true;}),same=page=>page.evaluate(()=>window.samePage===true);
-async function pressSignOut(page){if(!await button(page,'Sign out').isVisible())await button(page,'Menu').click();await button(page,'Sign out').click();}
+// A phone turned sideways has every way out beside the form. app-frame.browser.mjs covers leaving from Home on an upright one.
+const pressSignOut=page=>openOver(page,async()=>{if(!await button(page,'Sign out').isVisible())await moreTab(page).click();await button(page,'Sign out').click();});
 async function tryLeave(page,go=()=>location.reload()){await page.evaluate(`setTimeout(${go},0)`);await page.waitForEvent('dialog',{timeout:3000}).catch(()=>{});await page.waitForTimeout(100);}
 const enter={
  'a title':page=>page.locator('#find-title').fill('Synthetic draft'),
@@ -153,11 +154,11 @@ test(`RAT-28: leaving with ${entry} asks once each way and staying keeps it at $
  const {dialogs,control}=watch(page),form=()=>intakeOf(page).locator('input,select,textarea').evaluateAll(all=>all.map(e=>[e.id,e.value,e.checked]));
  await mark(page);const draft=await form();
  await tryLeave(page);assert.deepEqual(dialogs.splice(0),['beforeunload']);
- await brand(page).click();await page.waitForTimeout(150);assert.deepEqual(dialogs.splice(0),[question.home]);
+ await pressBrand(page);await page.waitForTimeout(150);assert.deepEqual(dialogs.splice(0),[question.home]);
  await pressSignOut(page);await page.waitForTimeout(150);assert.deepEqual(dialogs.splice(0),[question.out]);assert.equal(logouts,0);
  assert.equal(await same(page),true);assert.deepEqual(await form(),draft);assert.equal(await intakeOf(page).isVisible(),true);
  // Choosing to leave takes that one answer.
- control.accept=true;await brand(page).click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
+ control.accept=true;await pressBrand(page);await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
  assert.deepEqual(dialogs,[question.home]);
 });
 for(const width of widths)test(`RAT-28: a scan not used yet asks once until it is discarded, and a camera error never asks at ${width}px`,async t=>{
@@ -170,16 +171,16 @@ for(const width of widths)test(`RAT-28: a scan not used yet asks once until it i
  }}});},fixture);await page.reload();
  const {dialogs}=watch(page),scanner=page.getByRole('region',{name:'Barcode scanner',exact:true}),read=scanner.getByRole('heading',{name:'Barcode read',exact:true}),leaves=()=>page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
  const open=async()=>{await add(page,'comic');await page.locator('.intake-barcode-options > summary').click();await scanner.getByRole('button',{name:'Scan barcode',exact:true}).click();};
- await open();await scanner.getByRole('alert').waitFor();await mark(page);await page.reload();await open();await scanner.getByRole('alert').waitFor();await mark(page);await brand(page).click();await leaves();assert.deepEqual(dialogs,[]);
+ await open();await scanner.getByRole('alert').waitFor();await mark(page);await page.reload();await open();await scanner.getByRole('alert').waitFor();await mark(page);await pressBrand(page);await leaves();assert.deepEqual(dialogs,[]);
  await add(page,'comic');await page.evaluate(()=>{window.cameraWorks=true;});await page.locator('.intake-barcode-options > summary').click();await scanner.getByRole('button',{name:'Scan barcode',exact:true}).click();await read.waitFor();await mark(page);
  await tryLeave(page);assert.deepEqual(dialogs.splice(0),['beforeunload']);
- await brand(page).click();assert.deepEqual(dialogs.splice(0),[question.home]);await pressSignOut(page);assert.deepEqual(dialogs.splice(0),[question.out]);
+ await pressBrand(page);assert.deepEqual(dialogs.splice(0),[question.home]);await pressSignOut(page);assert.deepEqual(dialogs.splice(0),[question.out]);
  assert.equal(await same(page),true);await read.waitFor();assert.ok((await scanner.innerText()).includes('012345678905'));if(width<760)await page.keyboard.press('Escape');
- await scanner.getByRole('button',{name:'Close scanner',exact:true}).click();await read.waitFor({state:'detached'});await brand(page).click();await leaves();assert.deepEqual(dialogs,[]);
+ await scanner.getByRole('button',{name:'Close scanner',exact:true}).click();await read.waitFor({state:'detached'});await pressBrand(page);await leaves();assert.deepEqual(dialogs,[]);
 });
 for(const width of widths)test(`RAT-28: an empty, cleared or just-saved form never asks at ${width}px`,async t=>{
  const {page}=await setup(t,width),{dialogs}=watch(page);
- const free=async()=>{await mark(page);await page.reload();await mark(page);await brand(page).click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');assert.deepEqual(dialogs,[]);};
+ const free=async()=>{await mark(page);await page.reload();await mark(page);await pressBrand(page);await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');assert.deepEqual(dialogs,[]);};
  await add(page,'');await free();
  await add(page,'');await page.locator('#intake-destination').selectOption('comic');await free();
  await add(page,'comic');await page.locator('#find-title').fill('Synthetic cleared');await page.locator('#find-title').fill('');await useBarcode(page);await button(page,'Remove barcode from draft').click();await free();
@@ -192,39 +193,41 @@ for(const width of widths)test(`RAT-28: staying returns to the field, and a fail
  await page.route('**/api/v1/auth/logout',r=>fail?r.fulfill({status:503,json:{}}):r.continue());
  await add(page,'comic');await mark(page);await page.locator('#find-title').focus();await page.keyboard.type('Synthetic staying');for(let i=0;i<4;i++)await page.keyboard.press('ArrowLeft');
  await shot(page,`draft-${width}`);
- await brand(page).click();await page.keyboard.type('X');assert.equal(await page.locator('#find-title').inputValue(),'Synthetic staXying');
+ await pressBrand(page);await page.keyboard.type('X');assert.equal(await page.locator('#find-title').inputValue(),'Synthetic staXying');
  await tryLeave(page);await page.keyboard.type('Y');assert.equal(await page.locator('#find-title').inputValue(),'Synthetic staXYying');
  assert.deepEqual(dialogs.splice(0),[question.home,'beforeunload']);
  // A keyboard user stays on the control they pressed.
- await brand(page).focus();await page.keyboard.press('Enter');assert.equal(await brand(page).evaluate(e=>e===document.activeElement),true);assert.deepEqual(dialogs.splice(0),[question.home]);
- control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();assert.deepEqual(dialogs.splice(0),[question.out]);
+ await openOver(page,async()=>{await brand(page).focus();await page.keyboard.press('Enter');assert.equal(await brand(page).evaluate(e=>e===document.activeElement),true);});assert.deepEqual(dialogs.splice(0),[question.home]);
+ control.accept=true;await pressSignOut(page);await closeSignOutFailed(page);assert.deepEqual(dialogs.splice(0),[question.out]);
  control.accept=false;await tryLeave(page);assert.deepEqual(dialogs.splice(0),['beforeunload']);
  // Browsing and panels keep the draft without asking; leaving from there still asks.
  if(width<760)await page.keyboard.press('Escape');
- await intakeOf(page).getByRole('button',{name:/^Back to /}).click();await chooseCollection(page,'movie');
- if(width<760)await button(page,'Menu').click();await button(page,'Manage collections').click();await button(page,'Back to inventory').click();
- if(width<760)await button(page,'Menu').click();await button(page,'Appearance').click();await button(page,'Back to collection').click();assert.deepEqual(dialogs,[]);
+ await button(page,'Back').click();await chooseCollection(page,'movie');
+ await moreTab(page).click();await button(page,'Manage collections').click();await button(page,'Back').click();
+ await moreTab(page).click();await button(page,'Appearance').click();await button(page,'Back').click();assert.deepEqual(dialogs,[]);
  await tryLeave(page);assert.deepEqual(dialogs.splice(0),['beforeunload']);
  fail=false;control.accept=true;await pressSignOut(page);await page.waitForURL('**/login');assert.deepEqual(dialogs,[question.out]);
 });
 for(const width of widths)test(`RAT-28: one question covers an item draft and an open copy edit at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),title='Synthetic open copy '+crypto.randomUUID().slice(0,8);
  assert.equal((await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title,collection_type:'movie'}})).status(),201);await page.reload();
- await add(page,'comic');await page.locator('#find-title').fill('Synthetic beside a copy');await intakeOf(page).getByRole('button',{name:/^Back to /}).click();
+ await add(page,'comic');await page.locator('#find-title').fill('Synthetic beside a copy');await button(page,'Back').click();
  await chooseCollection(page,'movie');if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');
  const {dialogs,control}=watch(page);await page.getByRole('button',{name:new RegExp(title)}).click();await button(page,'Edit details').click();await page.locator('#copy-title').fill('Synthetic unsaved copy edit');assert.deepEqual(dialogs,[]);
- await mark(page);await brand(page).click();await page.waitForTimeout(150);assert.deepEqual(dialogs.splice(0),[question.home]);
+ await mark(page);await pressBrand(page);await page.waitForTimeout(150);assert.deepEqual(dialogs.splice(0),[question.home]);
  await pressSignOut(page);await page.waitForTimeout(150);assert.deepEqual(dialogs.splice(0),[question.out]);
  await tryLeave(page);assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await page.locator('#copy-title').inputValue(),'Synthetic unsaved copy edit');assert.equal(await same(page),true);
- control.accept=true;if(width<760)await page.keyboard.press('Escape');await brand(page).click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');assert.deepEqual(dialogs,[question.home]);
+ control.accept=true;if(width<760)await page.keyboard.press('Escape');await pressBrand(page);await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');assert.deepEqual(dialogs,[question.home]);
 });
 for(const width of widths)test(`RAT-28: browser Back asks once, and a page restored afterwards does not ask again at ${width}px`,async t=>{
  const {page}=await setup(t,width),{dialogs,control}=watch(page);await page.goto(base+'/login?from=synthetic');await page.goto(base);await add(page,'comic');await page.locator('#find-title').fill('Synthetic Back draft');await mark(page);
- await tryLeave(page,()=>history.back());assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic Back draft');
+ // RAT-31: Back to the previous screen has its own question. Back out of the app keeps the browser's.
+ await page.evaluate(()=>setTimeout(()=>history.back(),0));await page.waitForTimeout(400);assert.deepEqual(dialogs.splice(0),['confirm: Your unfinished item is not saved. If you leave, this is kept until you close or reload RelicRat. Leave this screen?']);assert.match(page.url(),/screen=add/);
+ const leaveApp=()=>history.go(-1-history.state.relicrat.index);await tryLeave(page,leaveApp);assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(page),true);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic Back draft');
  // The browser may bring back the page whose draft was given up. Its own reload is not another choice.
  control.accept=true;await page.evaluate(()=>setTimeout(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})),0));
  await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');assert.deepEqual(dialogs,[]);
- await add(page,'comic');await page.locator('#find-title').fill('Synthetic Back draft');await mark(page);await tryLeave(page,()=>history.back());await page.waitForFunction(()=>!window.samePage);assert.deepEqual(dialogs,['beforeunload']);
+ await add(page,'comic');await page.locator('#find-title').fill('Synthetic Back draft');await mark(page);await tryLeave(page,leaveApp);await page.waitForFunction(()=>!window.samePage);assert.deepEqual(dialogs,['beforeunload']);
 });
 for(const width of widths)for(const choice of ['stays','leaves'])test(`RAT-28: an expired session does not trap a draft when the collector ${choice} at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),{dialogs,control}=watch(page);let refused=0;page.on('response',r=>{if(r.status()===401)refused++;});
@@ -237,15 +240,15 @@ for(const width of widths)for(const choice of ['stays','leaves'])test(`RAT-28: a
  await page.waitForTimeout(300);assert.ok(refused>before);assert.deepEqual(dialogs,[]);assert.equal(await page.locator('#find-title').inputValue(),'Synthetic expired draft kept');
  // A new deliberate action may ask once more, and leaving takes one answer.
  await button(page,'Save item').click();await page.waitForTimeout(300);assert.deepEqual(dialogs.splice(0),['beforeunload']);
- control.accept=true;await brand(page).click();await page.waitForURL('**/login');assert.deepEqual(dialogs,[question.home]);
+ control.accept=true;await pressBrand(page);await page.waitForURL('**/login');assert.deepEqual(dialogs,[question.home]);
 });
 for(const width of widths)test(`RAT-28: a running or unclear save keeps its own question at ${width}px`,async t=>{
  const {page}=await setup(t,width),{dialogs}=watch(page);let release;const held=new Promise(resolve=>{release=resolve;});
  await page.route('**/api/v1/inventory',async r=>{if(r.request().method()!=='POST')return r.continue();await held;return r.abort('failed');});
  await add(page,'comic');await page.locator('#find-title').fill('Synthetic stronger');await mark(page);await button(page,'Save item').click();await button(page,'Saving…').waitFor();
- await brand(page).click();assert.deepEqual(dialogs,[]);await pressSignOut(page);assert.equal(dialogs.length,1);assert.match(dialogs.pop(),/^confirm: Your item is still being saved\./);
- release();await assertUnclear(page,'Synthetic stronger');await brand(page).click();assert.deepEqual(dialogs,[]);
- if(!await button(page,'Sign out').isVisible())await button(page,'Menu').click();await button(page,'Sign out').click();assert.equal(dialogs.length,1);assert.match(dialogs.pop(),/^confirm: Your last Add an item save is not confirmed\./);
+ await pressBrand(page);assert.deepEqual(dialogs,[]);await pressSignOut(page);assert.equal(dialogs.length,1);assert.match(dialogs.pop(),/^confirm: Your item is still being saved\./);
+ release();await assertUnclear(page,'Synthetic stronger');await pressBrand(page);assert.deepEqual(dialogs,[]);
+ await pressSignOut(page);assert.equal(dialogs.length,1);assert.match(dialogs.pop(),/^confirm: Your last Add an item save is not confirmed\./);
  await tryLeave(page);assert.deepEqual(dialogs,['beforeunload']);assert.equal(await same(page),true);
 });
 
@@ -261,7 +264,7 @@ if(late!=='types'||!target||target==='custom')test(`RAT-29: late ${late} leave t
  await page.reload();
  // The rail lists every type once settings fail or take too long; Add an item itself never waits.
  if(target)await chooseCollection(page,collection?'custom:'+collection.id:target);
- await button(page,'Add an item').click();const title=page.locator('#find-title');await title.waitFor();
+ await addControl(page).click();const title=page.locator('#find-title');await title.waitFor();
  if(phase==='failed'){await button(page,'Reload settings').waitFor();phase='held';await button(page,'Reload settings').click();}
  await title.focus();await page.keyboard.type('Typing ed');await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');
  await title.evaluate(e=>{window.sameField=e;window.lost=0;e.addEventListener('blur',()=>{window.lost++;});});
@@ -278,13 +281,13 @@ if(late!=='types'||!target||target==='custom')test(`RAT-29: late ${late} leave t
 for(const width of widths)for(const choice of ['record','game'])test(`RAT-29: a late default of ${choice} is chosen without moving the cursor out of an empty Title at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());
  await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:{...settings,status:'configured',default_type:choice}});});
- await page.reload();await button(page,'Add an item').click();const title=page.locator('#find-title');await title.focus();release();await page.waitForFunction(value=>document.querySelector('#intake-destination').value===value,choice);await settled(page);
+ await page.reload();await addControl(page).click();const title=page.locator('#find-title');await title.focus();release();await page.waitForFunction(value=>document.querySelector('#intake-destination').value===value,choice);await settled(page);
  await page.keyboard.type('Typed after');assert.equal(await title.inputValue(),'Typed after');assert.equal(await title.evaluate(e=>e===document.activeElement),true);
 });
 for(const width of widths)test(`RAT-29: a field that late settings hide stays while it is being used at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());
  await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:{...settings,comic_fields:['notes']}});});
- await page.reload();await button(page,'Add an item').click();await page.locator('#intake-destination').selectOption('comic');const issue=page.locator('#find-issue_number');await issue.focus();
+ await page.reload();await addControl(page).click();await page.locator('#intake-destination').selectOption('comic');const issue=page.locator('#find-issue_number');await issue.focus();
  release();await page.locator('#find-publisher').waitFor({state:'detached'});await settled(page);assert.equal(await issue.evaluate(e=>e===document.activeElement),true);
  await page.keyboard.type('1');await page.keyboard.press('Backspace');await page.keyboard.type('300');assert.equal(await issue.inputValue(),'300');
 });
@@ -300,10 +303,10 @@ for(const width of widths)test(`RAT-29: a custom collection can be typed in whil
 for(const width of widths)test(`RAT-29: opening Add an item still starts at its heading, also when settings are late, at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();const onHeading=()=>page.waitForFunction(()=>document.activeElement?.id==='add-find');
  await add(page,'comic');await onHeading();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:settings});});
- await page.reload();await button(page,'Add an item').click();await page.locator('#find-title').waitFor();release();await onHeading();
+ await page.goto(base);await addControl(page).click();await page.locator('#find-title').waitFor();release();await onHeading();
 });
 for(const width of widths)test(`RAT-29: late settings do not move keyboard focus off the Collection choice at ${width}px`,async t=>{
  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let release;const gate=new Promise(r=>{release=r;});t.after(()=>release());
- await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:settings});});await page.reload();await button(page,'Add an item').click();const picker=page.locator('#intake-destination');await page.waitForFunction(()=>!document.querySelector('#intake-destination').disabled);
+ await page.route('**/api/v1/collection-settings',async r=>{await gate;return r.fulfill({json:settings});});await page.reload();await addControl(page).click();const picker=page.locator('#intake-destination');await page.waitForFunction(()=>!document.querySelector('#intake-destination').disabled);
  await picker.focus();const answered=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');release();await answered;await settled(page);await settled(page);await page.keyboard.press('Tab');assert.equal(await page.locator('#find-title').evaluate(e=>e===document.activeElement),true);
 });

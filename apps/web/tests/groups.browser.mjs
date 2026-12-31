@@ -1,4 +1,4 @@
-import {chooseCollection,chooseLocation,showIntake,showTools,editCopy} from './journey-test-helpers.mjs';
+import {chooseCollection,chooseLocation,showIntake,showTools,editCopy,pressSearch,chooseView} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {before,after,test} from 'node:test';
 import {chromium} from 'playwright';
@@ -15,28 +15,30 @@ test('whole-collection groups browse large synthetic Comics/Albums and preserve 
  const {page,context}=await setup(t);
  for(const [source,count] of [['clz',1450],['discogs',465]]){const raw=encoded(source,count),sha=createHash('sha256').update(raw).digest('hex');const r=await context.request.post(base+`/api/v1/imports/commit?source=${source}&reviewed_sha256=${sha}`,{headers:{Origin:base,'Content-Type':'text/csv'},data:raw});assert.equal(r.status(),200,await r.text());}
  const unknown=await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic unknown artist',collection_type:'record'}});assert.equal(unknown.status(),201);
- await page.goto(base);await showTools(page);await showIntake(page);await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'groups');
- await page.getByRole('button',{name:/^Comics \d+ copies · Browse collection$/}).click();
- await page.getByRole('button',{name:'Synthetic series 00 27 copies · Open group',exact:true}).click();
- const group=page.getByRole('region',{name:'Synthetic series 00 copies',exact:true});await group.getByRole('status').filter({hasText:'20 copies on this page'}).waitFor();
+ await page.goto(base);await showTools(page);await showIntake(page);await page.getByRole('button',{name:'Back',exact:true}).click();assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'groups');
+ await page.getByRole('button',{name:/^Comics \d+ items · Browse collection$/}).click();
+ await page.getByRole('button',{name:'Synthetic series 00 27 items · Open group',exact:true}).click();
+ const group=page.getByRole('region',{name:'Synthetic series 00 items',exact:true});await group.getByRole('status').filter({hasText:'20 items on this page'}).waitFor();
  assert.equal(await group.getByRole('button',{name:'Open Synthetic series 00 #1',exact:true}).count(),1);
- await group.getByRole('button',{name:'Next copies',exact:true}).click();await group.getByRole('status').filter({hasText:'7 copies on this page'}).waitFor();
+ await group.getByRole('button',{name:'Next items',exact:true}).click();await group.getByRole('status').filter({hasText:'7 items on this page'}).waitFor();
  await group.getByRole('button',{name:'Open Synthetic series 00 #21',exact:true}).click();
  await editCopy(page);const editor=page.locator('form[aria-label="Edit copy details"]');await editor.getByLabel('Series/title',{exact:true}).fill('Keep this edit draft');
- const intake=page.locator('form[aria-label="Add an item"]');await page.getByRole('button',{name:'Back to item',exact:true}).click();await showIntake(page);await intake.getByLabel(/^(Title|Series\/title|Album title|Movie or box-set title)$/).fill('Keep this intake draft');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
- await page.getByRole('button',{name:'Next groups',exact:true}).click();await page.getByRole('button',{name:'Synthetic series 20 27 copies · Open group',exact:true}).waitFor();
- await chooseCollection(page,'record');await page.getByRole('button',{name:'Synthetic artist 00 11 copies · Open group',exact:true}).waitFor();
+ const intake=page.locator('form[aria-label="Add an item"]');await page.getByRole('button',{name:'Back',exact:true}).click();await showIntake(page);await intake.getByLabel(/^(Title|Series\/title|Album title|Movie or box-set title)$/).fill('Keep this intake draft');await page.getByRole('button',{name:'Back',exact:true}).click();
+ await page.getByRole('button',{name:'Next groups',exact:true}).click();await page.getByRole('button',{name:'Synthetic series 20 27 items · Open group',exact:true}).waitFor();
+ await chooseCollection(page,'record');await page.getByRole('button',{name:'Synthetic artist 00 11 items · Open group',exact:true}).waitFor();
  assert.equal(await editor.getByLabel('Series/title',{exact:true}).inputValue(),'Keep this edit draft');assert.equal(await intake.getByLabel(/^(Title|Series\/title|Album title|Movie or box-set title)$/).inputValue(),'Keep this intake draft');
- await page.getByRole('button',{name:'Synthetic artist 00 11 copies · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic artist 00 — Synthetic album 000',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Synthetic artist 00 11 items · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic artist 00 — Synthetic album 000',exact:true}).waitFor();
  if(process.env.RELICRAT_SCREENSHOTS){const p=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(p,{recursive:true});await page.locator('.collection').screenshot({path:p+'/groups-desktop.png'});}
- await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic album 000');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Synthetic artist 00 1 copy · Open group',exact:true}).waitFor();
- await page.getByRole('button',{name:'Clear search',exact:true}).click();await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic unknown artist');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Artist not recorded 1 copy · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
- await page.setViewportSize({width:390,height:844});if(await page.getByRole('button',{name:'Back to collection',exact:true}).isVisible())await page.getByRole('button',{name:'Back to collection',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.RELICRAT_SCREENSHOTS)await page.locator('.collection').screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS)+'/groups-mobile.png'});
- await page.getByRole('button',{name:/^Filters(?: \(\d+\))?$/,exact:true}).click();
- await page.getByLabel('Browse view',{exact:true}).selectOption('groups');
- await page.getByRole('button',{name:'Artist not recorded 1 copy · Open group',exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).count(),0);
- await page.getByLabel('Browse view',{exact:true}).selectOption('copies');await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
+ await page.locator('#query').fill('Synthetic album 000');await pressSearch(page);
+ // Search results are not grouped until that is chosen.
+ await page.getByRole('button',{name:'Open Synthetic artist 00 — Synthetic album 000',exact:true}).waitFor();assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'copies');
+ await chooseView(page,'groups');await page.getByRole('button',{name:'Synthetic artist 00 1 item · Open group',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Clear search',exact:true}).click();await page.locator('#query').fill('Synthetic unknown artist');await pressSearch(page);await page.getByRole('button',{name:'Artist not recorded 1 item · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
+ await page.setViewportSize({width:390,height:844});if(await page.locator('.copy-inspector').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.RELICRAT_SCREENSHOTS)await page.locator('.collection').screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS)+'/groups-mobile.png'});
+ // A phone shows the items under each group's heading, with the group's full count.
+ await chooseView(page,'groups');
+ await page.getByRole('heading',{name:/^Artist not recorded 1 item$/}).waitFor();await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
+ await chooseView(page,'copies');await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
  const original=await(await context.request.get(base+'/api/v1/inventory/'+(await unknown.json()).id)).json();assert.equal(original.title,'Synthetic unknown artist');
 });
 
@@ -52,10 +54,12 @@ test('storage filters apply to group counts and copies; errors retry and obsolet
  const location=await context.request.post(base+'/api/v1/storage-locations',{headers:{Origin:base},data:{name:'Synthetic grouping box'}});const box=(await location.json()).id;
  const r=await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic shelved album',collection_type:'record',record_details:{artist:'Shelved artist'}}});const copy=await r.json();
  const move=await context.request.post(base+`/api/v1/inventory/${copy.id}/location`,{headers:{Origin:base},data:{storage_location_id:box,expected_storage_revision:0}});assert.equal(move.status(),200,await move.text());
- await page.getByRole('button',{name:'Search',exact:true}).click();await chooseLocation(page.getByLabel('Storage location',{exact:true}),box,'filter locations');await page.getByRole('button',{name:'Albums 1 copy · Browse collection',exact:true}).click();await page.getByRole('button',{name:'Shelved artist 1 copy · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Shelved artist — Synthetic shelved album',exact:true}).waitFor();
- await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');await page.getByRole('button',{name:'A synthetic filter baseline artist 1 copy · Open group',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/^Shelved artist/}).count(),0);
- const oldSeen=page.waitForRequest(r=>r.url().includes('collection-groups?')&&new URL(r.url()).searchParams.get('q')==='Old');await page.getByLabel('Find a copy',{exact:true}).fill('Old');await page.getByRole('button',{name:'Search',exact:true}).click();await oldSeen;
- await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic filter baseline album');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'A synthetic filter baseline artist 1 copy · Open group',exact:true}).waitFor();await page.waitForTimeout(700);assert.equal(await page.getByRole('button',{name:'A synthetic filter baseline artist 1 copy · Open group',exact:true}).count(),1);
+ await pressSearch(page);await chooseLocation(page.getByLabel('Storage location',{exact:true}),box,'filter locations');await page.getByRole('button',{name:'Albums 1 item · Browse collection',exact:true}).click();await page.getByRole('button',{name:'Shelved artist 1 item · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Shelved artist — Synthetic shelved album',exact:true}).waitFor();
+ await page.getByLabel('Storage location',{exact:true}).selectOption('unassigned');await page.getByRole('button',{name:'A synthetic filter baseline artist 1 item · Open group',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/^Shelved artist/}).count(),0);
+ // Chosen while the results are on screen, groups stay for the next search.
+ await page.locator('#query').fill('Synthetic');await pressSearch(page);await page.locator('.result-status').waitFor();await chooseView(page,'groups');
+ const oldSeen=page.waitForRequest(r=>r.url().includes('collection-groups?')&&new URL(r.url()).searchParams.get('q')==='Old');await page.locator('#query').fill('Old');await pressSearch(page);await oldSeen;
+ await page.locator('#query').fill('Synthetic filter baseline album');await pressSearch(page);await chooseView(page,'groups');await page.getByRole('button',{name:'A synthetic filter baseline artist 1 item · Open group',exact:true}).waitFor();await page.waitForTimeout(700);assert.equal(await page.getByRole('button',{name:'A synthetic filter baseline artist 1 item · Open group',exact:true}).count(),1);
 });
 
 test('filter locations can page beyond 100 and failed pages require retry rather than skipping',async t=>{

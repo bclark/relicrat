@@ -1,9 +1,12 @@
 'use client';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { forgetWords } from '../../lib/navigation';
 export default function LoginForm({destination}: {destination:string}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
+  // Whoever signs in next must not find the last visit's search words.
+  useEffect(() => forgetWords(), []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (pending.current) return;
     const form = event.currentTarget;

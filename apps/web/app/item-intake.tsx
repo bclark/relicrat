@@ -6,6 +6,7 @@ import ObservationInput from './observation-input';
 import BarcodeScanner from './barcode-scanner';
 import CustomField,{normalizeCustomValues,replaceCustomValue,customValueText,type CustomValues} from './custom-field';
 import type {SavedCollection} from './custom-collections';
+import {useLeaveCheck,keptUntilClosed} from '../lib/use-navigation';
 import {api,ApiError,copyName,errorText,jsonSave,lookupErrorText,type BarcodeReading,type CollectionSettings,type CollectionTypeId,type CollectionTypes,type InventoryCopy,type GameContents,type Location,type RunSave} from '../lib/inventory-client';
 
 // `place` is the location page intake was opened from. It is only ever offered after saving.
@@ -17,14 +18,14 @@ type Candidate={id:string;title:string;description:string;source_url:string;cove
 type ReviewedMatch=Candidate&{provider_label:string};
 type Result={byTitle?:boolean;provider:string;provider_label:string;candidates:Candidate[]};
 // `visible` stays true behind Manage collections, which leaves a lookup running; `covered` is true for every panel.
-type Props={start:IntakeStart;visible:boolean;covered:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;itemDraft:MutableRefObject<boolean>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
+type Props={start:IntakeStart;visible:boolean;covered:boolean;types:CollectionTypes|null;settings:CollectionSettings|null;busy:boolean;runSave:RunSave;guard:MutableRefObject<()=>boolean>;unclearSave:MutableRefObject<UnclearSave>;heldChanged:(held:boolean)=>void;itemDraft:MutableRefObject<boolean>;close:()=>void;check:(target:string)=>void;saved:(copy:InventoryCopy)=>void;changed:()=>void;openCopy:(id:string,at?:CopyStart)=>void};
 
 const fieldsChanged='Item not saved. The fields in this collection changed. ';
 const reloadChangedFields=fieldsChanged+'Reload them, then review your draft.',reviewChangedFields=fieldsChanged+'Review your draft, then save it.';
 
-export default function ItemIntake({start,visible,covered,types,settings,busy,runSave,guard,unclearSave,itemDraft,close,check,saved,changed,openCopy}:Props){
+export default function ItemIntake({start,visible,covered,types,settings,busy,runSave,guard,unclearSave,heldChanged,itemDraft,close,check,saved,changed,openCopy}:Props){
  const [gameContents,setGameContents]=useState<GameContents>({});
- const [target,setTarget]=useState(''),[scope,setScope]=useState(''),[scopeName,setScopeName]=useState('All items');
+ const [target,setTarget]=useState(''),[scope,setScope]=useState('');
  const [barcodeOpen,setBarcodeOpen]=useState(false),[scannerAttention,setScannerAttention]=useState(false),[scannerReading,setScannerReading]=useState(false);
  const scannerChanged=useCallback((attention:boolean,hasReading:boolean)=>{setScannerAttention(attention);setScannerReading(hasReading);},[]);
  const [scannerVersion,setScannerVersion]=useState(0),[manualError,setManualError]=useState('');
@@ -79,12 +80,19 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   return()=>{c.abort();setPlacedIn('');};
  },[shown,completed,coveredCopy]);
  const saveState=uncertain?'unclear':saving?'saving':placing?'placing':'',held=!!saveState;
- useLayoutEffect(()=>{unclearSave.current=saveState;itemDraft.current=unfinished;},[saveState,unfinished]);
+ useLayoutEffect(()=>{unclearSave.current=saveState;itemDraft.current=unfinished;heldChanged(held);},[saveState,unfinished,held,heldChanged]);
  useEffect(()=>{
   if(!held&&!unfinished)return;
   function warn(e:BeforeUnloadEvent){if(unclearSave.current||itemDraft.current){e.preventDefault();e.returnValue='';}}
   window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);
  },[held,unfinished]);
+ useLeaveCheck(task,()=>{
+  if(saveState)return {hold(){
+   if(unclear.current){unclear.current.focus();return;}
+   heading.current?.focus({preventScroll:true});task.current?.querySelector('button.primary')?.scrollIntoView({block:'nearest'});
+  }};
+  return unfinished?{ask:'Your unfinished item is not saved. '+keptUntilClosed}:null;
+ });
  function clear(){lookupRequest.current?.abort();resetOwnedCheck();setLookupBusy(false);searchingTitle.current=false;setValues({});setGameContents({});setCustomValues({});setReading(null);setManual('');setManualError('');setManualOpen(false);setBarcodeOpen(false);setScannerAttention(false);setScannerReading(false);setScannerVersion(v=>v+1);setResult(null);setCandidate(null);setChosen([]);setIncludeCover(false);setCoverReady(false);setCoverFailed(false);setError('');setLookupError('');setCompleted(null);setPlaceProblem('');setPlaceError('');setUsedFields([]);}
  useEffect(()=>{
   if(!visible||!start.sequence||lastStart.current===start.sequence||((!types||!settings)&&!(start.target&&target)))return;
@@ -92,11 +100,11 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
   const pickedDuringStart=pickerSequence.current===start.sequence;
   const next=pickedDuringStart?target:start.target||(!dirty&&!destinationChosen.current?(settings?.status==='configured'&&types?.[settings.default_type]?settings.default_type:''):target);
   // An unclear save keeps its own draft and collection, wherever intake was reopened from.
-  if(next!==target&&uncertain){setScope('');setScopeName(start.name);requestAnimationFrame(()=>unclear.current?.focus());return;}
+  if(next!==target&&uncertain){setScope('');requestAnimationFrame(()=>unclear.current?.focus());return;}
   if(next!==target&&target&&!canReplace()){close();return;}
   if(next!==target){if(target)clear();setTarget(next);}
   if(start.target&&!pickedDuringStart&&next!==target)destinationChosen.current=false;
-  setScope(pickedDuringStart?'':start.scope);setScopeName(start.name);setCompleted(null);setPlaceProblem('');setPlaceError('');
+  setScope(pickedDuringStart?'':start.scope);setCompleted(null);setPlaceProblem('');setPlaceError('');
   // Late settings run this after the collector may have started, so never take focus from the form.
   requestAnimationFrame(()=>{if(!task.current?.contains(document.activeElement))(unclear.current||heading.current)?.focus();});
  },[start.sequence,visible,settings,types]);
@@ -258,7 +266,6 @@ export default function ItemIntake({start,visible,covered,types,settings,busy,ru
  }
  function suggestion(key:string){return candidate?.fields[key]?<label className="lookup-field"><input type="checkbox" checked={chosen.includes(key)} onChange={e=>toggleField(key,e.target.checked)}/><span>Use catalog suggestion: {candidate.fields[key]}</span></label>:null;}
  return <section ref={task} className="item-intake" hidden={!visible} aria-labelledby="add-find">
- <button type="button" className="text-button" disabled={busy} onClick={close}>Back to {scope&&scope===target?name:scopeName}</button>
  <h2 id="add-find" ref={heading} tabIndex={-1}>{completed?`${copyName(completed)} added.`:scope?`Add to ${name}`:'Add an item'}</h2>
  {completed?confirmation(completed):<>
  <p>{scope?'Start with a title. Everything else is optional.':'Choose a collection and start with a title. Everything else is optional.'}</p>

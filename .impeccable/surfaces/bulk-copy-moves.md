@@ -13,7 +13,8 @@ collection rows. No brand, theme-schema, asset or navigation redesign.
 STORY: Select a visible page's copies, choose a physical destination, review old
 and new locations, confirm, then inspect saved history. Stale selections and lost
 responses stop confirmation until reload and a fresh review.
-FIRST VIEWPORT: The selection action sits outside Filters above the results.
+FIRST VIEWPORT: The selection action sits above the results on a wide screen. On a phone it is
+Select items to move in the list's Options sheet (RAT-36).
 Selection counts and cancellation precede copy checkboxes. Review replaces those
 rows with per-copy origin/edition/identity and an explicit confirmation.
 FORM: Ordinary extension of the incumbent Operate surface, not a new visual world.
@@ -30,7 +31,8 @@ The source of the behavior is [the bulk-move contract](../../docs/bulk-copy-move
 `apps/web/app/bulk-move-copies.tsx`, `collection-rows.tsx`, `inventory-client.tsx`
 and the scoped bulk selectors in `globals.css`.
 
-The built selection action sits above results outside Filters. Selection uses
+The built selection action sits above results outside Filters on a wide screen, and in the
+Options sheet on a phone since RAT-36. Selection uses
 the incumbent copy rows with native checkboxes inside 44px labels. The review
 lists title, edition, shortened copy identity and previous location, names the
 destination in its heading, and requires an explicit review checkbox before the
@@ -73,6 +75,12 @@ wrapping at 1440px and 390px. No theme, save contract or migration changes.
 
 ## Starting from a location · 2026-12-27
 
-Implemented for review (RAT-18): Move existing copies here opens this selection
+Implemented for review (RAT-18; renamed and moved under More by RAT-33): Move items here opens this selection
 with the location already chosen. A line says copies already there are not listed.
 Moving or cancelling returns to the location. Review and confirmation are unchanged.
+
+## App frame · 2026-12-29
+
+Implemented for review (RAT-34). Choosing items to move is a whole-screen task: phones
+hide the bottom bar and keep the top bar. Its Back arrow does the same as Cancel
+selection, with the same selection and save rules. The checkbox labels are 48px.

@@ -14,7 +14,7 @@ async function setup(){
  }catch(error){await browser.close();throw error;}
 }
 
-async function back(page){await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();}
+async function back(page){await page.getByRole('button',{name:'Back',exact:true}).click();}
 async function captureIntake(page,name){const dir=process.env.RELICRAT_TEST_ARTIFACTS;if(!dir)return;await mkdir(dir,{recursive:true});for(const width of [1440,390]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.locator('.item-intake').screenshot({path:`${dir}/${name}-${width}.png`});}await page.setViewportSize({width:1440,height:1000});}
 
 test('missing checklist action prefills the right collection, saves explicitly and leaves qualification for review',async()=>{
