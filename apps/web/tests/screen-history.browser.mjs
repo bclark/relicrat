@@ -3,7 +3,7 @@ import {after,before,test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
-import {openAddPhoto,openMove,skipSetup} from './journey-test-helpers.mjs';
+import {addControl,mainTab,moreTab,openAddPhoto,openMove,skipSetup} from './journey-test-helpers.mjs';
 
 const base=process.env.RELICRAT_TEST_WEB_URL,shots=process.env.RELICRAT_SCREENSHOTS;
 assert.ok(base&&new URL(base).hostname==='127.0.0.1'&&new URL(base).port!=='56742','Use only a disposable loopback test stack');
@@ -113,7 +113,7 @@ test('on-screen Back and the phone Back agree, and history does not grow',async 
  let length;
  for(let i=0;i<3;i++){
   await rows(it).nth(i).tap();await it.at(/item=/);length??=await it.length();
-  await it.button('Back to collection').tap();await it.at(recordsList);
+  await it.button('Back').tap();await it.at(recordsList);
   assert.equal(await it.length(),length,'opening and closing items adds nothing');
  }
  await it.back();await it.at('/');assert.equal(await page.locator('.copy-inspector').isVisible(),false,'Back does not reopen the item');
@@ -124,22 +124,22 @@ test('on-screen Back and the phone Back agree, and history does not grow',async 
  await it.button(seed.box.name).tap();await it.at('/?location='+seed.box.id);
  await it.button('Check contents').tap();await it.at('/?screen=check&location='+seed.box.id);
  await it.button('Close contents check').tap();await it.at('/?location='+seed.box.id);
- await it.button('Back to '+seed.room.name).tap();await it.heading(seed.room.name).waitFor();await it.at('/?location='+seed.room.id);
- await it.button('All locations').tap();await it.heading('Locations').waitFor();await it.at('/?screen=locations');
+ await it.button('Back').tap();await it.heading(seed.room.name).waitFor();await it.at('/?location='+seed.room.id);
+ await it.button('Back').tap();await it.heading('Locations').waitFor();await it.at('/?screen=locations');
  await it.back();await it.at('/');
  // Settings and import.
- for(const [name,address,close] of [['Appearance','/?screen=appearance','Back to collection'],['Manage collections','/?screen=manage','Back to inventory']]){
-  await it.button('Menu').tap();await it.button(name).tap();await it.at(address);await it.button(close).tap();await it.at('/');
-  await it.button('Menu').tap();await it.button(name).tap();await it.at(address);await it.back();await it.at('/');await it.heading('Your collections').waitFor();
+ for(const [name,address,close] of [['Appearance','/?screen=appearance','Back'],['Manage collections','/?screen=manage','Back']]){
+  await moreTab(it.page).tap();await it.button(name).tap();await it.at(address);await it.button(close).tap();await it.at('/');
+  await moreTab(it.page).tap();await it.button(name).tap();await it.at(address);await it.back();await it.at('/');await it.heading('Your collections').waitFor();
  }
- await it.button('Menu').tap();await it.button('Manage collections').tap();await it.button('Start new collection').tap();await it.at('/?screen=manage&part=new');
- await it.back();await it.at('/?screen=manage');await it.heading('Manage collections').waitFor();await it.button('Back to inventory').tap();await it.at('/');
+ await moreTab(it.page).tap();await it.button('Manage collections').tap();await it.button('Start new collection').tap();await it.at('/?screen=manage&part=new');
+ await it.back();await it.at('/?screen=manage');await it.heading('Manage collections').waitFor();await it.button('Back').tap();await it.at('/');
  assert.deepEqual(it.asked,[]);
 });
 
 test('Back closes what is open first: menu, filters, scanner, edit form and move review',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);
- await it.button('Menu').tap();await it.button('Appearance').waitFor();await settled(page);await it.back();await it.button('Appearance').waitFor({state:'hidden'});await it.at(recordsList);
+ await moreTab(it.page).tap();await it.button('Appearance').waitFor();await settled(page);await it.back();await it.button('Appearance').waitFor({state:'hidden'});await it.at(recordsList);
  await it.button('Filters').tap();await page.getByLabel('Sort copies').waitFor();await settled(page);await it.back();await page.getByLabel('Sort copies').waitFor({state:'hidden'});await it.at(recordsList);
  // Edit details, unchanged and then changed.
  await rows(it).first().tap();await it.at(/item=/);const item=it.address();
@@ -154,14 +154,14 @@ test('Back closes what is open first: menu, filters, scanner, edit form and move
  it.answer=false;await it.back();await poll(()=>it.asked.length,n=>n===1,'one question');await it.at(move);assert.equal(await page.getByRole('checkbox').first().isChecked(),true);
  it.answer=true;await it.back();await it.at(recordsList);assert.equal(it.asked.length,2);assert.match(it.asked[1][1],/the selection is lost/);
  // The scanner, inside Add an item.
- await it.button('Add an item').tap();await it.at(/screen=add/);const add=it.address();
+ await addControl(it.page).tap();await it.at(/screen=add/);const add=it.address();
  await page.getByText('Scan or type a barcode (optional)',{exact:true}).tap();await it.button('Scan barcode').tap();const scanner=it.button('Close scanner');await scanner.waitFor();await settled(page);
  await it.back();await scanner.waitFor({state:'hidden'});await it.at(add);await it.back();await it.at(recordsList);assert.equal(it.asked.length,2);
 });
 
 test('an unfinished item asks once; Stay keeps everything, and leaving keeps the draft',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);
- await it.button('Add an item').tap();await it.at(/screen=add/);const add=it.address(),title=page.locator('#find-title');
+ await addControl(it.page).tap();await it.at(/screen=add/);const add=it.address(),title=page.locator('#find-title');
  await title.fill('Private draft words');
  it.answer=false;await it.back();await poll(()=>it.asked.length,n=>n===1,'one question');await it.at(add);
  assert.equal(await title.inputValue(),'Private draft words');assert.match(it.asked[0][1],/kept until you close or reload RelicRat/);
@@ -170,7 +170,7 @@ test('an unfinished item asks once; Stay keeps everything, and leaving keeps the
  await it.forward();await it.at(recordsList);await it.forward();await it.at(add);assert.equal(await title.inputValue(),'Private draft words','the draft is still there');
  assert.ok(!page.url().includes('Private'));
  // The on-screen control keeps asking nothing.
- await it.button('Back to Albums').tap();await it.at(recordsList);assert.equal(it.asked.length,2);
+ await it.button('Back').tap();await it.at(recordsList);assert.equal(it.asked.length,2);
  // A changed copy: one question closes its form, and the next Back does not repeat it.
  await rows(it).first().tap();await it.at(/item=/);const item=it.address(),form=await openEdit(it);await form.getByRole('textbox').first().fill('Changed only here');
  it.answer=false;await it.back();await poll(()=>it.asked.length,n=>n===3,'one question for the form');await it.at(item);assert.equal(await form.getByRole('textbox').first().inputValue(),'Changed only here');
@@ -181,7 +181,7 @@ test('an unfinished item asks once; Stay keeps everything, and leaving keeps the
 
 test('Back during a save and after an unclear save stays put, and nothing is sent again',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);
- await it.button('Add an item').tap();await it.at(/screen=add/);const add=it.address(),length=await it.length();
+ await addControl(it.page).tap();await it.at(/screen=add/);const add=it.address(),length=await it.length();
  let sent=0,finish;const held=new Promise(resolve=>{finish=resolve;});
  await page.route('**/api/v1/inventory',async route=>{if(route.request().method()!=='POST')return route.continue();sent++;await held;return route.abort('failed');});
  await page.locator('#find-title').fill('Unclear item');await page.locator('.item-intake button[type="submit"].primary').tap();
@@ -212,17 +212,17 @@ test('a reload or an address opened directly shows that screen, and its on-scree
  const it=await phone(t),{page}=it,item=seed.records[3];
  for(const [address,heading,leave,after] of [
   ['/','Your collections'],
-  [recordsList,'Albums','Back to collections','/'],
-  ['/?screen=items','Your collection','Back to collections','/'],
-  ['/?screen=locations','Locations','Back to collections','/'],
-  ['/?screen=unassigned','Unassigned','All locations','/?screen=locations'],
-  ['/?location='+seed.box.id,seed.box.name,'Back to '+seed.room.name,'/?location='+seed.room.id],
+  [recordsList,'Albums','Back','/'],
+  ['/?screen=items','Your collection','Back','/'],
+  ['/?screen=locations','Locations','Back','/'],
+  ['/?screen=unassigned','Unassigned','Back','/?screen=locations'],
+  ['/?location='+seed.box.id,seed.box.name,'Back','/?location='+seed.room.id],
   ['/?screen=check&location='+seed.box.id,seed.box.name,'Close contents check','/?location='+seed.box.id],
-  ['/?screen=add&collection=record','Add to Albums',/^Back to /,'/'],
+  ['/?screen=add&collection=record','Add to Albums','Back','/'],
   ['/?screen=import','Import a collection'],
-  ['/?screen=manage','Manage collections','Back to inventory','/'],
-  ['/?screen=manage&part=new','New collection','Back to collections','/?screen=manage'],
-  ['/?item='+item.id,item.title,'Back to collections','/'],
+  ['/?screen=manage','Manage collections','Back','/'],
+  ['/?screen=manage&part=new','New collection','Back','/?screen=manage'],
+  ['/?item='+item.id,item.title,'Back','/'],
  ]){
   const title=page.getByRole('heading',{name:heading,exact:heading!==item.title}).filter({visible:true}).first();
   await page.goto(base+address);await title.waitFor();await it.at(address);
@@ -261,7 +261,7 @@ test('sign-in returns to the address, never to another site, and Back after sign
  await page.goto(`${base}/?item=${item.id}`);await page.waitForURL('**/login?item='+item.id);await signIn();await page.locator('#record-title').filter({hasText:item.title}).waitFor();await it.at('/?item='+item.id);
  await page.goto(base);await it.button('Albums').tap();await it.at(recordsList);await rows(it).first().waitFor();
  const title=await rows(it).first().locator('strong').first().innerText();
- await it.button('Menu').tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');
+ await moreTab(it.page).tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');
  for(let i=0;i<3;i++){
   await it.back();await page.waitForTimeout(400);await page.waitForURL(url=>url.pathname==='/login');
   assert.equal(await page.getByText(title,{exact:true}).filter({visible:true}).count(),0);await page.getByLabel('Owner password').waitFor();
@@ -270,25 +270,29 @@ test('sign-in returns to the address, never to another site, and Back after sign
   await page.goto(base+'/login?'+query);await signIn();await page.waitForURL(url=>url.pathname==='/');assert.equal(new URL(page.url()).origin,base);assert.ok(!page.url().includes('example'));
   // An item that finishes loading takes focus, which closes Menu.
   await page.waitForLoadState('networkidle');
-  await page.getByRole('button',{name:'Menu',exact:true}).tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');
+  await moreTab(page).tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');
  }
 });
 
 test('a printed label address still opens its location, and the label page returns to it',async t=>{
  const it=await phone(t),{page}=it,address='/?location='+seed.box.id;
- await page.goto(base+address);await it.heading(seed.box.name).waitFor();const length=await it.length();
- await it.button('More').tap();await page.getByRole('link',{name:'Print QR label',exact:true}).tap();await page.waitForURL('**/location-label/'+seed.box.id);await it.heading(seed.box.name).waitFor();
- await page.getByRole('link',{name:'Back to location',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);assert.equal(await it.length(),length+1,'the label page is not left behind twice');
+ await page.goto(base+address);await it.heading(seed.box.name).waitFor();const length=await it.length(),place=()=>page.evaluate(()=>history.state.relicrat.index),at=await place();
+ await it.page.locator('#location-more').tap();await page.getByRole('link',{name:'Print QR label',exact:true}).tap();await page.waitForURL('**/location-label/'+seed.box.id);await it.heading(seed.box.name).waitFor();
+ await page.getByRole('link',{name:'Back',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);assert.equal(await it.length(),length+2,'the menu and the label page add one entry each');
+ await settled(page);assert.equal(await place(),at,'Back returned to the entry the label was opened from');
  // Opened on its own, the label still leads to its location.
- await page.goto(base+'/location-label/'+seed.box.id);await page.getByRole('link',{name:'Back to location',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);
+ await page.goto(base+'/location-label/'+seed.box.id);await page.getByRole('link',{name:'Back',exact:true}).tap();await it.button('Check contents').waitFor();await it.at(address);
 });
 
-// Opens a settings panel over whatever is on screen.
-async function openPanel(it,name){
+// Presses the way to a settings panel from whatever is on screen.
+async function pressPanel(it,name){
  const {page}=it,phone=page.viewportSize().width<760;
- if(name==='Import CSV'){if(phone){await it.button('Menu').tap();await it.button('Collection tools and imports').tap();}else if(!await it.button(name).isVisible())await page.locator('.collection-tools > summary').tap();}
- else if(phone)await it.button('Menu').tap();
- await it.button(name).tap();await it.at({'Import CSV':'/?screen=import',Appearance:'/?screen=appearance','Manage collections':'/?screen=manage'}[name]);
+ if(name==='Import CSV'){if(phone){await moreTab(it.page).tap();await it.button('Collection tools and imports').tap();}else if(!await it.button(name).isVisible())await page.locator('.collection-tools > summary').tap();}
+ else await moreTab(it.page).tap();
+ await it.button(name).tap();
+}
+async function openPanel(it,name){
+ await pressPanel(it,name);await it.at({'Import CSV':'/?screen=import',Appearance:'/?screen=appearance','Manage collections':'/?screen=manage'}[name]);
 }
 // Four screens that can hold a save: how each is opened, saves, and shows a result or an unclear save.
 const holders={
@@ -298,12 +302,12 @@ const holders={
  import:{path:'/imports/commit',open:it=>openPanel(it,'Import CSV'),over:'Appearance',refuses:()=>[holdHere],
   save:async it=>{await chooseCsv(it,'Held import');await it.page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();},
   result:it=>it.button('View imported copies'),lock:it=>it.button('Check this exact file')},
- // These two disable their own Back while the save runs, so only another screen can cover them then.
- 'Add an item':{path:'/api/v1/inventory',open:it=>it.button('Add an item').tap(),over:'Appearance',disabled:true,back:/^Back to /,refuses:()=>[],
+ // These two disable their own Back while the save runs, so nothing on screen leaves them then.
+ 'Add an item':{path:'/api/v1/inventory',open:it=>addControl(it.page).tap(),over:'Appearance',disabled:true,refuses:()=>[],
   save:async it=>{await it.page.locator('#find-title').fill(it.typed='Held item '+randomUUID());await it.page.locator('.item-intake button[type="submit"].primary').tap();},
   result:it=>it.page.locator('.item-intake').getByText(it.typed+' added.',{exact:false}).first(),lock:it=>it.page.locator('.item-intake').getByText('Saving needs confirmation.',{exact:false}).first(),
   draft:it=>it.page.locator('#find-title')},
- 'an item':{path:'/notes',open:it=>rows(it).nth(5).tap(),over:'Appearance',disabled:true,back:/^Back to collection$/,refuses:state=>[state==='running'?stillRunning:needsReview],
+ 'an item':{path:'/notes',open:it=>rows(it).nth(5).tap(),over:'Appearance',disabled:true,refuses:state=>[state==='running'?stillRunning:needsReview],
   save:async it=>{await it.page.getByRole('button',{name:/^(Add a note|Edit notes)$/}).tap();await it.page.locator('#copy-note').fill(it.typed='Held note '+randomUUID());await it.page.locator('.copy-notes-form button[type="submit"]').tap();},
   result:it=>it.page.getByRole('status').filter({hasText:'Note saved.'}),lock:it=>it.page.getByRole('region',{name:'Save recovery',exact:true}),
   draft:it=>it.page.locator('#copy-note')},
@@ -317,22 +321,29 @@ for(const [place,holder] of Object.entries(holders))for(const state of ['running
   if(state==='unclear'){save.finish('lost');await holder.lock(it).waitFor();}
   // The browser's own Back stays here and says why.
   await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
-  const own=page.getByRole('button',{name:holder.back||'Back to collection'}).filter({visible:true}),covered=state==='running'&&holder.disabled;
-  if(covered){assert.equal(await own.isDisabled(),true);await openPanel(it,holder.over);if(way==='Forward'){await step(page,-2);await it.at(list);}}
-  else{await own.tap();await it.at(list);}
+  const own=page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}),covered=state==='running'&&holder.disabled;
+  // Nor does another panel. On a phone Add an item takes the whole screen, so there is no way to press one.
+  const adding=place==='Add an item',whole=adding&&width<760;
+  const refused=async()=>{await pressPanel(it,holder.over);await settled(page);await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at+' refuses '+holder.over);it.asked.length=0;};
+  if(whole)assert.equal(await page.getByRole('navigation',{name:'Main',exact:true}).isVisible(),false);else await refused();
+  if(covered){
+   assert.equal(await own.isDisabled(),true);await it.back();await it.at(address);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
+   it.answer=false;await page.evaluate(()=>{setTimeout(()=>location.reload());});await poll(()=>it.asked.length,n=>n===1,'the reload asked');assert.equal(it.asked[0][0],'beforeunload');
+   save.finish();await holder.result(it).waitFor();assert.equal(save.sent,1,at);await it.context.close();continue;
+  }
+  await own.tap();await it.at(list);
   assert.deepEqual(it.asked,[],at);
   // Nothing in between replaces what is held.
   if(place==='an item'&&it.address()===list){
-   const another=rows(it).nth(2);
-   if(state==='running')assert.equal(await another.isDisabled(),true);
-   else{await another.tap();await it.at(list);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;}
+   await rows(it).nth(2).tap();await it.at(list);assert.deepEqual(it.asked,holder.refuses(state),at);it.asked.length=0;
   }
   if(holder.draft){
    it.answer=false;await page.evaluate(()=>{setTimeout(()=>location.reload());});await poll(()=>it.asked.length,n=>n===1,'the reload asked');assert.equal(it.asked[0][0],'beforeunload');it.answer=true;it.asked.length=0;
-  }else if(way!=='Forward'&&state==='unclear'){await rows(it).nth(2).tap();await it.at(/item=/);await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await it.at(list);}
-  if(way==='Back'&&!covered){await holder.open(it);await it.at(address);await openPanel(it,holder.over);}
+  }else if(way!=='Forward'&&state==='unclear'){await rows(it).nth(2).tap();await it.at(/item=/);await page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await it.at(list);}
+  // Only an unclear item has another way off its screen than Back. The others are held when they are opened again too.
+  if(way==='Back'){await holder.open(it);await it.at(address);if(adding){await it.button('Check collection').tap();await it.at(value=>value!==address);}else await refused();}
   if(state==='running'){const done=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith(holder.path));save.finish();assert.ok((await done).ok());}
-  if(way==='Forward')await it.forward();else if(way==='Back')await it.back();else if(covered)await it.button('Back to collection').tap();else await holder.open(it);
+  if(way==='Forward')await it.forward();else if(way==='Back'){if(adding)await it.back();}else await holder.open(it);
   await it.at(address);await holder[state==='running'?'result':'lock'](it).waitFor();
   if(state==='unclear'){
    if(holder.draft)assert.equal(await holder.draft(it).inputValue(),it.typed);
@@ -352,8 +363,8 @@ test('a jump over several screens checks a running save first, then asks once ab
  await rows(it).nth(2).tap();await it.at(/item=/);const first=it.address();
  await page.locator('.collection-sidebar [data-collection="comic"]').tap();await it.at(/collection=comic/);await page.locator('.collection-sidebar [data-collection="record"]').tap();await it.at(/collection=record/);
  await page.getByLabel('Browse view').selectOption('copies');await rows(it).nth(3).waitFor();await rows(it).nth(3).tap();await it.at(url=>url!==first&&/item=/.test(url));const second=it.address();
- await (await openEdit(it)).getByRole('textbox').first().fill('Draft on the second item');await it.button('Back to item').tap();
- await it.button('Appearance').tap();await it.at('/?screen=appearance');
+ await (await openEdit(it)).getByRole('textbox').first().fill('Draft on the second item');await it.button('Back').tap();
+ await openPanel(it,'Appearance');
  const save=await holdSave(page,'/appearance');await it.button('Preview theme').tap();await it.button('Apply theme').tap();await poll(()=>save.sent,n=>n===1,'the save was sent');
  await step(page,-4);await it.at('/?screen=appearance');assert.deepEqual(it.asked,[holdHere],'the save is explained before any question');
  save.finish();await page.getByText('Appearance saved.',{exact:false}).waitFor();
@@ -370,15 +381,15 @@ test('a jump over several screens checks a running save first, then asks once ab
 test('Forward into a different kept draft asks about the visible one only, and shows the other',async t=>{
  const it=await phone(t),{page}=it;await openImport(it);const list=it.address();
  await rows(it).first().tap();await it.at(/item=/);const item=it.address(),form=await openEdit(it);await form.getByRole('textbox').first().fill('Kept while away');
- await it.button('Back to item').tap();await it.back();await it.at(list);assert.equal(it.asked.length,1);
+ await it.button('Back').tap();await it.back();await it.at(list);assert.equal(it.asked.length,1);
  const name=await typeMappingName(it);it.asked.length=0;await it.forward();await it.at(item);
  assert.deepEqual(it.asked.map(([,text])=>text),['The location name you typed is not saved. If you leave, it is kept until you open another list, or close or reload RelicRat. Leave this screen?']);
  await it.button('Continue editing').tap();assert.equal(await form.getByRole('textbox').first().inputValue(),'Kept while away');
- await it.button('Back to item').tap();await it.button('Back to collection').tap();await it.at(list);assert.equal(await name.inputValue(),'Typed box');assert.equal(it.asked.length,1);
+ await it.button('Back').tap();await it.button('Back').tap();await it.at(list);assert.equal(await name.inputValue(),'Typed box');assert.equal(it.asked.length,1);
 });
 // One imported comic with a storage label, opened as its import's list. Import, then the list, are the newest entries.
 async function openImport(it){
- const {page}=it;await page.goto(base);if(page.viewportSize().width<760){await it.button('Menu').tap();await it.button('Collection tools and imports').tap();}else await page.locator('.collection-tools > summary').tap();await it.button('Import CSV').tap();await it.at('/?screen=import');
+ const {page}=it;await page.goto(base);if(page.viewportSize().width<760){await moreTab(it.page).tap();await it.button('Collection tools and imports').tap();}else await page.locator('.collection-tools > summary').tap();await it.button('Import CSV').tap();await it.at('/?screen=import');
  await chooseCsv(it,'Mapped comic');await page.getByRole('checkbox',{name:/I reviewed the preview/}).check();await it.button('Import 1 copy').tap();await it.button('View imported copies').tap();await it.at(/&import=/);await rows(it).first().waitFor();
 }
 async function typeMappingName(it){
@@ -431,7 +442,7 @@ test('search words and a storage label end with the visit that typed them',async
  const state=()=>page.evaluate(()=>JSON.stringify(history.state)),stored=()=>page.evaluate(()=>sessionStorage.getItem('relicrat.words'));
  assert.doesNotMatch(await state(),/History record/);assert.match(await stored(),/History record/);
  await rows(it).first().tap();await it.at(/item=/);await page.locator('#record-title').waitFor();await page.waitForLoadState('networkidle');
- await it.button('Menu').tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');assert.equal(await stored(),null);
+ await moreTab(it.page).tap();await it.button('Sign out').tap();await page.waitForURL(url=>url.pathname==='/login');assert.equal(await stored(),null);
  await page.getByLabel('Owner password').fill(password);await it.button('Sign in').tap();await it.heading('Your collections').waitFor();
  // The item opened last is above it.
  for(let i=0;i<3&&!it.address().includes('collection=record');i++){await it.back();await settled(page);}
@@ -449,7 +460,7 @@ test('an expired session stops showing kept screens, and a failed check signs no
  const it=await phone(t),{page}=it;await openRecords(it);await rows(it).nth(5).tap();await it.at(/item=/);const item=it.address();await page.locator('#record-title').waitFor();
  let checks=0;await page.route(url=>url.pathname==='/api/v1/collection-settings',route=>{checks++;return route.continue();});
  // Quick presses share one check.
- await it.button('Menu').tap();await it.button('Appearance').tap();await it.at('/?screen=appearance');await page.waitForTimeout(400);checks=0;
+ await moreTab(it.page).tap();await it.button('Appearance').tap();await it.at('/?screen=appearance');await page.waitForTimeout(400);checks=0;
  await page.evaluate(async()=>{for(const by of [-1,1,-1,1,-1]){history.go(by);await new Promise(r=>setTimeout(r,60));}});await it.at(item);await page.waitForTimeout(400);assert.equal(checks,1);
  // The network or the service failing says nothing about the session.
  for(const fail of [route=>route.abort('failed'),route=>route.fulfill({status:503,json:{detail:'Synthetic outage'}})]){
@@ -467,14 +478,14 @@ test('an expired session stops showing kept screens, and a failed check signs no
 
 test('unsaved work survives an expired session, and no other screen is shown until sign-in',async t=>{
  const it=await phone(t),{page}=it;await openRecords(it);await rows(it).nth(6).tap();await it.at(/item=/);const item=it.address();
- const form=await openEdit(it),box=form.getByRole('textbox').first();await box.fill('Only copy of this text');await it.button('Back to item').tap();
- await it.button('Menu').tap();await it.button('Appearance').tap();await it.at('/?screen=appearance');await page.waitForTimeout(400);
+ const form=await openEdit(it),box=form.getByRole('textbox').first();await box.fill('Only copy of this text');await it.button('Back').tap();
+ await moreTab(it.page).tap();await it.button('Appearance').tap();await it.at('/?screen=appearance');await page.waitForTimeout(400);
  await it.context.clearCookies();it.answer=false;await it.back();await poll(()=>it.asked.length,n=>n===1,'the browser asks before sign-in');assert.equal(it.asked[0][0],'beforeunload');await it.at(item);
  await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).visibility),'visible');
  // Nothing else opens: the list behind it stays closed and sign-in is offered again.
  await it.back();await poll(()=>it.asked.length,n=>n===2,'asked again');await it.at(item);assert.equal(await rows(it).count(),0);
  await it.button('Continue editing').tap();assert.equal(await box.inputValue(),'Only copy of this text');
- await page.waitForTimeout(300);it.answer=true;await it.button('Back to item').tap();await it.back();await page.waitForURL(url=>url.pathname==='/login');
+ await page.waitForTimeout(300);it.answer=true;await it.button('Back').tap();await it.back();await page.waitForURL(url=>url.pathname==='/login');
 });
 
 // A copy with an unsaved title, open or behind another screen, whose session has ended. The collector chose to stay.
@@ -482,9 +493,9 @@ test('unsaved work survives an expired session, and no other screen is shown unt
 async function stayedSignedOut(t,width,open=async()=>{}){
  const it=await phone(t,{viewport:{width,height:915}}),{page}=it;it.checks=0;it.running=0;it.most=0;it.check=route=>route.continue();
  await page.goto(base+recordsList+'&show=copies');await rows(it).nth(8).waitFor();await rows(it).nth(6).tap();await it.at(/item=/);
- it.box=(await openEdit(it)).getByRole('textbox').first();await it.box.fill('Only copy of this text');await it.button('Back to item').tap();
+ it.box=(await openEdit(it)).getByRole('textbox').first();await it.box.fill('Only copy of this text');await it.button('Back').tap();
  // Appearance has been read, so only the ended session keeps it closed later.
- await openPanel(it,'Appearance');await it.button('Preview theme').waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await it.at(/item=/);
+ await openPanel(it,'Appearance');await it.button('Preview theme').waitFor();await page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await it.at(/item=/);
  await open(it);await page.waitForLoadState('networkidle');await settled(page);
  await page.route(url=>url.pathname==='/api/v1/collection-settings',async route=>{it.checks++;it.most=Math.max(it.most,++it.running);try{await it.check(route);}finally{it.running--;}});
  it.answer=false;await it.context.clearCookies();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
@@ -493,7 +504,7 @@ async function stayedSignedOut(t,width,open=async()=>{}){
 const shownNow=it=>it.page.evaluate(()=>[location.search,document.querySelector('.collection-journey').innerText]);
 for(const width of [412,1440])test(`after a 401 and Stay, Menu and Appearance keep the draft on screen until someone signs in, at ${width}px`,async t=>{
  const it=await stayedSignedOut(t,width),{page}=it,item=it.address();
- const appearance=async()=>{if(width<760&&!await it.button('Appearance').isVisible())await it.button('Menu').tap();await it.button('Appearance').tap();};
+ const appearance=async()=>{if(!await it.button('Appearance').isVisible())await moreTab(it.page).tap();await it.button('Appearance').tap();};
  const refused=async()=>{await settled(page);assert.equal(it.address(),item);assert.equal(await it.button('Preview theme').isVisible(),false);assert.equal(await page.locator('#record-title').isVisible(),true);};
  // Slow, then the network fails. Presses during the check share it, and one more check answers them.
  let answer;it.check=async route=>{await new Promise(resolve=>{answer=resolve;});return route.abort('failed');};
@@ -501,10 +512,10 @@ for(const width of [412,1440])test(`after a 401 and Stay, Menu and Appearance ke
  assert.equal(it.checks,1);it.check=route=>route.abort('failed');answer();await poll(()=>it.checks,n=>n===2,'the presses are not lost');await page.waitForTimeout(500);await refused();
  assert.deepEqual([it.checks,it.most,it.asked.length],[2,1,0],'a failure signs nobody out and is not repeated');
  // The draft can still be opened, edited and closed on this screen.
- await it.button('Continue editing').tap();assert.equal(await it.box.inputValue(),'Only copy of this text');await it.box.fill('Edited after the session ended');
+ await it.button('Continue editing').tap();await page.waitForFunction(()=>!!document.activeElement?.closest('.copy-details-form form'));assert.equal(await it.box.inputValue(),'Only copy of this text');await it.box.fill('Edited after the session ended');
  // The form's own suggestions are refused too. That question is dismissed like the first.
  await page.waitForTimeout(500);it.asked.length=0;it.answer=true;await it.back();await it.at(item);assert.equal(await it.box.isVisible(),false);assert.match(it.asked[0][1],/If you leave, they are kept/);it.answer=false;it.asked.length=0;
- if(width<760){await it.button('Menu').tap();await it.back();await settled(page);assert.equal(await it.button('Appearance').isVisible(),false);}
+ await moreTab(it.page).tap();await it.back();await settled(page);assert.equal(await it.button('Appearance').isVisible(),false);
  // Still signed out: sign-in is offered again, once.
  it.check=route=>route.continue();await appearance();await poll(()=>it.asked.length,n=>n===1,'sign-in is offered again');await refused();assert.deepEqual(it.asked.map(([type])=>type),['beforeunload']);
  // Signed in again in another tab.
@@ -516,22 +527,23 @@ for(const width of [412,1440])test(`after a 401 and Stay, Menu and Appearance ke
 test('after a 401 and Stay, no control on a list, a location or a settings screen shows anything else',async t=>{
  // Each control is used on its own, and everything on screen must stay as it was.
  const tries={
-  list:{open:async it=>{await it.page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await it.at(/screen=items|^\/$/);},controls:{
+  list:{open:async it=>{await it.page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await it.at(/screen=items|^\/$/);},controls:{
    'the same copy':it=>rows(it).nth(6),'another copy':it=>rows(it).nth(2),'another collection':it=>it.page.locator('.collection-sidebar [data-collection="comic"]'),'All items':it=>it.page.locator('.collection-sidebar [data-collection=""]'),
-   'Browse locations':it=>it.button('Browse locations'),'Add an item':it=>it.button('Add an item'),Appearance:it=>it.button('Appearance'),'Manage collections':it=>it.button('Manage collections'),
+   'Browse locations':it=>it.button('Browse locations'),'Add an item':it=>addControl(it.page),Appearance:async it=>{await moreTab(it.page).tap();return it.button('Appearance');},'Manage collections':async it=>{await moreTab(it.page).tap();return it.button('Manage collections');},
+   Home:it=>mainTab(it.page,'Home'),Items:it=>mainTab(it.page,'Items'),Add:it=>mainTab(it.page,'Add'),Places:it=>mainTab(it.page,'Places'),
    'Select copies to move':it=>it.button('Select copies to move'),Next:it=>it.button('Next'),Search:it=>it.button('Search'),
    'Browse view':it=>it.page.getByLabel('Browse view').selectOption('groups'),'Sort copies':it=>it.page.getByLabel('Sort copies').selectOption('title')}},
-  results:{open:async it=>{await it.page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await rows(it).nth(6).waitFor();await it.page.getByLabel('Find a copy').fill('History record '+run);await it.button('Search').tap();await it.at(/searched=1/);await rows(it).nth(6).waitFor();},controls:{
+  results:{open:async it=>{await it.page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await rows(it).nth(6).waitFor();await it.page.getByLabel('Find a copy').fill('History record '+run);await it.button('Search').tap();await it.at(/searched=1/);await rows(it).nth(6).waitFor();},controls:{
    'an empty search':it=>it.button('Search'),'Clear search':it=>it.button('Clear search')}},
   groups:{open:async it=>{await it.page.locator('.collection-sidebar [data-collection="record"]').tap();await it.page.getByLabel('Browse view').selectOption('groups');await it.page.getByRole('button',{name:/Paper Tides/}).first().waitFor();},controls:{
    'a group':it=>it.page.getByRole('button',{name:/Paper Tides/}).first()}},
   location:{open:async it=>{await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).tap();await it.at('/?location='+seed.room.id);await it.button(seed.box.name).waitFor();},controls:{
-   'a location inside':it=>it.button(seed.box.name),'All locations':it=>it.button('All locations'),'Check contents':it=>it.button('Check contents'),'Add an item here':it=>it.button('Add an item to '+seed.room.name)}},
+   'a location inside':it=>it.button(seed.box.name),'All locations':it=>it.button('Back'),'Check contents':it=>it.button('Check contents'),'Add an item here':it=>it.button('Add an item to '+seed.room.name)}},
   locations:{open:async it=>{await it.button('Browse locations').tap();await it.at('/?screen=locations');await it.button(seed.room.name).waitFor();},controls:{
    'a location':it=>it.button(seed.room.name),Unassigned:it=>it.page.getByRole('button',{name:/^Unassigned/}).first()}},
-  settings:{open:async it=>{await it.button('Manage collections').tap();await it.at('/?screen=manage');await it.button('Start new collection').waitFor();},controls:{
+  settings:{open:async it=>{await moreTab(it.page).tap();await it.button('Manage collections').tap();await it.at('/?screen=manage');await it.button('Start new collection').waitFor();},controls:{
    'Start new collection':it=>it.button('Start new collection'),'Entry preferences':it=>it.button('Entry preferences').first(),'New-item defaults':it=>it.button('New-item defaults and supported types'),
-   'Browse collection':it=>it.button('Browse collection').first(),'a collection':it=>it.page.locator('.management-navigation [data-collection="comic"]'),Appearance:it=>it.button('Appearance'),'Back to inventory':it=>it.button('Back to inventory')}},
+   'Browse collection':it=>it.button('Browse collection').first(),'a collection':it=>it.page.locator('.management-navigation [data-collection="comic"]'),Appearance:async it=>{await moreTab(it.page).tap();return it.button('Appearance');},'Back':it=>it.button('Back')}},
  };
  for(const [screen,{open,controls}] of Object.entries(tries)){
   const it=await stayedSignedOut(t,1440,open),{page}=it;it.check=route=>route.abort('failed');
@@ -549,28 +561,32 @@ test('after a 401 and Stay, no control on a list, a location or a settings scree
 for(const width of [412,1440])for(const state of ['unclear','running'])test(`after a 401 and Stay, RelicRat returns to the ${state} Add an item save and to nothing else at ${width}px`,async t=>{
  const it=await phone(t,{viewport:{width,height:915}}),{page}=it;await page.goto(base+recordsList+'&show=copies');await rows(it).nth(8).waitFor();
  // A record and Appearance have been read before, so only the ended session keeps them closed later.
- await rows(it).nth(3).tap();await it.at(/item=/);const record=await page.locator('#record-title').innerText();await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await rows(it).nth(8).waitFor();
- await openPanel(it,'Appearance');await it.button('Preview theme').waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).filter({visible:true}).tap();await rows(it).nth(8).waitFor();
- await it.button('Add an item').tap();await it.at(/screen=add/);const save=await holdSave(page,'/api/v1/inventory'),title='Rescued '+randomUUID();
+ await rows(it).nth(3).tap();await it.at(/item=/);const record=await page.locator('#record-title').innerText();await page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await rows(it).nth(8).waitFor();
+ await openPanel(it,'Appearance');await it.button('Preview theme').waitFor();await page.getByRole('button',{name:'Back',exact:true}).filter({visible:true}).tap();await rows(it).nth(8).waitFor();
+ await addControl(it.page).tap();await it.at(/screen=add/);const save=await holdSave(page,'/api/v1/inventory'),title='Rescued '+randomUUID();
  await page.locator('#find-title').fill(title);await page.locator('.item-intake button[type="submit"].primary').tap();await poll(()=>save.sent,n=>n===1,'the save was sent');
  const draft=page.locator('.item-intake');
- if(state==='unclear'){save.finish('lost');await draft.getByText('Saving needs confirmation.',{exact:false}).waitFor();await draft.getByRole('button',{name:/^Back to /}).tap();await rows(it).nth(8).waitFor();}
- else await openPanel(it,'Appearance');
+ if(state==='unclear'){save.finish('lost');await draft.getByText('Saving needs confirmation.',{exact:false}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).tap();await rows(it).nth(8).waitFor();}
+ // Nothing covers its running save. On a phone it takes the whole screen, so there is no panel to press.
+ else if(width>=760){await pressPanel(it,'Appearance');await settled(page);await it.at(/screen=add/);}
+ const whole=state==='running'&&width<760;
  await page.waitForTimeout(500);const list=it.address();
  it.answer=false;await it.context.clearCookies();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await poll(()=>it.asked.length,n=>n===1,'the browser asks before sign-in');await settled(page);
  const read=[];page.on('response',r=>{if(r.url().includes('/api/v1/')&&r.ok())read.push(r.url());});
- const appearance=async()=>{if(width<760&&!await page.locator('#appearance-control').isVisible())await it.button('Menu').tap();await page.locator('#appearance-control').tap();await page.waitForTimeout(400);};
+ const appearance=async()=>{if(!await page.locator('#appearance-control').isVisible())await moreTab(it.page).tap();await page.locator('#appearance-control').tap();await page.waitForTimeout(400);};
  // The row is pressed by script, because it is covered once the draft is back.
  const openRecord=async()=>{await page.locator('.copy-row').nth(3).evaluate(row=>row.click());await page.waitForTimeout(400);};
  const closed=async address=>{assert.equal(it.address(),address);assert.equal(await page.locator('#record-title').isVisible(),false);if(address!=='/?screen=appearance')assert.equal(await it.button('Preview theme').isVisible(),false);};
- await appearance();await closed(list);if(state==='unclear'){await openRecord();await closed(list);}
- await page.getByRole('link',{name:'RelicRat',exact:true}).tap();await it.at(/screen=add/);const add=it.address();
+ if(!whole){await appearance();await closed(list);}if(state==='unclear'){await openRecord();await closed(list);}
+ // On a phone the link is on Home only, and Add does the same everywhere.
+ if(!whole)await (width<760?mainTab(page,'Add'):page.getByRole('link',{name:'RelicRat',exact:true})).tap();await it.at(/screen=add/);const add=it.address();
  assert.equal(await draft.isVisible(),true);assert.equal(await page.locator('#find-title').inputValue(),title);
  if(state==='unclear')assert.equal(await draft.getByText('Saving needs confirmation.',{exact:false}).isVisible(),true);
  // Only the draft is on show: no copies, no record, and nothing was read for it.
  await page.waitForTimeout(500);assert.equal(await rows(it).count(),0);assert.ok(!(await page.locator('main').innerText()).includes(record));assert.doesNotMatch(await page.locator('main').innerText(),/History record/);
  await it.shot(`history-rescued-${state}-${width}`);
- await appearance();await closed(add);await openRecord();await closed(add);await it.back();await settled(page);await closed(add);
+ if(width>=760){await appearance();await closed(add);}else assert.equal(await moreTab(page).isVisible(),false);
+ await openRecord();await closed(add);await it.back();await settled(page);await closed(add);
  assert.equal(await page.locator('#find-title').inputValue(),title);assert.deepEqual(read,[]);assert.equal(save.sent,1);
  if(state==='running')save.finish('lost');
 });
@@ -586,7 +602,7 @@ test('drafts inside Move, Add photo and More on a location count as unsaved',asy
  await openAddPhoto(page);await page.locator('#photo').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('synthetic')});
  it.asked.length=0;it.answer=false;await it.back();await it.at(item);assert.equal(it.asked.length,1);assert.match(it.asked[0][1],kept);await page.getByText('synthetic.png',{exact:false}).first().waitFor();
  // Rename is a form of its own: Back closes it, and says its text is lost.
- it.answer=true;await page.goto(base+'/?location='+seed.box.id);await it.button('More').tap();await it.button('Rename or move location').tap();
+ it.answer=true;await page.goto(base+'/?location='+seed.box.id);await it.page.locator('#location-more').tap();await it.button('Rename or move location').tap();
  const form=page.getByRole('form',{name:'Edit location',exact:true}),address='/?location='+seed.box.id;await form.waitFor();await settled(page);await form.getByLabel('Location name').fill('Typed name');
  it.asked.length=0;it.answer=false;await it.back();await it.at(address);assert.equal(it.asked.length,1);assert.match(it.asked[0][1],/what you entered is lost/);assert.equal(await form.getByLabel('Location name').inputValue(),'Typed name');
  it.answer=true;await it.back();await form.waitFor({state:'detached'});await it.at(address);

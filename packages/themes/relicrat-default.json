@@ -10,7 +10,8 @@
     "rule": "#C6C9C3",
     "accent": "#823B3D",
     "accent_text": "#FFFFFF",
-    "soft": "#E8EEE9"
+    "soft": "#E8EEE9",
+    "frame": "#29483E"
   },
   "font": "sans",
   "heading_font": "sans",

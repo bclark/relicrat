@@ -95,7 +95,7 @@ export default function CollectionSetup({ types, settings, runSave, locked, save
             return field && (type.id==='other' || type.id==='game' || chosen.includes(key as never)) ? <p key={key}>{field.label} (optional)</p> : null;
           })}{type.id==='game' && <p>What’s included with this copy (optional)</p>}</section>)}
           </div><p>New finds start as {types[defaultType].label}. You can change these choices later in Manage collections.</p></>}
-        <div className="setup-actions">{step>1 && <button type="button" onClick={()=>next(step===3 && !hasFields ? 1 : step-1)}>Back</button>}<button className="primary" type="submit">{step===3 ? 'Save setup' : 'Continue'}</button>{firstSetup && <button type="button" className="quiet" onClick={()=>void commit('skipped')}>Skip for now</button>}<button type="button" className="quiet" onClick={()=>close()}>Cancel setup</button></div>
+        <div className="setup-actions">{step>1 && <button type="button" onClick={()=>next(step===3 && !hasFields ? 1 : step-1)}>Previous step</button>}<button className="primary" type="submit">{step===3 ? 'Save setup' : 'Continue'}</button>{firstSetup && <button type="button" className="quiet" onClick={()=>void commit('skipped')}>Skip for now</button>}<button type="button" className="quiet" onClick={()=>close()}>Cancel setup</button></div>
       </fieldset></form>
     </div>}
     {error && <p role="alert" className="error">{error} <button type="button" disabled={locked} onClick={()=>void reloadSaved()}>Reload settings</button></p>}

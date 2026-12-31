@@ -15,7 +15,7 @@ test('whole-collection groups browse large synthetic Comics/Albums and preserve 
  const {page,context}=await setup(t);
  for(const [source,count] of [['clz',1450],['discogs',465]]){const raw=encoded(source,count),sha=createHash('sha256').update(raw).digest('hex');const r=await context.request.post(base+`/api/v1/imports/commit?source=${source}&reviewed_sha256=${sha}`,{headers:{Origin:base,'Content-Type':'text/csv'},data:raw});assert.equal(r.status(),200,await r.text());}
  const unknown=await context.request.post(base+'/api/v1/inventory',{headers:{Origin:base},data:{title:'Synthetic unknown artist',collection_type:'record'}});assert.equal(unknown.status(),201);
- await page.goto(base);await showTools(page);await showIntake(page);await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'groups');
+ await page.goto(base);await showTools(page);await showIntake(page);await page.getByRole('button',{name:'Back',exact:true}).click();assert.equal(await page.getByLabel('Browse view',{exact:true}).inputValue(),'groups');
  await page.getByRole('button',{name:/^Comics \d+ copies · Browse collection$/}).click();
  await page.getByRole('button',{name:'Synthetic series 00 27 copies · Open group',exact:true}).click();
  const group=page.getByRole('region',{name:'Synthetic series 00 copies',exact:true});await group.getByRole('status').filter({hasText:'20 copies on this page'}).waitFor();
@@ -23,7 +23,7 @@ test('whole-collection groups browse large synthetic Comics/Albums and preserve 
  await group.getByRole('button',{name:'Next copies',exact:true}).click();await group.getByRole('status').filter({hasText:'7 copies on this page'}).waitFor();
  await group.getByRole('button',{name:'Open Synthetic series 00 #21',exact:true}).click();
  await editCopy(page);const editor=page.locator('form[aria-label="Edit copy details"]');await editor.getByLabel('Series/title',{exact:true}).fill('Keep this edit draft');
- const intake=page.locator('form[aria-label="Add an item"]');await page.getByRole('button',{name:'Back to item',exact:true}).click();await showIntake(page);await intake.getByLabel(/^(Title|Series\/title|Album title|Movie or box-set title)$/).fill('Keep this intake draft');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+ const intake=page.locator('form[aria-label="Add an item"]');await page.getByRole('button',{name:'Back',exact:true}).click();await showIntake(page);await intake.getByLabel(/^(Title|Series\/title|Album title|Movie or box-set title)$/).fill('Keep this intake draft');await page.getByRole('button',{name:'Back',exact:true}).click();
  await page.getByRole('button',{name:'Next groups',exact:true}).click();await page.getByRole('button',{name:'Synthetic series 20 27 copies · Open group',exact:true}).waitFor();
  await chooseCollection(page,'record');await page.getByRole('button',{name:'Synthetic artist 00 11 copies · Open group',exact:true}).waitFor();
  assert.equal(await editor.getByLabel('Series/title',{exact:true}).inputValue(),'Keep this edit draft');assert.equal(await intake.getByLabel(/^(Title|Series\/title|Album title|Movie or box-set title)$/).inputValue(),'Keep this intake draft');
@@ -31,7 +31,7 @@ test('whole-collection groups browse large synthetic Comics/Albums and preserve 
  if(process.env.RELICRAT_SCREENSHOTS){const p=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(p,{recursive:true});await page.locator('.collection').screenshot({path:p+'/groups-desktop.png'});}
  await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic album 000');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Synthetic artist 00 1 copy · Open group',exact:true}).waitFor();
  await page.getByRole('button',{name:'Clear search',exact:true}).click();await page.getByLabel('Find a copy',{exact:true}).fill('Synthetic unknown artist');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Artist not recorded 1 copy · Open group',exact:true}).click();await page.getByRole('button',{name:'Open Synthetic unknown artist',exact:true}).waitFor();
- await page.setViewportSize({width:390,height:844});if(await page.getByRole('button',{name:'Back to collection',exact:true}).isVisible())await page.getByRole('button',{name:'Back to collection',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.RELICRAT_SCREENSHOTS)await page.locator('.collection').screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS)+'/groups-mobile.png'});
+ await page.setViewportSize({width:390,height:844});if(await page.locator('.copy-inspector').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.RELICRAT_SCREENSHOTS)await page.locator('.collection').screenshot({path:resolve(process.env.RELICRAT_SCREENSHOTS)+'/groups-mobile.png'});
  await page.getByRole('button',{name:/^Filters(?: \(\d+\))?$/,exact:true}).click();
  await page.getByLabel('Browse view',{exact:true}).selectOption('groups');
  await page.getByRole('button',{name:'Artist not recorded 1 copy · Open group',exact:true}).waitFor();

@@ -1,6 +1,6 @@
 # Shared UI, brand, and theming brief
 
-Updated 2026-11-04. Read this before UI, brand, or Appearance work and update it
+Updated 2026-12-29. Read this before UI, brand, or Appearance work and update it
 when a decision changes another area's work. It is a shared handoff, not an
 automatic transcript sync or a substitute for inspecting the implementation.
 
@@ -48,19 +48,22 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 1. **Approved direction:** modern, collection-first software; the established rat
    character; forest, burgundy, charcoal, ivory and restrained gold color families.
    Avoid blanket sepia or paper texture in the product interface. The owner approved
-   the factory theme tokens below; final brand-wide color specifications,
-   typography, logo geometry and new mascot extensions remain proposed.
-2. **Implemented theme boundary:** portable schema-version-1 JSON supports eight
-   color roles, bounded body/heading font choices, spacing, corners and density.
+   the factory theme tokens below; final brand-wide color specifications and new
+   mascot extensions remain proposed. On 2026-12-29 the owner approved exactly these
+   for the application: the House Colours direction, the proposed RelicRat lettering,
+   the rat from the existing app icon, one new theme color called `frame`, and Archivo
+   for headings, bundled with the app. No other color role, artwork or font was approved.
+2. **Implemented theme boundary:** portable schema-version-1 JSON supports nine
+   color roles, the ninth being `frame`, bounded body/heading font choices, spacing, corners and density.
    It does not install CSS, images, logos, navigation or layouts. AI assistance
    uses downloadable guidelines and an imported response, not an embedded model.
    Use the authoring contract above for exact fields and contrast requirements.
-3. **Integration gap:** revision-2 screens use forest navigation and burgundy
-   primary actions. The current theme contract has one shared action accent for
-   links, focus and primary buttons. The kit's light/dark JSON samples fit that
-   existing single-accent contract; they cannot recreate the complete screen design.
-   Do not silently expand the theme schema to match the mockup. Decide separately
-   whether a future interface needs fixed brand surfaces or more semantic roles.
+3. **Integration gap, closed for navigation (2026-12-29):** revision-2 screens use
+   forest navigation and burgundy primary actions. The approved `frame` role now
+   carries the navigation color, and one accent still serves links, focus and primary
+   buttons. The kit's older JSON samples name no frame; they import and get one by the
+   fixed rule in [decision 0007](../decisions/0007-appearance.md). Any further role
+   needs its own owner decision; do not expand the schema to match a mockup.
 4. **Approval boundary:** the owner accepted the review recommendations and asked
    for revision 2. That authorizes the revision work, not automatic promotion of
    each new vector, character pose or layout to an approved production master.
@@ -72,6 +75,7 @@ Keep canonical inputs here once; link to them from future proposal revisions.
 
 | Date | Area | Decision or evidence | Source and next step |
 | --- | --- | --- | --- |
+| 2026-12-29 | House Colours app frame | **Approved by the owner on 2026-12-29:** the House Colours direction, the proposed RelicRat lettering, the rat from the existing app icon, one theme color called `frame`, and bundled Archivo for headings. Nothing else. **Implemented for review, not deployed:** a bottom bar with Home, Items, Add, Places and More on phones and the same five in the top bar on wider windows, one Back arrow in place of the text links, full-width phone lists, 48px controls, 14px smallest text, and light and dark on every screen including sign-in. Two arrows copy another control because no Back link existed: Close contents check, and Cancel selection while choosing items to move. | RAT-34; [DESIGN.md](../../DESIGN.md) App frame, [decision 0007](../decisions/0007-appearance.md) for `frame` and migration 0024, [decision 0015](../decisions/0015-screen-history.md) for navigation. The migration makes this high risk: two reviewers and the owner's sign-off come before it is merged. Remaining: deployment is a separate owner decision; RAT-35 designs what Home shows, RAT-36 lists and search, RAT-41 wide screens. |
 | 2026-12-29 | Item page order | Implemented for review: photo, name and place with Move come first, then Edit details and Add photo, saved facts and notes. The photo form opens from Add photo and the location choices from Move. One More control holds the histories, catalog matching, artwork source and record information. This supersedes the order in which editing, history and photo upload came before storage. | RAT-32; [item editing](../item-editing.md) and [surface contract](../../.impeccable/surfaces/copy-first-details.md). Current theme only; no API, theme or migration change, and no deployment. Validation remains in the task report. |
 | 2026-12-29 | Locations | Implemented for review: each place shows the total of everything nested inside it, with the direct count only when both matter. Places and Unassigned are full-width rows. A location page leads with Check contents, then nested places, then items; the other actions sit behind More. These screens say item, except the shared search and move controls and Copies that need a look. Current look and theme tokens are kept. | RAT-33; [surface contract](../../.impeccable/surfaces/locations.md). One additive, read-only API field; no migration or deployment. The inside of the contents check is a later ticket; validation remains in the task report. |
 | 2026-12-27 | Editing a copy's notes | Implemented for review: Notes on the copy page has its own form and save, offered also when there is no note. One of Notes and Edit details is open at a time. Copy edit history records the note before and after. Signing out or following the brand link with an unsaved copy draft now asks once, not twice, for both editors. A copy save that is running or needs review comes before every leave question, including the one for an unfinished item. | RAT-25 / F12; [item editing](../item-editing.md#notes). Migration 0023 and one API route; no theme change and no deployment. Validation remains in the task report. |
@@ -733,7 +737,8 @@ screen, sheet or draft:
 - A new main screen needs an address in `apps/web/lib/navigation.ts`. A sheet, menu
   or form on top of a screen uses `useBackLayer`, and a draft uses `useLeaveCheck`.
 - A control that opens another screen, list or record uses `navigation.open`, which
-  refuses once the session has ended.
+  refuses once the session has ended. Since RAT-34 a destination, including those inside
+  More, uses `navigation.go`, which also refuses during a running or unclear save.
 - On-screen Back controls use `navigation.up`, so they and Back lead to the same screen.
   Browser and Android Back do not leave a save that is running or unclear. On-screen
   controls keep their earlier behavior: the save, its lock and its result are kept.

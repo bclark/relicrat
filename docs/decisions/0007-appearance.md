@@ -1,7 +1,9 @@
 # 0007 — Portable visual themes with AI authoring guidelines
 
 Status: Implemented for review in the synthetic trial; rollout requires migration
-0008 and a matching API/web release. Not deployed by this change.
+0008 and a matching API/web release. Not deployed by this change. The frame color
+and the Archivo headings below were added for review on 2026-12-29 and need
+migration 0024.
 
 The collector chose colors, body/heading fonts, spacing, corners and density,
 with preview and manual controls. AI assistance uses a prompt or Markdown file
@@ -14,7 +16,7 @@ URLs, external fonts and unknown properties. The API validates both imported and
 manually edited themes with the same parser. Require text/link contrast of 4.5:1
 against supported surfaces and button text against accent. This palette check
 does not certify whole-interface accessibility. Error styling remains fixed.
-Compact controls retain 44 px minimum touch targets and the base font size.
+Compact controls retain 48 px minimum touch targets (44 px before 2026-12-29) and the base font size.
 
 Preview is an authenticated, read-only POST that returns validated values and
 allowlisted style properties for an isolated sample. Editing invalidates that
@@ -72,3 +74,66 @@ rollback if that appearance must be retained. Other themes are preserved and
 the nonzero revision is preserved: choose Restore default draft, preview and apply
 explicitly to adopt the new factory theme again. No live rollout or backup/restore
 rehearsal is implied by this implementation.
+
+## The frame color (2026-12-29)
+
+On 2026-12-29 the owner approved the House Colours direction, one new theme color
+called `frame`, and Archivo for headings. No other color role, font or font choice
+was approved. `frame` colors the bar at the top and marks the current place in the
+bottom bar.
+
+**Text on the frame is not a role.** The API chooses it and returns it as the style
+`--frame-text`: the theme's `page` or `ink`, whichever contrasts more with the frame,
+if that reaches 4.5:1, and otherwise black or white, whichever contrasts more. Black
+or white always reaches at least 4.58:1, so every frame color is allowed.
+
+**A theme without a frame gets one when it is read.** This covers themes stored,
+exported or shared before the color existed. The rule is fixed:
+
+1. The eight factory colors, whatever the letter case: forest `#29483E`.
+2. A theme whose text is darker than its page: the midpoint of `accent` and `ink`,
+   channel by channel, rounded down.
+3. A theme whose text is lighter than its page: each channel of `page` at 70%, rounded
+   down.
+
+`page`, `ink` and `accent` are the only inputs of rules 2 and 3. `mode` is not used,
+because it does not have to match the colors. The Archive and After hours presets name
+the frame this rule gives them, so an older saved copy looks the same as the preset.
+
+Reading writes nothing. Saving a theme that differs from the stored one only by the
+filled-in frame is a no-op, with no new revision. Any other save stores the frame.
+The revision, conflict and unclear-save rules are unchanged.
+
+"Sans" headings use Archivo, served by the web app. Themes that chose serif or mono
+headings keep them, and body text keeps the system fonts.
+
+### Migration 0024
+
+The check from migration 0008 lists the allowed color names, so the database refused
+a stored frame. `0024_theme_frame` replaces that one check with the same rules plus an
+optional six-digit `frame`. A null, a malformed frame and any other extra key are still
+refused. It takes the same exclusive table lock as 0008 and 0010, and it changes no
+stored theme, revision or column default. The default still has eight colors, so a new
+installation gets its forest frame from rule 1.
+
+Downgrade removes a stored frame and increments that row's revision, so an editor left
+open cannot save the color back. A theme without a frame is not touched. The factory
+theme then matches migration 0010 exactly again, whatever frame it had. Only the
+owner's choice of frame color is lost; export the theme first to keep it.
+
+### Versions that do not match
+
+| Combination | What happens |
+| --- | --- |
+| New API, database without 0024 | Reading, preview and the no-op save work, with the frame filled in. Saving a changed theme is refused by the database: the request fails with a server error, nothing is written, and Appearance asks for a reload. Applying the migration fixes it. |
+| Old API, database with 0024, no frame saved yet | Everything works as before. |
+| Old API, database with 0024, a frame saved | The old API refuses the stored theme with a 503. The app shows its built-in look and Appearance cannot be edited. Inventory is not affected. Downgrade to 0023 with the newer release, or return to the newer release. |
+| Old web app, new API | The saved look is applied. The older bar has no frame, so the color is not visible. Appearance shows one color control without a name, and saving or exporting keeps its value. |
+| New web app, old API | The frame uses the built-in forest and ivory. |
+| New export, old RelicRat | The import is refused because of the unknown key. Removing `frame` from the file makes it importable. |
+
+**Deploy:** back up, stop web and API, apply the migration, then start the new API and
+web together. **Roll back:** back up, stop web and API, downgrade to
+`0023_note_history` with the newer release still selected, then start the older API and
+web together. The older release does not contain migration 0024 and cannot run either
+step. See [the install guide](../linux-compose-install.md#roll-back-the-frame-color).

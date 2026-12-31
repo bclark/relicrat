@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { chooseLocation } from './journey-test-helpers.mjs';
+import {addControl,chooseLocation} from './journey-test-helpers.mjs';
 
 const base = process.env.RELICRAT_TEST_WEB_URL;
 assert.ok(base && new URL(base).hostname === '127.0.0.1' && new URL(base).port !== '56742',
@@ -83,7 +83,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
 
   await blue.tap();
   await page.getByRole('heading',{name:'Mira Vale \u2014 '+longTitle,exact:true}).waitFor();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).tap();
+  await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.getByText('Page 2',{exact:true}).waitFor();
   await page.waitForFunction(id=>document.activeElement?.id===id,'copy-row-'+variants[0].id);
   assert.equal(await page.getByRole('searchbox').inputValue(),prefix);
@@ -102,7 +102,7 @@ test('phone sorting, filters and Covers preserve an ordered page across Back', a
   await page.getByRole('button',{name:'Clear storage filter',exact:true}).tap();
 
   await page.setViewportSize({width:1440,height:1050});
-  const add=page.getByRole('button',{name:'Add an item',exact:true});
+  const add=addControl(page);
   await add.focus();
   for(const expected of ['query','search-submit','collection-storage-filter','collection-browse-view','copy-sort']){
     await page.keyboard.press('Tab');
@@ -155,7 +155,7 @@ for (const width of [1440, 390]) test(`All items groups ignore Covers, and long 
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const nav = page.getByRole('navigation', { name: 'Collections', exact: true });
-  const back = page.getByRole('button', { name: 'Back to collections', exact: true });
+  const back = page.getByRole('button', { name: 'Back', exact: true });
   await page.goto(base);
   await nav.getByRole('button', { name: 'Albums', exact: true }).click();
   await page.getByRole('button', { name: 'Covers', exact: true }).click();

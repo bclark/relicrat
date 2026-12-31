@@ -113,16 +113,16 @@ for(const width of [1440,390]){
 
     // Return to Locations after adding, moving and bulk-moving copies.
     const added=await makeCopy(`Count added ${width}`,root);
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await rootButton.getByText('4 items, 2 directly here',{exact:true}).waitFor();
     await rootButton.click();
     await post(`inventory/${added.id}/location`,{storage_location_id:empty.id,expected_storage_revision:1});
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await rootButton.getByText('3 items, 1 directly here',{exact:true}).waitFor();
     await emptyButton.getByText('1 item',{exact:true}).waitFor();
     await rootButton.click();
     await post(`storage-locations/${empty.id}/move-copies`,{expected_path:[{id:empty.id,name:empty.name}],copies:[{id:direct.id,expected_storage_revision:1}]});
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await rootButton.getByText('2 items',{exact:true}).waitFor();
     await emptyButton.getByText('2 items',{exact:true}).waitFor();
 
@@ -137,14 +137,14 @@ for(const width of [1440,390]){
     }
     const removed=await post(`inventory/${imported[0].copy.id}/location`,{storage_location_id:empty.id,expected_storage_revision:0});
     await emptyButton.click();
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await emptyButton.getByText('3 items',{exact:true}).waitFor();
     await emptyButton.click();
     await post(`imports/${imported[1].batch.id}/duplicate-decisions`,{
       request_id:randomUUID(),first_id:removed.id,second_id:imported[1].copy.id,
       first_updated_at:removed.updated_at,second_updated_at:imported[1].copy.updated_at,archive_id:removed.id,
     });
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await emptyButton.getByText('2 items',{exact:true}).waitFor();
     await emptyButton.click();
     await page.locator(`#copy-row-${direct.id}`).waitFor();
@@ -153,7 +153,7 @@ for(const width of [1440,390]){
 
     // A failed directory-name read still has its existing Retry path.
     await page.route('**/api/v1/storage-locations?root_only=true&**',route=>route.fulfill({status:503,json:{detail:'Synthetic directory read failure'}}),{times:1});
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await roots.getByRole('button',{name:'Retry locations',exact:true}).waitFor();
     assert.equal(await roots.getByRole('button',{name:'Retry item counts',exact:true}).count(),0);
     await roots.getByRole('button',{name:'Retry locations',exact:true}).click();
@@ -216,7 +216,7 @@ for(const [width,height] of [[1440,1000],[800,900],[412,915]]){
     await main.getByRole('heading',{name:'No items directly here',exact:true}).waitFor();
     await main.getByText(`5 items are in the locations inside ${study.name}. Open one above to look inside.`,{exact:true}).waitFor();
     assert.equal(await main.getByText(/There are no copies here|No matching copies|Nothing here yet/).count(),0);
-    await spaced([button('Check contents'),button('More'),shelfRow,bareRow,button('Add an item to '+study.name)]);
+    await spaced([button('Check contents'),page.locator('#location-more'),shelfRow,bareRow,button('Add an item to '+study.name)]);
     await shot('nested-only');
 
     await shelfRow.click();await heading(shelf.name).waitFor();
@@ -236,10 +236,11 @@ for(const [width,height] of [[1440,1000],[800,900],[412,915]]){
     await shot('box');
 
     // The rest waits behind More, by keyboard too.
-    const more=button('More'),rest=[button('Rename or move location'),page.getByRole('link',{name:'Print QR label',exact:true}),button('Add nested location'),button('Move items here')];
+    const more=page.locator('#location-more'),rest=[button('Rename or move location'),page.getByRole('link',{name:'Print QR label',exact:true}),button('Add nested location'),button('Move items here')];
     for(const control of rest)assert.equal(await control.count(),0);
     await more.focus();await more.press('Enter');assert.equal(await more.getAttribute('aria-expanded'),'true');
-    await spaced([button('Check contents'),more,...rest]);
+    // On a phone the menu lies over the page, so its own controls are the neighbors there.
+    await spaced([...width<=760?[]:[button('Check contents')],more,...rest]);
     await shot('more');
     await page.keyboard.press('Tab');assert.ok(await rest[0].evaluate(node=>node===document.activeElement));
     await page.keyboard.press('Escape');assert.equal(await more.getAttribute('aria-expanded'),'false');
@@ -329,7 +330,7 @@ for(const [layout,viewport] of [
     await unassignedView.getByLabel('Find a copy').fill(`${prefix} unassigned`);
     await unassignedView.getByRole('button',{name:'Search',exact:true}).click();
     await unassignedView.locator(`#copy-row-${unassigned.id}`).waitFor();
-    await unassignedView.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
 
     await roots.getByRole('button',{name:shelf.name,exact:true}).click();
     const nested=page.getByRole('region',{name:'Nested locations',exact:true});
@@ -349,14 +350,14 @@ for(const [layout,viewport] of [
     await row.click();
     await openMove(page);await chooseLocation(page.getByLabel('Location',{exact:true}),boxB.id,'locations');
     await page.getByRole('status').filter({hasText:`Added to ${shelf.name} / ${boxB.name}.`}).waitFor();
-    await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await pages.getByText('Page 2',{exact:true}).waitFor();
     await contents.getByRole('status').filter({hasText:'1 item directly here'}).waitFor();
     assert.equal(await contents.getByLabel('Find a copy').inputValue(),prefix);
     assert.equal(await contents.locator(`#${rowId}`).count(),0);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 
-    await contents.getByRole('button',{name:`Back to ${shelf.name}`,exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await nested.getByRole('button',{name:boxB.name,exact:true}).click();
     const destination=page.getByRole('region',{name:boxB.name,exact:true});
     await destination.getByRole('button',{name:rowName,exact:true}).waitFor();
@@ -387,7 +388,7 @@ for(const [layout,viewport] of [
     await page.getByRole('button',{name:'Browse locations',exact:true}).click();
 
     const create=async(name,nested=false)=>{
-      if(nested)await page.getByRole('button',{name:'More',exact:true}).click();
+      if(nested)await page.locator('#location-more').click();
       await page.getByRole('button',{name:nested?'Add nested location':'Add location',exact:true}).click();
       const form=page.getByRole('form',{name:'Create location',exact:true});
       await form.getByLabel('Location name').fill(name);
@@ -399,9 +400,9 @@ for(const [layout,viewport] of [
       return response.json();
     };
     const source=await create(`Manage ${layout} source shelf`);
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     const destination=await create(`Manage ${layout} destination shelf`);
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     const roots=page.getByRole('region',{name:'Top-level locations',exact:true});
     await roots.getByRole('button',{name:source.name,exact:true}).click();
     const box=await create(`Manage ${layout} box`,true);
@@ -414,7 +415,7 @@ for(const [layout,viewport] of [
     assert.ok(assigned.ok(),await assigned.text());
 
     const edit=page.getByRole('form',{name:'Edit location',exact:true});
-    const openEditor=async()=>{await page.getByRole('button',{name:'More',exact:true}).click();await page.getByRole('button',{name:'Rename or move location',exact:true}).click();};
+    const openEditor=async()=>{await page.locator('#location-more').click();await page.getByRole('button',{name:'Rename or move location',exact:true}).click();};
     const renamed=`Renamed ${layout} box`;
     await openEditor();
     await edit.getByLabel('Location name').fill(renamed);
@@ -427,10 +428,10 @@ for(const [layout,viewport] of [
     await picker.getByRole('button',{name:'Use this destination',exact:true}).click();
     await edit.getByText(`${destination.name} / ${renamed}`,{exact:true}).waitFor();
     await edit.getByRole('button',{name:'Save location',exact:true}).click();
-    await page.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).waitFor();
+    await page.getByRole('button',{name:'Back',exact:true}).waitFor();
     await page.locator(`#copy-row-${copy.id}`).waitFor();
 
-    await page.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     const nested=page.getByRole('region',{name:'Nested locations',exact:true});
     await nested.getByRole('button',{name:renamed,exact:true}).waitFor();
     await openEditor();
@@ -464,7 +465,7 @@ for(const [layout,viewport] of [
     assert.equal(retained.storage_revision,1);
 
     await edit.getByRole('button',{name:'Cancel',exact:true}).click();
-    await page.getByRole('button',{name:'All locations',exact:true}).click();
+    await page.getByRole('button',{name:'Back',exact:true}).click();
     await roots.getByRole('button',{name:source.name,exact:true}).click();
     await nested.getByText('No nested locations.',{exact:true}).waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -500,7 +501,7 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   await desktop.getByRole('button',{name:'Browse locations',exact:true}).click();
   await desktop.getByRole('button',{name:source.name,exact:true}).click();
   await desktop.getByRole('button',{name:box.name,exact:true}).click();
-  await desktop.getByRole('button',{name:'More',exact:true}).click();
+  await desktop.locator('#location-more').click();
   await desktop.getByRole('link',{name:'Print QR label',exact:true}).click();
   await desktop.getByRole('heading',{name:box.name,exact:true}).waitFor();
   assert.equal(await desktop.getByRole('button',{name:'Print label',exact:true}).isEnabled(),true);
@@ -540,7 +541,7 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   await scanPage.waitForURL(scanned);
   await scanPage.getByRole('heading',{name:renamed,exact:true}).waitFor();
   await scanPage.locator(`#copy-row-${copy.id}`).waitFor();
-  await scanPage.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).waitFor();
+  await scanPage.getByRole('button',{name:'Back',exact:true}).waitFor();
 
   await scanPage.getByRole('button',{name:'Check contents',exact:true}).click();
   let audit=scanPage.getByRole('region',{name:'Check location contents',exact:true});
@@ -602,8 +603,8 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   assert.ok(openBefore.ok(),await openBefore.text());
   assert.deepEqual((await openBefore.json()).find(row=>row.id===box.id),{id:box.id,name:renamed,unresolved:2});
 
-  await scanPage.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).click();
-  await scanPage.getByRole('button',{name:'All locations',exact:true}).click();
+  // The first Back closes the contents check.
+  for(let screen=0;screen<3;screen++)await scanPage.getByRole('button',{name:'Back',exact:true}).click();
   await scanPage.locator('summary').filter({hasText:/^Copies that need a look$/}).click();
   const openList=scanPage.getByRole('region',{name:'Copies that need a look',exact:true});
   const listedBox=openList.getByRole('link',{name:renamed,exact:true});
@@ -646,8 +647,9 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   assert.ok(matchRetry.ok(),await matchRetry.text());
   assert.deepEqual(await matchRetry.json(),matchedResult);
 
+  // A reload returns to the open check.
   await scanPage.reload();
-  await scanPage.getByRole('button',{name:'Check contents',exact:true}).click();
+  await scanPage.getByRole('button',{name:'Close contents check',exact:true}).waitFor();
   await history.click();
   await current.waitFor();
   await past.filter({hasText:'0 unresolved'}).click();
@@ -690,8 +692,7 @@ test('a printed QR opens the moved box and resumes and resolves mobile audits af
   const openAfter=await phone.request.get(openUrl);
   assert.ok(openAfter.ok(),await openAfter.text());
   assert.equal((await openAfter.json()).some(row=>row.id===box.id),false);
-  await scanPage.getByRole('button',{name:`Back to ${destination.name}`,exact:true}).click();
-  await scanPage.getByRole('button',{name:'All locations',exact:true}).click();
+  for(let screen=0;screen<3;screen++)await scanPage.getByRole('button',{name:'Back',exact:true}).click();
   await scanPage.locator('summary').filter({hasText:/^Copies that need a look$/}).click();
   await scanPage.getByText('No copies need a look.',{exact:true}).waitFor();
 

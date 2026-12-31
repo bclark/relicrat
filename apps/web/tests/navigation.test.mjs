@@ -155,6 +155,22 @@ test('an on-screen Back leaves the visible save and draft as they are, and still
  const direct=browser('/?item='+a),only=app(direct);only.nav.check({shown:()=>true,leave:()=>({hold:()=>held++})});
  only.nav.up(undefined,()=>over++);await wait(20);assert.deepEqual([held,over],[1,1]);
 });
+test('a destination in the bars keeps drafts, asks only about one it would replace, and waits for any save on show',async()=>{
+ const page=browser(),it=app(page),home={route:{screen:'home'},extra:{}},records={route:{screen:'items',collection:'record'},extra:{}};let held=0,shown=0,leave={ask:'The form on this list is lost.'};
+ await it.go(items);it.nav.check({shown:()=>it.route().screen==='items',leave:()=>leave,replaced:({route})=>route.screen==='items'});
+ it.nav.go(home,()=>shown++);assert.deepEqual([shown,page.win.asked],[1,[]]);
+ page.win.answer=false;it.nav.go(records,()=>shown++);assert.deepEqual([shown,page.win.asked],[1,['The form on this list is lost. Leave this screen?']]);
+ page.act();page.win.answer=true;it.nav.go(records,()=>shown++);assert.deepEqual([shown,page.win.asked.length],[2,2]);
+ // A running or unclear save on show holds every destination, also one that replaces nothing. One left behind does not.
+ leave={hold:()=>held++};page.act();it.nav.go(home,()=>shown++);assert.deepEqual([shown,held],[2,1]);
+ await it.go({screen:'appearance'});it.nav.go(home,()=>shown++);assert.deepEqual([shown,held],[3,1]);
+ it.nav.go(records,()=>shown++);assert.deepEqual([shown,held],[3,2]);
+});
+test('a destination in the bars shows nothing once the session has ended, except a kept draft',async()=>{
+ const page=browser();let ended=true,rescued=0,shown=0;const it=app(page,{ended:()=>ended,rescue:()=>rescued++}),next={route:{screen:'home'},extra:{}};
+ it.nav.go(next,()=>shown++);assert.deepEqual([shown,rescued],[0,0]);it.nav.go(next,()=>shown++,true);assert.deepEqual([shown,rescued],[0,1]);
+ ended=false;it.nav.go(next,()=>shown++);assert.deepEqual([shown,rescued],[1,1]);
+});
 test('no other screen is shown once the session has ended',async()=>{
  const page=browser();let ended=false,rescued=0;const it=app(page,{ended:()=>ended,rescue:()=>rescued++});await it.go(items);await it.go(item);ended=true;
  await it.back();assert.deepEqual([page.at(),it.route()],[2,item]);it.nav.up(undefined,()=>assert.fail('there is an earlier entry'));await wait(100);assert.deepEqual([page.at(),it.route()],[2,item]);
@@ -194,4 +210,25 @@ test('repeated Back during a save stays while there are earlier entries for ever
   for(let i=0;i<presses;i++){page.win.history.go(-1);await wait(gap);}
   await wait(250);assert.deepEqual([page.at(),it.route().screen,page.entries.length],[6,'add',7],`${presses} presses ${gap} ms apart`);assert.ok(held>0);
  }
+});
+test('a message above the screens takes one entry, is left alone by a new screen, and Back removes only it',async()=>{
+ const page=browser(),it=app(page),message=it.layer('message',{above:true}),menu=it.layer('menu');let held=0;await it.go(items);
+ // Over a held save with its own layer.
+ const sheet=it.layer('sheet',{leave:()=>({hold:()=>held++})});sheet.open();await wait(20);assert.equal(page.at(),2);
+ message.open();await wait(20);assert.equal(page.at(),3);await it.back();assert.deepEqual([page.at(),message.it.open,sheet.it.open,held],[2,false,true,0]);
+ await it.back();assert.deepEqual([page.at(),sheet.it.open,held],[2,true,1]);sheet.close();await wait(20);assert.equal(page.at(),1);
+ // It takes the entry of the menu it replaces.
+ menu.open();await wait(20);menu.it.open=false;message.open();await wait(20);assert.equal(page.at(),2);assert.deepEqual(page.entries[2].state.relicrat.layers,['message']);
+ // The screen beneath changes. An ordinary layer would be closed with it.
+ await it.go(item);await wait(50);assert.equal(message.it.open,true);assert.deepEqual([page.hrefs(),page.at()],[['/','/?screen=items&collection=comic','/?item='+a,'/?item='+a],3]);
+ await it.back();assert.deepEqual([message.it.open,it.route(),page.at()],[false,item,2]);await it.back();assert.deepEqual(it.route(),items);
+ // It opens in the same moment as Back shows another screen.
+ page.win.history.go(-1);await wait(3);message.open();await wait(400);assert.equal(message.it.open,true);assert.equal(it.route().screen,'home');message.close();await wait(50);assert.deepEqual([it.route().screen,page.at()],['home',0]);
+});
+test('nothing moves in history while another page loads in place of this one',async()=>{
+ const page=browser();let leaving=false;const it=app(page,{leaving:()=>leaving}),menu=it.layer('menu');await it.go(items);menu.open();await wait(20);const at=page.at();
+ leaving=true;let moves=0;const go=page.win.history.go;page.win.history.go=n=>{moves++;go(n);};
+ menu.close();await wait(1200);it.nav.up(undefined,()=>{});await wait(1200);assert.deepEqual([moves,page.at()],[0,at]);
+ // Leaving was refused, so the closed menu's entry goes as usual.
+ leaving=false;it.nav.schedule();await wait(50);assert.deepEqual([moves,page.at()],[1,at-1]);
 });

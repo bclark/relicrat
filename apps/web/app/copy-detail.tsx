@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type FormEvent, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, Fragment, type Dispatch, type FormEvent, type MutableRefObject, type RefObject, type SetStateAction } from 'react';
 import { api, ApiError, copyName, locationNames, errorText, jsonSave, type InventoryCopy, type Location, type Photo, type Movement, type RecordField, type ComicField, type MovieField, type CollectionTypes, type RunSave } from '../lib/inventory-client';
 
 import { GameContentsSummary } from './game-contents';
@@ -13,10 +13,10 @@ import { useBackLayer, useLeaveCheck } from '../lib/use-navigation';
 import type { Leave, Step } from '../lib/navigation';
 
 const identificationLabels: Record<string,string> = {unidentified:'Not identified',partial:'Partly identified',identified:'Identified',verified:'Verified'};
-type Props = { startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
+type Props = { editor:Dispatch<SetStateAction<(()=>void)|null>>; startAt?:'photo'|'storage'; active?:boolean; guard?:RefObject<()=>boolean>; saveHeld?:MutableRefObject<boolean>; movieFields: MovieField[]; types: CollectionTypes | null; copyId: string; runSave: RunSave; busy: boolean; blocked: boolean; changed: () => void; recordFields: RecordField[]; comicFields: ComicField[] };
 const mergeLocations = (before: Location[], after: Location[]) => [...new Map([...before, ...after].map(item => [item.id, item])).values()];
 
-export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt }: Props) {
+export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHeld, busy, blocked, changed, recordFields, comicFields, movieFields, guard, active=true, startAt, editor }: Props) {
   const [editing,setEditing]=useState(false);
   const [detailsDirty,setDetailsDirty]=useState(false);
   const [detailsReview,setDetailsReview]=useState(false);
@@ -167,13 +167,15 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
     for(const type of ['click','input','keydown'])window.addEventListener(type,()=>{leaveAccepted.current=false;},{capture:true,once:true});
     return true;
   }
-  // Back keeps the draft in memory, as Back to item and Back to collection do. A save it cannot leave says so.
+  // Back keeps the draft in memory. A save it cannot leave says so.
   const opensAnother=(next:Step)=>next.route.screen==='item'&&next.route.id!==copyId;
   const leave=(next:Step|null):Leave=>held||detailsState.current.uncertain?{hold:()=>{canLeave();}}
     :!unsaved()?null:{ask:next&&opensAnother(next)?`${copy?`“${copyName(copy)}”`:'The copy you had open'} has unsaved changes. If you leave, they are lost, because another copy opens.`
       :'This copy has unsaved changes. If you leave, they are kept until you open another copy, or close or reload RelicRat.'};
   useLeaveCheck(record,leave,opensAnother);
   useBackLayer('edit',record,editing,()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus({preventScroll:true}));},{leave});
+  // The top bar's Back leaves the edit form for the item while the form is open.
+  useLayoutEffect(()=>{if(!editing)return;editor(()=>()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());});return()=>editor(null);},[editing,editor]);
   useLayoutEffect(()=>{if(guard)guard.current=canLeave;return()=>{if(guard)guard.current=()=>true;};});
   useEffect(()=>{function warn(e:BeforeUnloadEvent){if(held||(unsaved()&&!alreadyAsked())){e.preventDefault();e.returnValue='';}}window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[held,notesDirty,noteReview,otherDirty,file,name,parent]);
   function failed(problem: unknown) {
@@ -317,7 +319,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
   function reloadCopy(){if(unsaved()&&!window.confirm('Reload the saved copy and discard its local draft?'))return;setLoading(true);setVersion(value=>value+1);}
   const locked = busy || blocked || review || loading || readBusy || !copy;
   return <section ref={record} className={`copy-record${editing?' editing':''}`} aria-labelledby="record-title" onChangeCapture={event=>{const target=event.target as HTMLElement;if(target.closest('.identification'))setCatalogDirty(true);else if(target.closest('[aria-label="Review checklist match"]'))setChecklistDirty(true);}}>
-    <div className="detail-trail">{editing&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditing(false);requestAnimationFrame(()=>document.getElementById('copy-edit')?.focus());}}>Back to item</button>}{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
+    <div className="detail-trail">{detailsReview||noteReview?<span role="status">Save needs review</span>:notesDirty?<span>Unsaved changes</span>:detailsDirty?<span>{editing?'Unsaved changes':'Draft retained'}</span>:null}</div>
     <div className={`item-lead${!editing&&photos.length?' with-photo':''}`}>
     {copy && <section hidden={editing} className="item-photos" aria-label="Photos of your copy">
       <CopyPhotos lead images={photos} copy={copy} />
@@ -336,7 +338,7 @@ export default function CopyDetail({ types, copyId, runSave: runAnySave, saveHel
       <section hidden={editing} className="item-place" aria-label="Storage">
       <p className="saved-location">Current location: <strong>{locationName(copy.storage_location_id)}</strong></p>
       {!copy.storage_location_id && !review && <p className="hint">This copy has no place yet.</p>}
-      <button className="primary" type="button" id="copy-move" aria-expanded={movingOpen} aria-controls="copy-move-panel" onClick={() => {
+      <button className={addingPhoto?undefined:"primary"} type="button" id="copy-move" aria-expanded={movingOpen} aria-controls="copy-move-panel" onClick={() => {
         setMovingOpen(!movingOpen);
         if (!movingOpen) requestAnimationFrame(() => (locations.length ? document.getElementById('copy-location') : createPlace.current)?.focus());
       }}>{copy.storage_location_id ? 'Move' : 'Choose a place'}</button>
@@ -429,7 +431,7 @@ function useRoomForMove(photos: RefObject<HTMLDivElement | null>, shown: boolean
       // Only the name and the way to Move count: an error or an open panel must not resize the photo.
       const text = name.offsetHeight + kind.offsetHeight + move.getBoundingClientRect().bottom - place.getBoundingClientRect().top;
       // clientHeight, unlike innerHeight, holds still while a phone's address bar slides away. 64px covers the gaps and some room below.
-      const room = document.documentElement.clientHeight - (block.top + window.scrollY) - (block.height - image.offsetHeight) - text - 64;
+      const room = document.documentElement.clientHeight - (parseFloat(document.documentElement.style.getPropertyValue('--frame-bottom')) || 0) - (block.top + window.scrollY) - (block.height - image.offsetHeight) - text - 64;
       strip!.style.setProperty('--lead-photo', `${Math.round(Math.min(240, Math.max(120, room)))}px`);
     }
     fit();

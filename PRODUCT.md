@@ -101,10 +101,10 @@ source guide lives at `packages/themes/AUTHORING-PROMPT.md`.
 The Appearance editor is its own panel and inherits the incumbent interface. Draft changes stay
 in an isolated sample until explicit apply, and edits invalidate preview. Both
 manual/imported themes use strict bounded values and palette contrast checks.
-Control targets stay at least 44 px, error styling remains fixed, and no custom
+Control targets are at least 48 px, error styling remains fixed, and no custom
 CSS, external fonts, layout/navigation or inventory changes are supported. One
 active owner theme is durable server data with its own conflict revision.
-Unconfirmed/stale saves require reload and review. Login retains default styling;
+Unconfirmed/stale saves require reload and review. Login retains default colors, light or dark with the device;
 the saved appearance loads after authentication and can briefly flash from default.
 
 Migration 0008 adds only appearance settings and refuses downgrade of customized
@@ -171,7 +171,7 @@ are pending; see [the trial guide](docs/barcode-scanning.md).
 ## Approved collection journey (implemented for review, 2026-11-04)
 
 The owner approved collection navigation beside a bounded List/Covers browser and
-read-first inspector. Phone uses a native collection chooser and Back to collection.
+read-first inspector. Phone uses a native collection chooser and one Back arrow in the top bar.
 Add a find explicitly opens intake; closing it preserves the draft and stops its
 scanner. This supersedes the earlier add-first and quick-intake-rail compositions.
 Albums, Comics, Movies, Other and named custom collections retain their identities,

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
-import {chooseCollection} from './journey-test-helpers.mjs';
+import {addControl,brandLink,closeSignOutFailed,leaveTask,mainTab,moreTab,openOver,screenBack,chooseCollection} from './journey-test-helpers.mjs';
 import {add,assertUnclear,base,customCollection,fieldsLoaded,newCustomCollection,setup} from './item-intake-helpers.mjs';
 async function code(page){const summary=page.locator('.intake-barcode-options > summary');if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();}
 const data={provider:'musicbrainz',provider_label:'MusicBrainz',candidates:[{id:'00000000-0000-0000-0000-000000000001',title:'Synthetic Album',description:'Synthetic Artist · Vinyl',source_url:'https://musicbrainz.org/release/00000000-0000-0000-0000-000000000001',cover_url:null,fields:{title:'Synthetic Album',artist:'Synthetic Artist',format:'Vinyl'}}]};
@@ -33,10 +33,10 @@ for(const width of [1440,390]){
   const focus=control==='format'?page.locator('#find-format'):control==='picker'?page.locator('#intake-destination'):page.getByRole('button',{name:'Remove barcode from draft',exact:true});await focus.focus();release();await page.getByRole('heading',{name:'Possible matches from MusicBrainz',exact:true}).waitFor();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(await focus.evaluate(e=>e===document.activeElement),true);
  });
  test(`last: empty results have no accessible region for custom or barcode-only intake at ${width}px`,async t=>{
-  const {page,context}=await setup(t,width),collection=await customCollection(context,'no-results');await page.reload();await add(page,'custom:'+collection.id);await page.getByLabel('Figure name',{exact:true}).waitFor();assert.equal(await page.getByRole('region',{name:'Barcode results',exact:true}).count(),0);await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'comic');await code(page);assert.equal(await page.getByRole('region',{name:'Barcode results',exact:true}).count(),0);
+  const {page,context}=await setup(t,width),collection=await customCollection(context,'no-results');await page.reload();await add(page,'custom:'+collection.id);await page.getByLabel('Figure name',{exact:true}).waitFor();assert.equal(await page.getByRole('region',{name:'Barcode results',exact:true}).count(),0);await page.getByRole('button',{name:'Back',exact:true}).click();await add(page,'comic');await code(page);assert.equal(await page.getByRole('region',{name:'Barcode results',exact:true}).count(),0);
  });
  test(`last: missing settings handle a replacement at Add rather than on reload at ${width}px`,async t=>{
-  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let ready=false;await page.route('**/api/v1/collection-settings',r=>r.fulfill(ready?{json:settings}:{status:503,json:{detail:'Synthetic missing settings'}}));await page.reload();await page.getByRole('button',{name:'Reload settings',exact:true}).waitFor();await add(page,'record');await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Keep pending choice');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();let dialogs=0;page.on('dialog',async d=>{dialogs++;await d.dismiss();});await page.getByRole('button',{name:'Add an item',exact:true}).click();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(dialogs,1);
+  const {page,context}=await setup(t,width),settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();let ready=false;await page.route('**/api/v1/collection-settings',r=>r.fulfill(ready?{json:settings}:{status:503,json:{detail:'Synthetic missing settings'}}));await page.reload();await page.getByRole('button',{name:'Reload settings',exact:true}).waitFor();await add(page,'record');await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Keep pending choice');await page.getByRole('button',{name:'Back',exact:true}).click();let dialogs=0;page.on('dialog',async d=>{dialogs++;await d.dismiss();});await addControl(page).click();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(dialogs,1);
   ready=true;const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');await page.getByRole('button',{name:'Reload settings',exact:true}).click();await response;await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal(dialogs,1);await add(page,'');assert.equal(await page.locator('#find-title').inputValue(),'Keep pending choice');
  });
 }
@@ -60,22 +60,22 @@ async function reviewState(t,status){
  await f.page.reload();return {...f,state};
 }
 test('control: an explicit picker choice stays remembered when reopening its own scoped collection',async t=>{
- const {page}=await reviewState(t,'skipped');await add(page,'');await page.locator('#intake-destination').selectOption('comic');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'comic');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'');assert.equal(await page.locator('#intake-destination').inputValue(),'comic');
+ const {page}=await reviewState(t,'skipped');await add(page,'');await page.locator('#intake-destination').selectOption('comic');await page.getByRole('button',{name:'Back',exact:true}).click();await add(page,'comic');await page.getByRole('button',{name:'Back',exact:true}).click();await add(page,'');assert.equal(await page.locator('#intake-destination').inputValue(),'comic');
 });
 for(const status of ['skipped','not_started','configured']){
  for(const savedFirst of [false,true])test(`review: All items recomputes ${status} setup after scoped Comics ${savedFirst?'save':'empty entry'}`,async t=>{
   const {page}=await reviewState(t,status);await add(page,'comic');
   if(savedFirst){await page.locator('#find-title').fill('Synthetic scoped comic');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('button',{name:'Add another item',exact:true}).waitFor();}
-  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await add(page,'');
+  await page.getByRole('button',{name:'Back',exact:true}).click();await add(page,'');
   await page.waitForFunction(value=>document.querySelector('#intake-destination')?.value===value,status==='configured'?'record':'');assert.equal(await page.locator('#find-title').inputValue(),'');
  });
  test(`review: Manage collections updates the next All items default during ${status} visit`,async t=>{
-  const {page}=await reviewState(t,status);await add(page,'');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
-  await page.getByRole('button',{name:'Manage collections',exact:true}).click();
+  const {page}=await reviewState(t,status);await add(page,'');await page.getByRole('button',{name:'Back',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();
   await page.getByRole('button',{name:status==='not_started'?'Set up your collection':'New-item defaults and supported types',exact:true}).click();
   await page.locator('#default-type').selectOption('comic');await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('button',{name:'Save setup',exact:true}).click();
   await page.getByRole('status').filter({hasText:status==='not_started'?'Your collection is set up.':'New-item defaults saved.'}).waitFor();
-  const back=page.locator('#collection-management').getByRole('button',{name:/^Back to /});await back.click();if(await page.locator('#collection-management').isVisible())await page.locator('#collection-management').getByRole('button',{name:'Back to inventory',exact:true}).click();
+  const back=page.getByRole('button',{name:'Back',exact:true});await back.click();if(await page.locator('#collection-management').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();
   await add(page,'');await page.waitForFunction(()=>document.querySelector('#intake-destination')?.value==='comic');
  });
  for(const origin of ['','record','custom'])for(const dependency of ['settings','types'])test(`${origin?'review':'control'}: ${status} late ${dependency} reload cannot replace picker choice from ${origin||'All items'}`,async t=>{
@@ -172,7 +172,7 @@ test('late settings cannot replace the collector collection choice or the title 
  const {page,context}=await setup(t);const settings=await(await context.request.get(base+'/api/v1/collection-settings')).json();
  let release;const pending=new Promise(resolve=>{release=resolve;});
  await page.route('**/api/v1/collection-settings',async r=>{await pending;await r.fulfill({json:{...settings,status:'configured',default_type:'other',comic_fields:['notes']}});});
- await page.reload();await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ await page.reload();await addControl(page).click();
  await page.locator('#intake-destination').selectOption('comic');await page.locator('#find-title').fill('Collector chose Comics');await page.locator('#find-issue_number').waitFor();const loaded=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/collection-settings');release();await loaded;
  await page.locator('#find-issue_number').waitFor({state:'detached'});
  assert.equal(await page.locator('#intake-destination').inputValue(),'comic');assert.equal(await page.locator('#find-title').inputValue(),'Collector chose Comics');
@@ -205,9 +205,9 @@ test('optional barcode camera starts only when asked and stops on section, colle
  assert.equal(await page.evaluate(()=>window.__cameraRequests),0);await summary.click();assert.equal(await page.evaluate(()=>window.__cameraRequests),0);
  async function startCamera(){await scanner.getByRole('button',{name:/^(Scan barcode|Start camera)$/}).click();await scanner.getByText('Hold the barcode steady and keep the bars in view.',{exact:true}).waitFor();}
  async function stopped(){await page.waitForFunction(()=>window.__streams.length&&window.__streams.every(s=>s.getTracks().every(t=>t.readyState==='ended')));}
- await startCamera();await summary.click();await stopped();await summary.click();await startCamera();await page.getByRole('button',{name:'Back to Comics',exact:true}).click();await stopped();
- await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.evaluate(()=>window.__cameraRequests),2);await startCamera();
- await chooseCollection(page,'movie');await page.getByRole('button',{name:'Add an item',exact:true}).click();await stopped();assert.equal(await page.evaluate(()=>window.__cameraRequests),3);
+ await startCamera();await summary.click();await stopped();await summary.click();await startCamera();await page.getByRole('button',{name:'Back',exact:true}).click();await stopped();
+ await addControl(page).click();assert.equal(await page.evaluate(()=>window.__cameraRequests),2);await startCamera();
+ await chooseCollection(page,'movie');await addControl(page).click();await stopped();assert.equal(await page.evaluate(()=>window.__cameraRequests),3);
  await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();assert.equal(await summary.evaluate(el=>el.parentElement.open),false);
 });
 
@@ -218,10 +218,10 @@ test('Enter in the optional typed barcode retains it without submitting the item
  await page.getByText('Barcode 012345678905 · UPC-A',{exact:true}).waitFor();assert.equal(writes,0);assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal((await(await context.request.get(base+'/api/v1/inventory?q='+encodeURIComponent(title))).json()).length,0);
  await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();assert.equal(writes,1);
 });
-test('scoped entry has no repeated picker and Back retains query and draft',async t=>{const {page,context}=await setup(t);await add(page,'movie');await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();assert.equal(await page.locator('#intake-destination').count(),0);await page.locator('#find-title').fill('Scoped Movie '+Date.now());await page.getByRole('button',{name:'Back to Movies',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.match(await page.locator('#find-title').inputValue(),/^Scoped Movie/);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.locator('.item-intake [role=status]').filter({hasText:'Saved in Movies.'}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=movie')).json();assert.ok(records.some(r=>r.title.startsWith('Scoped Movie')));await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();});
-test('All items chooses a destination; suggestions keep existing text and final save uses reviewed values',async t=>{const {page,context}=await setup(t);await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill({json:data}));await add(page,'');await page.locator('#intake-destination').selectOption('record');await page.locator('#find-title').fill('Manual Album '+Date.now());const title=await page.locator('#find-title').inputValue();await page.getByRole('button',{name:'Back to All items',exact:true}).click();await page.getByRole('button',{name:'Add an item',exact:true}).click();assert.equal(await page.locator('#intake-destination').inputValue(),'record');assert.equal(await page.locator('#find-title').inputValue(),title);await code(page);await page.getByRole('button',{name:/Synthetic Album.*Review this match/}).click();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.locator('#find-artist').inputValue(),'Synthetic Artist');await page.getByLabel('Use catalog suggestion: Vinyl',{exact:true}).uncheck();assert.equal(await page.locator('#find-format').inputValue(),'');assert.equal(await page.getByRole('button',{name:'Use these details',exact:true}).count(),0);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:`Synthetic Artist — ${title} added.`,exact:true}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=record')).json();const found=records.find(r=>r.title===title);assert.equal(found.record_details.artist,'Synthetic Artist');assert.equal(found.record_details.format,undefined);});
-test('custom collection uses the same scoped entry, typed fields and explicit ownership',async t=>{const {page,context}=await setup(t,390);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='intake-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='intake-'+suffix;raw.collection.name='Synthetic figures '+suffix;raw.type_definition.optional_fields=[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:20}];const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(response.status(),200,await response.text());const collection=await response.json();await page.reload();await add(page,'custom:'+collection.id);await page.getByRole('heading',{name:'Add to '+collection.name,exact:true}).waitFor();await page.locator('#find-title').fill('Synthetic figure');await page.getByRole('radio',{name:'Soft',exact:true}).check();assert.equal(await page.locator('#intake-destination').count(),0);assert.equal(await page.locator('.item-intake').getByRole('button',{name:'Scan barcode',exact:true}).count(),0);const artifacts=process.env.RELICRAT_TEST_ARTIFACTS;if(artifacts){await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/intake-phone.png',fullPage:true});}await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic figure added.',exact:true}).waitFor();const copies=await (await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json();assert.equal(copies.length,1);assert.equal(copies[0].custom_details.head,'Soft');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).click();await page.waitForFunction(()=>window.scrollY<5);});
-test('Comics retains a scanned observation without lookup; provider errors leave manual intake usable',async t=>{const {page}=await setup(t);let calls=0;await page.route('**/api/v1/barcode-lookups/**',async r=>{calls++;await r.fulfill({status:503,json:{detail:'Synthetic provider unavailable'}})});await add(page,'comic');await code(page);await page.getByText('Barcode kept. There is no online lookup for this type. Enter the details below.').waitFor();assert.equal(calls,0);await page.locator('#find-title').fill('Synthetic comic');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic comic added.',exact:true}).waitFor();await page.getByRole('button',{name:'Back to Comics',exact:true}).click();await add(page,'record');await code(page);await page.locator('.item-intake').getByRole('alert').filter({hasText:'Synthetic provider unavailable'}).waitFor();await page.locator('#find-title').fill('Manual after failure');assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);});
+test('scoped entry has no repeated picker and Back retains query and draft',async t=>{const {page,context}=await setup(t);await add(page,'movie');await page.getByRole('heading',{name:'Add to Movies',exact:true}).waitFor();assert.equal(await page.locator('#intake-destination').count(),0);await page.locator('#find-title').fill('Scoped Movie '+Date.now());await page.getByRole('button',{name:'Back',exact:true}).click();await addControl(page).click();assert.match(await page.locator('#find-title').inputValue(),/^Scoped Movie/);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.locator('.item-intake [role=status]').filter({hasText:'Saved in Movies.'}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=movie')).json();assert.ok(records.some(r=>r.title.startsWith('Scoped Movie')));await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();});
+test('All items chooses a destination; suggestions keep existing text and final save uses reviewed values',async t=>{const {page,context}=await setup(t);await page.route('**/api/v1/barcode-lookups/record',r=>r.fulfill({json:data}));await add(page,'');await page.locator('#intake-destination').selectOption('record');await page.locator('#find-title').fill('Manual Album '+Date.now());const title=await page.locator('#find-title').inputValue();await page.getByRole('button',{name:'Back',exact:true}).click();await addControl(page).click();assert.equal(await page.locator('#intake-destination').inputValue(),'record');assert.equal(await page.locator('#find-title').inputValue(),title);await code(page);await page.getByRole('button',{name:/Synthetic Album.*Review this match/}).click();assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await page.locator('#find-artist').inputValue(),'Synthetic Artist');await page.getByLabel('Use catalog suggestion: Vinyl',{exact:true}).uncheck();assert.equal(await page.locator('#find-format').inputValue(),'');assert.equal(await page.getByRole('button',{name:'Use these details',exact:true}).count(),0);await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:`Synthetic Artist — ${title} added.`,exact:true}).waitFor();const records=await (await context.request.get(base+'/api/v1/inventory?collection_type=record')).json();const found=records.find(r=>r.title===title);assert.equal(found.record_details.artist,'Synthetic Artist');assert.equal(found.record_details.format,undefined);});
+test('custom collection uses the same scoped entry, typed fields and explicit ownership',async t=>{const {page,context}=await setup(t,390);const raw=JSON.parse(await readFile(new URL('../../../packages/collection-packs/proposals/tmnt-original-1988/collection.draft.json',import.meta.url),'utf8'));const suffix=Date.now().toString(36);raw.type_definition.id='intake-'+suffix;raw.collection.type_id=raw.type_definition.id;raw.collection.id='intake-'+suffix;raw.collection.name='Synthetic figures '+suffix;raw.type_definition.optional_fields=[{id:'head',label:'Head variant',input:'radio',options:['Soft','Hard'],max_length:20}];const response=await context.request.post(base+'/api/v1/custom-collections',{data:raw,headers:{Origin:base}});assert.equal(response.status(),200,await response.text());const collection=await response.json();await page.reload();await add(page,'custom:'+collection.id);await page.getByRole('heading',{name:'Add to '+collection.name,exact:true}).waitFor();await page.locator('#find-title').fill('Synthetic figure');await page.getByRole('radio',{name:'Soft',exact:true}).check();assert.equal(await page.locator('#intake-destination').count(),0);assert.equal(await page.locator('.item-intake').getByRole('button',{name:'Scan barcode',exact:true}).count(),0);const artifacts=process.env.RELICRAT_TEST_ARTIFACTS;if(artifacts){await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/intake-phone.png',fullPage:true});}await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic figure added.',exact:true}).waitFor();const copies=await (await context.request.get(base+`/api/v1/inventory?custom_collection_id=${collection.id}`)).json();assert.equal(copies.length,1);assert.equal(copies[0].custom_details.head,'Soft');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.getByRole('button',{name:'View item',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();await page.waitForFunction(()=>window.scrollY<5);});
+test('Comics retains a scanned observation without lookup; provider errors leave manual intake usable',async t=>{const {page}=await setup(t);let calls=0;await page.route('**/api/v1/barcode-lookups/**',async r=>{calls++;await r.fulfill({status:503,json:{detail:'Synthetic provider unavailable'}})});await add(page,'comic');await code(page);await page.getByText('Barcode kept. There is no online lookup for this type. Enter the details below.').waitFor();assert.equal(calls,0);await page.locator('#find-title').fill('Synthetic comic');await page.getByRole('button',{name:'Save item',exact:true}).click();await page.getByRole('heading',{name:'Synthetic comic added.',exact:true}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();await add(page,'record');await code(page);await page.locator('.item-intake').getByRole('alert').filter({hasText:'Synthetic provider unavailable'}).waitFor();await page.locator('#find-title').fill('Manual after failure');assert.equal(await page.getByRole('button',{name:'Save item',exact:true}).isEnabled(),true);});
 const signOutQuestion={
  saving:'confirm: Your item is still being saved. If you sign out now, any unsaved changes are lost, and you will not see whether your item or other unconfirmed changes were saved. Sign out anyway?',
  unclear:'confirm: Your last Add an item save is not confirmed. If you sign out now, its draft and any other unsaved changes are lost, and you will not see whether unconfirmed changes were saved. Sign out anyway?',
@@ -247,7 +247,7 @@ test(`unclear ${kind} save with a ${failure} is checked, never resent at ${width
  await chooseCollection(page,'');
  await page.getByLabel('Find a copy',{exact:true}).fill('matches nothing');
  await page.getByRole('button',{name:'Search',exact:true}).click();
- await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ await addControl(page).click();
  await page.locator('#intake-destination').selectOption(target);
  if(collection)await fieldsLoaded(page);
  await page.locator('#find-title').fill(title);
@@ -276,7 +276,7 @@ test(`unclear ${kind} save with a ${failure} is checked, never resent at ${width
  assert.equal(await page.getByRole('button',{name:new RegExp(title)}).count(),saved);
  if(shots)await page.screenshot({path:`${shots}/checked-${kind}-${saved?'saved':'absent'}-${width}.png`,fullPage:true});
 
- await page.getByRole('button',{name:'Add an item',exact:true}).click();
+ await addControl(page).click();
  await page.getByRole('heading',{name:'Add to '+name,exact:true}).waitFor();
  await assertUnclear(page,title);
  assert.equal(await page.locator(collection?'.item-intake input[maxlength="40"]':'#find-artist').inputValue(),collection?'Keep this finish':'Keep this artist');
@@ -313,13 +313,15 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  const brand=page.getByRole('link',{name:'RelicRat',exact:true});
  const messageFocused=()=>page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
  async function startOver(){await mark();await add(page,target);await page.locator('#find-title').fill(title);await page.getByRole('button',{name:'Save item',exact:true}).click();await assertUnclear(page,title);}
- async function signOut(){if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();}
+ async function signOut(){await leaveTask(page);const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await moreTab(page).click();await button.click();}
+ // A phone has to leave Add an item to sign out. Add then shows the same unclear save again.
+ const again=async()=>{if(width<760)await mainTab(page,'Add').click();};
  await startOver();
 
  const buttons=await Promise.all(['Check collection','Clear inspected draft'].map(name=>page.getByRole('button',{name,exact:true}).boundingBox()));
  const gap=Math.max(buttons[1].x-buttons[0].x-buttons[0].width,buttons[1].y-buttons[0].y-buttons[0].height);
  assert.ok(gap>=8,`recovery buttons are ${gap}px apart`);
- assert.ok(buttons.every(box=>box.height>=44));
+ assert.ok(buttons.every(box=>box.height>=48));
  const shots=process.env.RELICRAT_TEST_ARTIFACTS;
  if(shots){await mkdir(shots,{recursive:true});await page.screenshot({path:`${shots}/leaving-${kind}-${width}.png`,fullPage:true});}
 
@@ -329,10 +331,10 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
   check:async()=>{await page.getByRole('button',{name:'Check collection',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
   browse:async()=>{await chooseCollection(page,'movie');},
   copy:async()=>{await chooseCollection(page,target);if(await page.locator('#collection-browse-view').isVisible())await page.locator('#collection-browse-view').selectOption('copies');await page.getByRole('button',{name:new RegExp(title)}).click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();},
-  settings:async()=>{if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
+  settings:async()=>{await page.getByRole('button',{name:'Back',exact:true}).click();await moreTab(page).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();await page.locator('.item-intake').waitFor({state:'hidden'});},
  };
  for(const go of Object.values(from)){
-  await go();await brand.click();
+  await go();await (await brandLink(page)).click();
   await messageFocused();await assertUnclear(page,title);
   assert.equal(await same(),true);
  }
@@ -349,11 +351,10 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  const question=signOutQuestion.unclear;
  let logouts=0;await page.route('**/api/v1/auth/logout',route=>{logouts++;return logouts===1?route.fulfill({status:503,json:{}}):route.continue();});
  await signOut();
- assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await assertUnclear(page,title);
+ assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await again();await assertUnclear(page,title);
  // A failed sign-out leaves the save protected.
  accept=true;
- if(width<760)await page.keyboard.press('Escape');
- await signOut();await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ await signOut();await closeSignOutFailed(page);
  assert.deepEqual(dialogs.splice(0),[question]);
  accept=false;
  await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
@@ -361,11 +362,11 @@ test(`leaving the page cannot drop an unclear ${kind} save unasked at ${width}px
  assert.deepEqual(dialogs.splice(0),['beforeunload']);assert.equal(await same(),true);
 
  // After Clear inspected draft, an ordinary draft asks its own single question and a normal save asks nothing.
- accept=true;await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();
+ accept=true;await again();await page.getByRole('button',{name:'Clear inspected draft',exact:true}).click();
  await page.locator('.item-intake').getByRole('alert').waitFor({state:'detached'});
  assert.equal(dialogs.splice(0).length,1);
  await page.locator('#find-title').fill('Ordinary draft');
- await brand.click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
+ await (await brandLink(page)).click();await page.waitForFunction(()=>!window.samePage&&document.readyState==='complete');
  assert.deepEqual(dialogs.splice(0),['confirm: Your unfinished item in Add an item is not saved. Choose OK to leave this page and lose it, along with any other unsaved changes. Choose Cancel to stay and keep it.']);
  drop=false;await mark();await add(page,target);
  await page.locator('#find-title').fill(title+' saved');await page.getByRole('button',{name:'Save item',exact:true}).click();
@@ -408,14 +409,15 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
  const saving=page.getByRole('button',{name:'Saving…',exact:true});await saving.waitFor();
  const brand=page.getByRole('link',{name:'RelicRat',exact:true});
 
- await brand.click();
+ // A phone shows only a waiting Back here. Turned sideways it has the link and Sign out, and turned back it still has the save.
+ if(width<760){assert.equal(await screenBack(page).isDisabled(),true);assert.equal(await moreTab(page).isVisible(),false);assert.equal(await brand.isVisible(),false);}
+ await openOver(page,()=>brand.click());
  await page.waitForFunction(()=>document.activeElement?.id==='add-find');
  assert.equal(await saving.isDisabled(),true);
  await page.waitForFunction(()=>{const box=document.querySelector('.item-intake button[type="submit"].primary').getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;});
  assert.equal(await page.locator('#find-title').inputValue(),title);assert.equal(await same(),true);assert.deepEqual(dialogs,[]);
  await tryReload();
- if(width<760)await page.getByRole('button',{name:'Menu',exact:true}).click();
- await page.getByRole('button',{name:'Sign out',exact:true}).click();
+ await openOver(page,async()=>{await moreTab(page).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();});
  assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
  assert.equal(logouts,0);assert.equal(await saving.isVisible(),true);assert.equal(sends,1);
 
@@ -429,7 +431,7 @@ test(`leaving during a ${kind} save that is then ${outcome} stays guarded at ${w
   await assertUnclear(page,title);
   assert.equal(await page.evaluate(()=>window.warnedAtResult),true);
   await tryReload();
-  await brand.click();await page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
+  await (await brandLink(page)).click();await page.waitForFunction(()=>document.activeElement?.matches('.item-intake [role=alert]'));
   await assertUnclear(page,title);assert.equal(await same(),true);
  }else{
   if(outcome==='confirmed')await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
@@ -473,9 +475,9 @@ async function openDirtyCopy(page,context,title){
  await page.getByRole('button',{name:'Edit details',exact:true}).click();
  await page.waitForFunction(()=>document.activeElement===document.querySelector('.copy-details-form form input'));
  await page.locator('#copy-title').fill('Unsaved copy edit');
- await page.getByRole('button',{name:'Back to item',exact:true}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
 }
-async function pressSignOut(page){const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await page.getByRole('button',{name:'Menu',exact:true}).click();await button.click();}
+const pressSignOut=page=>openOver(page,async()=>{const button=page.getByRole('button',{name:'Sign out',exact:true});if(!await button.isVisible())await moreTab(page).click();await button.click();});
 async function stayOnReload(page,dialogs){await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});await page.waitForEvent('dialog',{timeout:5000}).catch(()=>{});assert.deepEqual(dialogs.splice(0),['beforeunload']);}
 for(const width of [1440,390])for(const kind of ['built-in','custom'])for(const state of ['saving','unclear'])
 test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at ${width}px`,async t=>{
@@ -487,7 +489,7 @@ test(`Sign out asks once for a ${state} ${kind} save and unsaved copy edits at $
  await pressSignOut(page);
  assert.deepEqual(dialogs.splice(0),[question]);assert.equal(logouts,0);await draftsKept();
  control.accept=true;await pressSignOut(page);
- await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ await closeSignOutFailed(page);
  assert.deepEqual(dialogs.splice(0),[question]);await draftsKept();
  control.accept=false;await stayOnReload(page,dialogs);await draftsKept();
  control.accept=true;await pressSignOut(page);
@@ -500,7 +502,7 @@ for(const width of [1440,390])for(const kind of ['built-in','custom'])
 test(`a failed sign-out during a ${kind} save leaves ordinary copy warnings as they were at ${width}px`,async t=>{
  const {page,title,dialogs,control,release}=await pendingSave(t,width,kind,'saving',openDirtyCopy);
  let fail=true;await page.route('**/api/v1/auth/logout',route=>fail?route.fulfill({status:503,json:{}}):route.continue());
- control.accept=true;await pressSignOut(page);await page.getByText('Sign out could not be confirmed. Try again.',{exact:true}).waitFor();
+ control.accept=true;await pressSignOut(page);await closeSignOutFailed(page);
  assert.deepEqual(dialogs.splice(0),[signOutQuestion.saving]);
  release();await page.getByRole('heading',{name:title+' added.',exact:true}).waitFor();
  control.accept=false;await stayOnReload(page,dialogs);
@@ -531,7 +533,8 @@ test(`an expired session asks once when the collector ${choice} with an unclear 
  await page.getByRole('button',{name:'Search',exact:true}).click();
  await page.waitForTimeout(500);
  assert.deepEqual(dialogs.splice(0),['beforeunload']);
- await page.getByRole('link',{name:'RelicRat',exact:true}).click();
+ // On a phone the link is on Home, and Add returns to the same save from everywhere.
+ await (width<760?mainTab(page,'Add'):page.getByRole('link',{name:'RelicRat',exact:true})).click();
  await assertUnclear(page,title);
  await page.waitForTimeout(500);
  assert.ok(dialogs.length<=1);dialogs.length=0;

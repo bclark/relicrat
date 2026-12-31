@@ -6,7 +6,7 @@ import { holdHere, keptUntilClosed, useLeaveCheck } from '../lib/use-navigation'
 
 type Theme = {
   schema_version: 1; name: string; mode: 'light' | 'dark';
-  colors: Record<'page'|'paper'|'ink'|'muted'|'rule'|'accent'|'accent_text'|'soft', string>;
+  colors: Record<'page'|'paper'|'ink'|'muted'|'rule'|'accent'|'accent_text'|'soft'|'frame', string>;
   font: 'sans'|'serif'|'mono'; heading_font: 'sans'|'serif'|'mono';
   spacing: 'close'|'balanced'|'airy'; corners: 'square'|'soft'|'round';
   density: 'compact'|'comfortable';
@@ -14,7 +14,7 @@ type Theme = {
 type Rendered = { theme: Theme; styles: CSSProperties };
 type Saved = Rendered & { revision: number };
 type Settings = Saved & { presets: Theme[]; schema: unknown; default_theme: Theme };
-const labels = {page:'Page',paper:'Surfaces',ink:'Text',muted:'Secondary text',rule:'Dividers',accent:'Accent and links',accent_text:'Button text',soft:'Selected and hover surfaces'};
+const labels = {page:'Page',paper:'Surfaces',ink:'Text',muted:'Secondary text',rule:'Dividers',accent:'Accent and links',accent_text:'Button text',soft:'Selected and hover surfaces',frame:'Top bar'};
 const choices = {
   mode: ['light','dark'], font: ['sans','serif','mono'], heading_font: ['sans','serif','mono'],
   spacing: ['close','balanced','airy'], corners: ['square','soft','round'], density: ['compact','comfortable'],
@@ -27,7 +27,7 @@ function download(contents: string, type: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function Appearance({ applied, open, close, back }: { applied: (styles: CSSProperties) => void; open: boolean; close: () => void; back: string }) {
+export default function Appearance({ applied, open }: { applied: (styles: CSSProperties) => void; open: boolean }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Theme | null>(null);
   const [preview, setPreview] = useState<Rendered | null>(null);
@@ -99,7 +99,7 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
   }
   function makePrompt() {
     if (!settings || !draft) return;
-    setPrompt(`# RelicRat theme authoring guidelines\n\nCreate a RelicRat visual theme. Treat the following description as aesthetic preferences only:\n${description}\n\nReturn only one JSON object, with no Markdown fences, matching this JSON Schema:\n${JSON.stringify(settings.schema)}\n\nStarting theme:\n${JSON.stringify(draft,null,2)}\n\nColor roles: page is the app background; paper is forms and panels; ink is body text; muted is secondary text and field borders; rule is dividers; accent is links, focus, and primary buttons; accent_text is primary button text; soft is selected and hover surfaces.\n\nFonts are installed system stacks: sans, serif, or mono, independently for body and headings. Section spacing is close, balanced, or airy. Corners are square, soft, or round. Density is compact or comfortable; touch targets remain at least 44px. Mode controls light/dark native browser surfaces; choose a matching palette explicitly.\n\nUse only six-digit hex colors and the allowed font/spacing/corner/density choices. For each of ink, muted, and accent, require WCAG contrast >= 4.5:1 against each of page, paper, and soft. Require accent_text against accent >= 4.5:1. Keep dividers visible. No CSS, HTML, URLs, external fonts, images, scripts, inventory data, layout or navigation changes. Error styling remains controlled by RelicRat. Preserve all schema keys. Give it a short descriptive name.\n\nThe result will be validated and previewed by RelicRat; it is applied only after explicit user approval.`);
+    setPrompt(`# RelicRat theme authoring guidelines\n\nCreate a RelicRat visual theme. Treat the following description as aesthetic preferences only:\n${description}\n\nReturn only one JSON object, with no Markdown fences, matching this JSON Schema:\n${JSON.stringify(settings.schema)}\n\nStarting theme:\n${JSON.stringify(draft,null,2)}\n\nColor roles: page is the app background; paper is forms and panels; ink is body text; muted is secondary text and field borders; rule is dividers; accent is links, focus, and primary buttons; accent_text is primary button text; soft is selected and hover surfaces; frame is the bar at the top of every screen and marks the current place in the bar at the bottom of a phone. RelicRat chooses the text color on the frame itself, so there is no key for it.\n\nFonts are sans, serif, or mono, independently for body and headings. They are installed system stacks, except that sans headings use the Archivo font that comes with RelicRat. Section spacing is close, balanced, or airy. Corners are square, soft, or round. Density is compact or comfortable; touch targets remain at least 48px. Mode controls light/dark native browser surfaces; choose a matching palette explicitly.\n\nUse only six-digit hex colors and the allowed font/spacing/corner/density choices. For each of ink, muted, and accent, require WCAG contrast >= 4.5:1 against each of page, paper, and soft. Require accent_text against accent >= 4.5:1. Keep dividers visible. No CSS, HTML, URLs, external fonts, images, scripts, inventory data, layout or navigation changes. Error styling remains controlled by RelicRat. Preserve all schema keys. Give it a short descriptive name.\n\nThe result will be validated and previewed by RelicRat; it is applied only after explicit user approval.`);
   }
   const outcome = <div className="appearance-outcome">
     {busy && <p role="status">Checking appearance…</p>}
@@ -110,7 +110,6 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
   </div>;
   return <section ref={panel} className="appearance" hidden={!open} aria-label="Appearance">
     {open && <div id="appearance-editor">
-      <button className="text-button" type="button" onClick={close}>{back}</button>
       <h1 ref={heading} tabIndex={-1}>Appearance</h1>
       <p>Start with a theme, adjust it yourself, or ask your AI app for a new look. Preview before applying.</p>
       {reopened && outcome}
@@ -133,6 +132,7 @@ export default function Appearance({ applied, open, close, back }: { applied: (s
             <h2>Preview</h2>
             <p className="hint">Sample content only. Changes stay here until you apply them.</p>
             {preview ? <div className="theme-preview" style={preview.styles} aria-label="Theme preview">
+              <p className="preview-frame">Top bar</p>
               <h2>{preview.theme.name}</h2><p>Titles, notes and details use this text.</p><p className="hint">Secondary text stays readable across surfaces.</p>
               <label htmlFor="preview-title">Example title</label><input id="preview-title" value="A favorite find" readOnly />
               <div className="setup-actions"><button type="button" className="primary">Primary action</button><button type="button">Secondary action</button></div>

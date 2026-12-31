@@ -7,6 +7,16 @@ related_targets: ["apps/web/app/inventory-client.tsx","apps/web/app/copy-detail.
 
 # Collection workspace and journey
 
+## App frame (RAT-34, 2026-12-29)
+
+Status: implemented for review. One frame holds every signed-in screen: a top bar that
+stays put, and Home, Items, Add, Places and More in a bottom bar at 760px and below or
+in the top bar above that. One Back arrow replaces the text links. Add an item, a
+contents check and choosing items to move hide the bottom bar on phones. More holds what
+the header and Menu held. Phone lists run edge to edge. The rules are in DESIGN.md under
+App frame. What Home shows is unchanged and belongs to RAT-35. Where the records below
+name Menu, header controls, a Back link or 44px targets, this section replaces them.
+
 Current authority: the approved November 4 collection journey below. Earlier
 direction contracts and finish verdicts are retained as historical evidence;
 they do not describe the current layout or validate this increment.

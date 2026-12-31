@@ -2,6 +2,7 @@
 import {BarcodeFormat,QRCodeWriter} from '@zxing/library';
 import {useEffect,useMemo,useState} from 'react';
 import {api,errorText,type Location} from '../../../lib/inventory-client';
+import {Icon} from '../../app-frame';
 import {locationLink} from '../../../lib/location-link';
 
 export default function LocationLabel({id,url}: {id:string;url:string}) {
@@ -26,16 +27,17 @@ export default function LocationLabel({id,url}: {id:string;url:string}) {
     return {size:matrix.getWidth(),path};
   },[url]);
 
-  return <main className="location-label">
-    <div className="location-label-controls">
-      <a href={locationLink(id)} onClick={event=>{
-        // Opened from the location, so go back to it instead of adding it again.
-        const from=document.referrer?new URL(document.referrer):null;
-        if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||history.length<2||from?.origin!==location.origin||from.pathname+from.search!==locationLink(id))return;
-        event.preventDefault();history.back();
-      }}>Back to location</a>
-      <button type="button" disabled={!place} onClick={()=>window.print()}>Print label</button>
-    </div>
+  return <><header className="app-frame"><div className="frame-bar">
+    <a className="frame-button" aria-label="Back" href={locationLink(id)} onClick={event=>{
+      // Opened from the location, so go back to it instead of adding it again.
+      const from=document.referrer?new URL(document.referrer):null;
+      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||history.length<2||from?.origin!==location.origin||from.pathname+from.search!==locationLink(id))return;
+      event.preventDefault();history.back();
+    }}><Icon name="back"/></a>
+    <p className="frame-title">QR label</p>
+  </div></header>
+  <main className="location-label">
+    <button type="button" className="primary location-label-print" disabled={!place} onClick={()=>window.print()}>Print label</button>
     {error?<p role="alert" className="error">{error}</p>:!place?<p role="status">Loading label…</p>:
       <article className="location-label-card">
         <h1>{place.name}</h1>
@@ -44,7 +46,7 @@ export default function LocationLabel({id,url}: {id:string;url:string}) {
           <rect width={qr.size} height={qr.size} fill="white" />
           <path d={qr.path} fill="black" />
         </svg>
-        <p className="location-label-controls">Scan with a phone that can reach RelicRat to open this location.</p>
+        <p className="location-label-print">Scan with a phone that can reach RelicRat to open this location.</p>
       </article>}
-  </main>;
+  </main></>;
 }

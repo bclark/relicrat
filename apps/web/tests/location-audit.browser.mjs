@@ -41,7 +41,7 @@ for(const width of [1440,390])test(`contents names, clickable wrapping labels an
  const label=checkbox.locator('..');await label.locator('span').click();assert.equal(await checkbox.isChecked(),true);
  await checkbox.focus();await page.keyboard.press('Space');assert.equal(await checkbox.isChecked(),false);
  const geometry=await label.evaluate(el=>{const a=el.querySelector('input').getBoundingClientRect(),b=el.querySelector('span').getBoundingClientRect(),c=el.getBoundingClientRect();return {gap:b.left-a.right,height:c.height,input:a.width,text:b.width,textHeight:b.height,lineHeight:parseFloat(getComputedStyle(el.querySelector('span')).lineHeight)};});
- assert.ok(geometry.gap>=8&&geometry.gap<=16);assert.ok(geometry.height>=44);assert.equal(geometry.input,20);
+ assert.ok(geometry.gap>=8&&geometry.gap<=16);assert.ok(geometry.height>=48);assert.equal(geometry.input,20);
  if(width===390)assert.ok(geometry.textHeight>geometry.lineHeight,'Long names wrap');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.RELICRAT_SCREENSHOTS){await mkdir(process.env.RELICRAT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.RELICRAT_SCREENSHOTS,`contents-${width}.png`),fullPage:true});}

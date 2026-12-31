@@ -1,15 +1,15 @@
 'use client';
 
-import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState,type MutableRefObject} from 'react';
 import CollectionRows from './collection-rows';
 import {keptUntilClosed,useBackLayer,useLeaveCheck} from '../lib/use-navigation';
 import type {Step} from '../lib/navigation';
 import {copyCodes,api,ApiError,copyName,errorText,jsonSave,readLocationPath,type CollectionTypes,type InventoryCopy,type Location,type RunSave} from '../lib/inventory-client';
 
 // `startAt` is a location's path, outermost first, chosen as the destination before copies are.
-type Props={replaced:(next:Step)=>boolean;startAt?:Location[];active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
+type Props={cancel:MutableRefObject<(()=>void)|null>;replaced:(next:Step)=>boolean;startAt?:Location[];active:boolean;items:InventoryCopy[];busy:boolean;runSave:RunSave;types:CollectionTypes|null;selected:string|null;open:(id:string)=>void;reload:()=>void;close:()=>void;done:(message:string)=>void};
 
-export default function BulkMoveCopies({replaced,startAt=[],active,items:listed,busy,runSave,types,selected,open,reload,close,done}:Props){
+export default function BulkMoveCopies({cancel,replaced,startAt=[],active,items:listed,busy,runSave,types,selected,open,reload,close,done}:Props){
  const id=useId(),reviewDialog=useRef<HTMLDialogElement>(null);
  const selectionHeading=useRef<HTMLHeadingElement>(null),reviewHeading=useRef<HTMLHeadingElement>(null),errorMessage=useRef<HTMLParagraphElement>(null);
  const [picked,setCopies]=useState<InventoryCopy[]>([]);
@@ -35,7 +35,7 @@ export default function BulkMoveCopies({replaced,startAt=[],active,items:listed,
  useLayoutEffect(()=>{
   const panel=reviewDialog.current;
   if(!active||!review||!panel)return;
-  const compact=window.matchMedia('(max-width:759px)');
+  const compact=window.matchMedia('(max-width:760px)');
   const place=()=>{
    const focused=panel.contains(document.activeElement)?document.activeElement as HTMLElement:null;
    if(panel.open)panel.close();
@@ -85,6 +85,8 @@ export default function BulkMoveCopies({replaced,startAt=[],active,items:listed,
  }
  function changeSelection(){setReview(null);setConfirmed(false);setError('');}
  function cancelSelection(){if(blocked)reload();close();}
+ // The top bar's Back does the same as Cancel selection.
+ useLayoutEffect(()=>{cancel.current=cancelSelection;return()=>{cancel.current=null;};});
  // Browsers can close a modal without a cancelable request. Never hide a save or its outcome.
  function reviewClosed(){
   const panel=reviewDialog.current;

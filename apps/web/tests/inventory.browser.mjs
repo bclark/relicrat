@@ -1,4 +1,4 @@
-import {chooseCollection,showIntake,editCopy,openDisclosure,openMove,openAddPhoto} from './journey-test-helpers.mjs';
+import {addControl,moreTab,chooseCollection,showIntake,editCopy,openDisclosure,openMove,openAddPhoto} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { mkdir } from 'node:fs/promises';
@@ -20,7 +20,7 @@ before(async () => { browser = await (process.env.RELICRAT_BROWSER==='webkit'?we
 after(async () => { await browser?.close(); });
 // The entry form is immediate; explicitly open optional fields for legacy domain checks.
 async function reviewItem(page) {
-  const back=page.getByRole('button',{name:'Back to collection',exact:true});if(await back.isVisible())await back.click();
+  if(await page.locator('.copy-inspector').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();
   await showIntake(page);
   const another=page.getByRole('button',{name:'Add another item',exact:true});if(await another.isVisible())await another.click();
   const more=page.locator('.item-intake').getByText('More details (optional)',{exact:true});if(await more.isVisible()&&!(await more.evaluate(el=>el.parentElement.open)))await more.click();
@@ -227,7 +227,7 @@ async function reloadCopy(page,{edit=true}={}){
  if(edit)await editCopy(page);
 }
 async function open(page, title, edition = '', {edit=true}={}) {
-  if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  if(await page.locator('.item-intake').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByRole('button', { name: `Open ${title}${edition ? ` · ${edition}` : ''}`, exact: true }).click();
   await page.getByRole('heading', { name: title, exact: true }).waitFor();
   await page.locator('#copy-add-photo').waitFor();
@@ -241,7 +241,7 @@ async function catalog(page) {
 
 test('add-first workflow keeps one copy across photo, immediate nested storage, and search', async t => {
   const { page, state } = await fixture(t);
-  await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();assert.ok(await page.getByRole('heading', { name: 'No items yet' }).isVisible());await reviewItem(page);
+  await page.getByRole('button',{name:'Back',exact:true}).click();assert.ok(await page.getByRole('heading', { name: 'No items yet' }).isVisible());await reviewItem(page);
   if (process.env.RELICRAT_SCREENSHOTS) {
     const output = resolve(process.env.RELICRAT_SCREENSHOTS); await mkdir(output, { recursive: true });
     await page.locator('.item-intake').screenshot({ path: `${output}/intake-desktop.png`, animations: 'disabled' });
@@ -285,7 +285,7 @@ test('add-first workflow keeps one copy across photo, immediate nested storage, 
   await openMove(page);await page.getByLabel('Location', { exact: true }).selectOption(state.locations[1].id);
   await page.getByRole('status').filter({ hasText: 'Added to Study / Comic box A.' }).waitFor();
   assert.equal(state.copies[0].id, cid); assert.equal(state.copies[0].storage_location_id, state.locations[1].id);
-  await page.getByRole('button', { name: 'Back to collection', exact: true }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByLabel('Find a copy', { exact: true }).fill('does not match');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('heading', { name: 'No matching copies' }).waitFor();
@@ -453,7 +453,7 @@ test('unreadable/network errors and long untrusted text stay safe and keyboard a
   assert.equal(await page.locator('.inventory-list img').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.waitForFunction(name=>document.activeElement?.getAttribute('aria-label')===name,'Open '+title);
   await reviewItem(page);await page.getByRole('form', { name: 'Add an item', exact: true }).getByLabel('Title', { exact: true }).focus(); await page.keyboard.press('Tab');await page.keyboard.press('Tab');
   const notesField=page.getByRole('form',{name:'Add an item',exact:true}).getByLabel('Notes (optional)',{exact:true});
@@ -904,7 +904,7 @@ test('private owner login blocks guests, protects photos, and logout invalidates
   }
   await page.getByLabel('Owner password', { exact: true }).fill(ownerPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(base+'/'); await showIntake(page);await page.getByRole('form', { name: 'Add an item', exact: true }).waitFor();await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await page.waitForURL(base+'/'); await showIntake(page);await page.getByRole('form', { name: 'Add an item', exact: true }).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
   assert.equal(new URL(page.url()).pathname, '/');
   const cookies = await context.cookies();
@@ -926,8 +926,8 @@ test('private owner login blocks guests, protects photos, and logout invalidates
       assert.equal((await context.request.get(path)).status(), 200);
     }
   }
-  await page.reload(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies'); await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.reload(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies'); await moreTab(page).waitFor();
+  await moreTab(page).click();await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.waitForURL('**/login');
   const replay = await browser.newContext(); t.after(() => replay.close()); await replay.addCookies(cookies);
   assert.equal((await replay.request.get(`${base}/api/v1/inventory`)).status(), 401);
@@ -938,13 +938,13 @@ test('private owner login blocks guests, protects photos, and logout invalidates
 const freshSettings = () => ({status:'not_started',records_enabled:false,default_type:'other',record_fields:['artist','format','edition','notes'],revision:0});
 // Unfinished setup is the first choice in Manage collections.
 async function openSetup(page) {
-  await page.getByRole('button',{name:'Manage collections',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Manage collections',exact:true}).click();
   await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
 }
 async function saveSetup(page) {
   await page.getByRole('button',{name:'Save setup',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Your collection is set up.'}).waitFor();
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
 }
 async function startRecordSetup(page) {
   await openSetup(page);
@@ -966,7 +966,7 @@ test('Records setup previews without ownership writes and saves durable choices;
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   await page.getByRole('heading',{name:'Preview your entry form',exact:true}).waitFor();
   assert.equal(state.writes.length,0);
-  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Previous step',exact:true}).click();
   assert.equal(await page.getByRole('checkbox',{name:'Notes',exact:true}).isChecked(),false);
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   if(process.env.RELICRAT_SCREENSHOTS) {
@@ -995,7 +995,7 @@ test('skip and cancel preserve generic entry; changing a nonempty draft requires
   await page.getByRole('button',{name:'Set up your collection',exact:true}).click();
   await page.getByRole('button',{name:'Skip for now',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Setup skipped.'}).waitFor();
-  await page.getByRole('button',{name:'Back to inventory',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   const intake=page.getByRole('form',{name:'Add an item',exact:true});
   await showIntake(page);await intake.getByLabel('Title',{exact:true}).fill('Keep this draft');
   page.once('dialog',dialog=>dialog.dismiss());await page.locator('#intake-destination').selectOption('record');
@@ -1324,7 +1324,7 @@ test('scoped creation inherits the visible collection instead of saving outside 
 
 test('appearance drafts preview in isolation, import safely, and apply without inventory writes', async t => {
   const {page,state} = await fixture(t);
-  await page.getByRole('button',{name:'Appearance',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();
   const editor = page.getByRole('region',{name:'Appearance',exact:true});
   const before = await page.locator('.themed-app').evaluate(node=>getComputedStyle(node).backgroundColor);
   await page.getByLabel('Start from',{exact:true}).selectOption('2');
@@ -1346,7 +1346,7 @@ test('appearance drafts preview in isolation, import safely, and apply without i
   await page.getByRole('status').filter({hasText:'Appearance saved'}).waitFor();
   assert.notEqual(await page.locator('.themed-app').evaluate(node=>getComputedStyle(node).backgroundColor),before);
   assert.equal(await page.getByLabel('Find a copy',{exact:true}).evaluate(node=>getComputedStyle(node).borderRadius),'0px');
-  assert.equal(await page.getByLabel('Find a copy',{exact:true}).evaluate(node=>getComputedStyle(node).minHeight),'44px');
+  assert.equal(await page.getByLabel('Find a copy',{exact:true}).evaluate(node=>getComputedStyle(node).minHeight),'48px');
   await editor.getByText('Make a theme with AI',{exact:true}).click();
   await page.getByLabel('Describe your look',{exact:true}).fill('Warm paper and forest green');
   await page.getByRole('button',{name:'Create AI prompt',exact:true}).click();
@@ -1367,7 +1367,7 @@ test('appearance drafts preview in isolation, import safely, and apply without i
 
 test('uncertain appearance save requires reload and prevents repeated writes',async t=>{
   const {page,state}=await fixture(t,{appearanceUncertain:true});
-  await page.getByRole('button',{name:'Appearance',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();
   await page.getByLabel('Theme name',{exact:true}).fill('Saved despite lost response');
   await page.getByRole('button',{name:'Preview theme',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Preview ready'}).waitFor();
@@ -1395,7 +1395,7 @@ test('real theme apply persists after reload, rejects stale saves, and restores 
   await signIn(context);
   original=await (await context.request.get(base+'/api/v1/appearance')).json();
   const page=await context.newPage(); await page.goto(base); await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
-  await page.getByRole('button',{name:'Appearance',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();
   await page.getByLabel('Start from',{exact:true}).selectOption('1');
   await page.getByRole('button',{name:'Preview theme',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Preview ready'}).waitFor();
@@ -1412,9 +1412,9 @@ test('real theme apply persists after reload, rejects stale saves, and restores 
   const stale=await context.request.post(base+'/api/v1/appearance',{data:{theme:original.default_theme,expected_revision:original.revision},headers:{Origin:new URL(base).origin}});
   assert.equal(stale.status(),409);
   // RAT-31: a reload opens Appearance again.
-  await page.reload(); await page.getByRole('button',{name:'Back to collection',exact:true}).click(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
+  await page.reload(); await page.getByRole('button',{name:'Back',exact:true}).click(); await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.themed-app')).backgroundColor==='rgb(244, 239, 228)');
-  await page.getByRole('button',{name:'Appearance',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();
   assert.equal(await page.getByLabel('Theme name',{exact:true}).inputValue(),'Archive');
 });
 
@@ -1457,14 +1457,14 @@ test('approved factory palette matches login and the initial inventory appearanc
     await page.screenshot({path:`${resolve(shots)}/default-mobile.png`,fullPage:true});
   }
   await page.setViewportSize({width:1440,height:1050});
-  await page.getByRole('button',{name:'Appearance',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();
   await page.getByLabel('Start from',{exact:true}).selectOption('2');
   await page.getByRole('button',{name:'Preview theme',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Preview ready'}).waitFor();
   await page.getByRole('button',{name:'Apply theme',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Appearance saved'}).waitFor();
   assert.equal(await page.locator('.themed-app').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(24, 37, 31)');
-  await page.getByRole('button',{name:'Close appearance',exact:true}).click();
+  await moreTab(page).click();await page.getByRole('button',{name:'Close appearance',exact:true}).click();
   if(shots){
     await page.screenshot({path:`${resolve(shots)}/dark-desktop.png`,fullPage:true});
     await page.setViewportSize({width:390,height:844});
@@ -1504,7 +1504,7 @@ test('unboxed type groups keep Movie and notes-only copies compact, accessible a
   for(const [size,width,height]of [['desktop',1440,1050],['tablet',768,1024],['mobile',390,844],['narrow',320,780]]){
    await page.setViewportSize({width,height});await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${name} ${size} overflow`);
-   for(const row of await list.locator('.copy-row').all())assert.ok((await row.boundingBox()).height>=(width<760?44:30));
+   for(const row of await list.locator('.copy-row').all())assert.ok((await row.boundingBox()).height>=48);
    if(output&&['desktop','mobile'].includes(size))await page.screenshot({path:`${output}/${name}-${size}.png`,fullPage:true,animations:'disabled'});
   }
  }
@@ -1515,7 +1515,7 @@ test('unboxed type groups keep Movie and notes-only copies compact, accessible a
  await page.setViewportSize({width:1440,height:1050});
  state.failList='network';await page.getByRole('button',{name:'Search',exact:true}).click();
  await page.getByRole('alert').filter({hasText:'Cannot reach the inventory'}).waitFor();assert.equal(await page.locator('.copy-type-group').count(),0);
- state.failList=false;state.copies=[];if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Search',exact:true}).click();
+ state.failList=false;state.copies=[];if(await page.locator('.item-intake').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Search',exact:true}).click();
  await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();assert.equal(await page.locator('.copy-type-group').count(),0);
  const light=await page.request.post(base+'/api/v1/appearance/preview',{data:{theme:appearance.default_theme},headers:{Origin:new URL(base).origin}});
  await page.evaluate(styles=>{const app=document.querySelector('.themed-app');for(const [key,value]of Object.entries(styles))app.style.setProperty(key,value);},(await light.json()).styles);
@@ -1531,7 +1531,7 @@ test('page-local type counts preserve copy selection and drafts across paginatio
  assert.ok(await page.getByRole('region',{name:'Comics',exact:true}).getByText('10 on this page',{exact:true}).isVisible());
  await open(page,'Synthetic page copy 0');
  await editCopy(page);const detail=page.getByRole('form',{name:'Edit copy details',exact:true});await detail.getByLabel('Album title',{exact:true}).fill('Keep this edit draft');
- const intake=page.getByRole('form',{name:'Add an item',exact:true});await showIntake(page);await intake.getByLabel('Title',{exact:true}).fill('Keep this intake draft');await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+ const intake=page.getByRole('form',{name:'Add an item',exact:true});await showIntake(page);await intake.getByLabel('Title',{exact:true}).fill('Keep this intake draft');await page.getByRole('button',{name:'Back',exact:true}).click();
  const pages=page.getByRole('navigation',{name:'Inventory pages',exact:true});await pages.getByRole('button',{name:'Next',exact:true}).click();
  await page.getByRole('button',{name:'Open Later movie',exact:true}).waitFor();
  assert.equal(await page.locator('.copy-row').count(),2);assert.equal(await page.getByRole('region',{name:'Albums',exact:true}).count(),0);
@@ -1558,21 +1558,21 @@ test('three-pane layout preserves all types, list/bricks selection and drafts ac
   await page.setViewportSize({width,height:900});assert.ok(await page.locator('#record-title').isVisible());assert.equal(await page.locator('.collection').isVisible(),false);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(output&&width!==390)await page.screenshot({path:`${output}/detail-${width}.png`,fullPage:true,animations:'disabled'});
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();assert.equal(await page.locator('#find-title').inputValue(),'Unsaved intake');
+  await page.getByRole('button',{name:'Back',exact:true}).click();assert.equal(await page.locator('#find-title').inputValue(),'Unsaved intake');
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open Glass Arcade · Blue vinyl');
   await page.getByRole('button',{name:'Covers',exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(output&&width!==390)await page.screenshot({path:`${output}/bricks-${width}.png`,fullPage:true,animations:'disabled'});
   await page.getByRole('button',{name:'List',exact:true}).click();await open(page,'Glass Arcade','Blue vinyl');assert.equal(await edit.getByLabel('Album title',{exact:true}).inputValue(),'Unsaved correction');
  }
- await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
  await chooseCollection(page,'movie');await page.getByRole('status').filter({hasText:'1 copy · Movies'}).waitFor();assert.equal(await page.locator('.copy-row').count(),1);
  await chooseCollection(page,'');await page.getByRole('status').filter({hasText:'4 copies'}).waitFor();assert.equal(await page.locator('.copy-row').count(),4);
  await showIntake(page);await reviewItem(page);assert.equal(await page.locator('#find-title').inputValue(),'Unsaved intake');
- await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();await page.getByRole('heading',{name:'Appearance'}).waitFor();
- await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('button',{name:'Close appearance',exact:true}).click();
+ await moreTab(page).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();await page.getByRole('heading',{name:'Appearance'}).waitFor();
+ await moreTab(page).click();await page.getByRole('button',{name:'Close appearance',exact:true}).click();
  const appearance=await(await page.request.get(base+'/api/v1/appearance')).json();const dark=appearance.presets.find(theme=>theme.mode==='dark');const preview=await page.request.post(base+'/api/v1/appearance/preview',{data:{theme:dark},headers:{Origin:new URL(base).origin}});assert.equal(preview.status(),200);await page.evaluate(styles=>{for(const [key,value]of Object.entries(styles))document.querySelector('.themed-app').style.setProperty(key,value);},(await preview.json()).styles);
  if(output)for(const [name,width]of [['desktop',1440],['mobile',390]]){await page.setViewportSize({width,height:900});await page.screenshot({path:`${output}/dark-${name}.png`,fullPage:true,animations:'disabled'});}
- state.copies=[];if(await page.locator('.item-intake').isVisible())await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
+ state.copies=[];if(await page.locator('.item-intake').isVisible())await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'No items yet',exact:true}).waitFor();
  if(output)for(const [name,width]of [['desktop',1440],['mobile',390]]){await page.setViewportSize({width,height:900});await page.screenshot({path:`${output}/empty-${name}.png`,fullPage:true,animations:'disabled'});}
  assert.equal(state.writes.length,0);
 });
@@ -1581,7 +1581,7 @@ test('typed barcode preserves explicit format and starts lookup without ownershi
  const {page,state}=await fixture(t,{quickIntake:true});let calls=0;
  await page.route('**/api/v1/barcode-lookups/record',route=>{calls++;return route.fulfill({json:{provider:'musicbrainz',provider_label:'MusicBrainz',candidates:[]}})});
  await page.locator('#intake-destination').selectOption('record');await page.getByRole('button',{name:'Type a barcode instead',exact:true}).click();await page.getByLabel('Barcode',{exact:true}).fill('012345678905');await page.getByRole('button',{name:'Use barcode',exact:true}).click();
- await page.getByRole('heading',{name:'Possible matches from MusicBrainz',exact:true}).waitFor();assert.equal(calls,1);await reviewItem(page);await page.locator('#find-notes').fill('Keep notes separate');await page.getByRole('button',{name:'Back to All items',exact:true}).click();await reviewItem(page);assert.equal(calls,1);await page.locator('#find-title').fill('Synthetic typed barcode album');await saveItem(page);const writes=state.writes.filter(x=>x.path==='inventory');assert.equal(writes.length,1);assert.deepEqual(writes[0].body.barcode,{value:'012345678905',format:'UPC_A',supplement:null});assert.equal(writes[0].body.description,'Keep notes separate');
+ await page.getByRole('heading',{name:'Possible matches from MusicBrainz',exact:true}).waitFor();assert.equal(calls,1);await reviewItem(page);await page.locator('#find-notes').fill('Keep notes separate');await page.getByRole('button',{name:'Back',exact:true}).click();await reviewItem(page);assert.equal(calls,1);await page.locator('#find-title').fill('Synthetic typed barcode album');await saveItem(page);const writes=state.writes.filter(x=>x.path==='inventory');assert.equal(writes.length,1);assert.deepEqual(writes[0].body.barcode,{value:'012345678905',format:'UPC_A',supplement:null});assert.equal(writes[0].body.description,'Keep notes separate');
 });
 
 test('lookup keeps artwork optional and sends it only with the final save',async t=>{
@@ -1603,7 +1603,7 @@ test('journey: collection navigation, read-first details and a preserved phone e
  const target=page.getByRole('button',{name:'Open Mira Vale — Harbor 21',exact:true});await target.click();
  await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();assert.equal(await page.getByLabel('Edit copy details',{exact:true}).isVisible(),false);await capture('phone-view');
  await page.getByRole('button',{name:'Edit details',exact:true}).click();await page.locator('#copy-title').fill('Preserved phone draft');await capture('phone-edit');
- await page.getByRole('button',{name:'Back to item',exact:true}).click();await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Back',exact:true}).click();
  assert.equal(await page.locator('#query').inputValue(),'Harbor');await page.getByText('Page 2',{exact:true}).waitFor();assert.equal(await target.evaluate(el=>document.activeElement===el),true);
  await target.click();await page.getByRole('button',{name:'Continue editing',exact:true}).click();assert.equal(await page.locator('#copy-title').inputValue(),'Preserved phone draft');
  await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('status').filter({hasText:'Changes saved.'}).waitFor();
@@ -1614,9 +1614,9 @@ test('journey: collection navigation, read-first details and a preserved phone e
 test('journey: replacing dirty or unconfirmed edits never silently drops a draft', async t=>{
  const {page,state}=await fixture(t,{quickIntake:true,browseOnly:true,copies:[copy(1,'First copy',{barcode:{}}),copy(2,'Second copy',{barcode:{}})]});
  await page.getByRole('button',{name:'Open First copy',exact:true}).click();await page.getByRole('button',{name:'Edit details',exact:true}).click();await page.locator('#copy-title').fill('Keep this draft');
- await page.getByRole('button',{name:'Back to item',exact:true}).click();await page.getByRole('button',{name:'Back to collection',exact:true}).click();page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'Open Second copy',exact:true}).click();assert.equal(await page.locator('#copy-title').inputValue(),'Keep this draft');
+ await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Back',exact:true}).click();page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'Open Second copy',exact:true}).click();assert.equal(await page.locator('#copy-title').inputValue(),'Keep this draft');
  await page.getByRole('button',{name:'Open First copy',exact:true}).click();await page.getByRole('button',{name:'Continue editing',exact:true}).click();state.uncertainDetails=true;await page.getByRole('button',{name:'Save changes',exact:true}).click();await page.getByRole('alert').filter({hasText:'Save could not be confirmed'}).waitFor();
- await page.getByRole('button',{name:'Back to item',exact:true}).click();await page.getByRole('button',{name:'Back to collection',exact:true}).click();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Open Second copy',exact:true}).click();assert.equal(await page.locator('#copy-title').inputValue(),'Keep this draft');assert.equal(state.writes.filter(w=>w.path.endsWith('/details')).length,1);
+ await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Back',exact:true}).click();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Open Second copy',exact:true}).click();assert.equal(await page.locator('#copy-title').inputValue(),'Keep this draft');assert.equal(state.writes.filter(w=>w.path.endsWith('/details')).length,1);
 });
 
 test('journey: collection browsing and storage preserve scope without showing stale rows on failure', async t=>{
@@ -1645,14 +1645,14 @@ test('journey: confirmed photo and nested location saves do not leave a false dr
  await page.getByRole('button',{name:'Create location',exact:true}).click();await page.getByRole('status').filter({hasText:'Box B created.'}).waitFor();
  const box=state.locations.find(v=>v.name==='Box B');assert.ok(box);await openMove(page);await page.getByLabel('Location',{exact:true}).selectOption(box.id);await page.getByRole('status').filter({hasText:'Added to Study / Box B.'}).waitFor();
  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
- await page.getByRole('button',{name:'Back to collection',exact:true}).click();await page.getByRole('button',{name:'Open Next copy',exact:true}).click();await page.getByRole('heading',{name:'Next copy',exact:true}).waitFor();assert.deepEqual(dialogs,[]);assert.equal(state.copies[0].storage_location_id,box.id);assert.equal(state.photos[first.id].length,1);
+ await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Open Next copy',exact:true}).click();await page.getByRole('heading',{name:'Next copy',exact:true}).waitFor();assert.deepEqual(dialogs,[]);assert.equal(state.copies[0].storage_location_id,box.id);assert.equal(state.photos[first.id].length,1);
 });
 
 test('journey: Back restores a nonzero phone browse position',async t=>{
  const {page}=await fixture(t,{quickIntake:true,browseOnly:true,copies:Array.from({length:45},(_,i)=>copy(i+1,`Position ${i+1}`))});
  await page.setViewportSize({width:390,height:844});await chooseCollection(page,'');await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByText('Page 2',{exact:true}).waitFor();
  const row=page.getByRole('button',{name:'Open Position 39',exact:true});await row.scrollIntoViewIfNeeded();const position=await page.evaluate(()=>window.scrollY);assert.ok(position>0);
- await row.click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+ await row.click();await page.getByRole('button',{name:'Edit details',exact:true}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();
  await page.waitForFunction(y=>Math.abs(window.scrollY-y)<2,position);assert.equal(await row.evaluate(el=>document.activeElement===el),true);await page.getByText('Page 2',{exact:true}).waitFor();
 });
 
@@ -1759,7 +1759,7 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
   await row.tap();
   await page.getByRole('heading',{name:'Mira Vale — Harbor Signals',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).tap();
+  await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.waitForFunction(()=>document.activeElement?.id==='copy-row-00000000-0000-0000-0000-000000000001');
   assert.equal(await page.getByRole('searchbox',{name:'Find a copy'}).inputValue(),'Harbor');
   await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
@@ -1772,17 +1772,17 @@ test('phone home: visible collections, direct browsing, saved filters and scoped
   await page.getByRole('button',{name:/Mira Vale.*Open group/}).waitFor();
   await page.getByLabel('Browse view',{exact:true}).selectOption('copies');
   await page.getByRole('button',{name:'Filters (1)',exact:true}).tap();
-  await page.getByRole('button',{name:'Add an item',exact:true}).tap();
+  await addControl(page).tap();
   await page.getByRole('heading',{name:'Add to Albums',exact:true}).waitFor();
   assert.equal(await page.locator('#intake-destination').count(),0);
-  await page.getByRole('button',{name:'Back to Albums',exact:true}).tap();
-  await page.getByRole('button',{name:'Back to collections',exact:true}).tap();
+  await page.getByRole('button',{name:'Back',exact:true}).tap();
+  await page.getByRole('button',{name:'Back',exact:true}).tap();
   await page.setViewportSize({width:320,height:800});
   await nav.getByRole('button',{name:custom.name,exact:true}).tap();
   await page.getByRole('button',{name:'Open Moon Scout',exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await capture('phone-custom-320');
-  await page.getByRole('button',{name:'Menu',exact:true}).tap();
+  await moreTab(page).tap();
   await page.getByRole('button',{name:'Collection tools and imports',exact:true}).tap();
   await page.getByRole('button',{name:'Import CSV',exact:true}).waitFor();
   assert.equal(state.writes.length,0);
@@ -1813,8 +1813,8 @@ test('copy record: comic and album headings keep each saved fact once even with 
    if(process.env.RELICRAT_SCREENSHOTS){const subject=index===0?'comic':index===1?'album':'custom';const dir=resolve(process.env.RELICRAT_SCREENSHOTS);await mkdir(dir,{recursive:true});await page.screenshot({path:dir+`/rat13-${subject}-desktop.png`,fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:dir+`/rat13-${subject}-phone.png`,fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.setViewportSize({width:1440,height:1050});}
   }
   await page.getByRole('button',{name:'Edit details',exact:true}).click();assert.equal(await page.locator('#record-title').innerText(),'Edit details');assert.ok((await page.locator('.detail-context').innerText()).endsWith(name));
-  await page.getByRole('button',{name:'Back to item',exact:true}).click();
-  await page.getByRole('button',{name:'Back to collection',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
  }
 });
 

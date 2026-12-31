@@ -2932,3 +2932,85 @@ Chromium, using synthetic records only:
 
 Not run locally: `scripts/test-api.sh`, the Linux Compose lanes and the MCP smoke
 test, which CI runs. No physical phone or iOS testing.
+
+### House Colours app frame · December 29, 2026
+
+RAT-34. The app frame, `frame` theme color, migration 0024, lettering, rat and Archivo.
+All runs used synthetic data, disposable PostgreSQL 17 databases and Chromium on Windows.
+
+- API suite, in four shards that each had their own database: **544 passed**.
+- `npm run lint` and `npm run build` passed. `npm test`: **79 passed, 1 failed**; the
+  failure is the known Windows symlink restriction in `postcss-security.test.mjs`.
+- `tests/app-frame.browser.mjs` (**27 passed**) covers the bars, Back, More, every guard,
+  covered content, the keyboard, safe areas, reduced motion and outside hosts.
+- `tests/look.browser.mjs` (**3 passed**) measures contrast, smallest text, target size and
+  spacing at 412, 800 and 1440px, 100% and 150% text, light, dark and compact density.
+- Passed with no failures: after-save 56, appearance 18, browse-sort 3, bulk-move 16,
+  checklist-intake 4, collection-management 9, first-run 27, groups 3, import 21,
+  item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43, item-page 17,
+  location-audit 25, location-browse 14, screen-history 38, storage-mapping 4.
+- Failing before this change and still failing: inventory 25, collection-authoring 4,
+  collection-copy 4, collection-export 3, barcode 2, custom-browsing 2, movies 1 and
+  operations 1. `theme-transfer` needs a prepared server and was not run.
+- The inventory owner-login case fails now and then: first-time setup can open just after
+  Add is pressed. The unchanged base shows the same race.
+- The existing debug Android app on an Android 17 emulator: system bars, keyboard, Back,
+  More and turning sideways. It showed the top bar covering part of a field when 126px of
+  the page was left; the bar now scrolls away there, and a test covers it.
+
+Not run: the backup and restore script, the Linux install browser file, the Linux
+container web checks, a physical phone, iOS, and WebKit.
+
+#### After review · December 30, 2026
+
+Two reviews asked for changes. Each problem was reproduced by a failing test first.
+
+- More could cover a running or unclear save. Everything in it except Sign out now uses
+  the same leave check as the four buttons, and so does Import CSV.
+- Item titles in lists were 14px and in a contents check 14.4px. They are 17px, and
+  `look.mjs` measures them. Its 150% runs had not enlarged anything; they now check the
+  root size first and include 800px. Titles were the only problem found.
+- A field and its label could stay under the top bar after a sideways keyboard closed.
+  A test covers it, and three fields on the Android 17 emulator came back into view.
+- A failed sign-out could go unseen behind a full-screen task or a closed More.
+- `theme-transfer` passed its export and import phases on two clean disposable stacks,
+  not on the Linux install. The saved and exported theme has the derived frame `#0E1727`.
+- The app follows Android's text size setting. A desktop browser's own default text size
+  does not change it, because the root size is fixed at 16px.
+
+`npm run lint` and `npm run build` passed. `npm test`: 79 passed, and the known symlink
+case failed. No API file changed, so the API suite was not repeated. Browser files with no
+failures: app-frame 42, look 3, after-save 56, appearance 18, browse-sort 3, bulk-move 16,
+checklist-intake 4, collection-management 9, first-run 27, groups 3, import 21,
+item-edit 88, item-intake 135, item-intake-drafts 86, item-intake-fields 43, item-page 17,
+location-audit 25, location-browse 14, screen-history 38, storage-mapping 4. The eight
+files that fail on the base fail in the same cases and numbers as above. All but one stop
+at the same line; the page-local type counts case in inventory gets further than on the
+base. Two inventory cases fail now and then: owner login, and focus after a phone edit.
+The second also failed in one of two runs of the unchanged base.
+
+#### After the second review · December 30, 2026
+
+Each problem was first reproduced by a failing test in the full app.
+
+- A failed sign-out opened More behind an open move review, or was cut off beside a
+  keyboard. It is now a small modal dialog. Tests hit-test its first and last line over a
+  review at 412x915, 360x640, 740x360, 412x97, 740x97 and 915x126, at 100% and 150% text,
+  and over whole-screen tasks, a draft, and a move that is running or ends meanwhile.
+- Turning a phone while its keyboard closed left the field or its label covered in 22 of
+  48 tried positions, and now in none. A turn with nothing covered moves nothing.
+- Closing More or turning the phone while sign-in loaded after Sign out left a blank page.
+  Tests delay `/login` through a click outside More, a turn, a narrower window, Escape,
+  one Back and two, and send one logout.
+- A `screen-history` test typed before the field had focus. It waits now.
+- On an Android 17 emulator the message covered the review, Back removed only it, and a
+  field came back into view after a turn. Back needs real taps there: Android skips
+  history entries made without one.
+
+`npm run lint` and `npm run build` passed. `npm test`: 82 passed, and the known symlink
+case failed. `theme-transfer` passed both phases. Files with no failures have the counts
+above, except app-frame, which now has 51. The eight files that fail on the base fail in
+the same cases, and inventory's owner login case failed as well: on a fresh database it
+races the first-run setup offer, on the base too (3 of 6 runs), and it passes 8 of 8 on
+both once setup is skipped. The 390px sign-out after a save and the changed
+`screen-history` case each passed 15 of 15.

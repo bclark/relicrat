@@ -1,4 +1,4 @@
-import {chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
+import {addControl,leaveTask,mainTab,moreTab,openOver,chooseCollection,chooseLocation,openDisclosure,showTools,skipSetup} from './journey-test-helpers.mjs';
 import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {chromium} from 'playwright';
@@ -23,9 +23,9 @@ async function appPage(t,width,{setup=true}={}){
  page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>{dialogs.push(dialog.type()+': '+dialog.message());return dialog.dismiss();});
  t.after(()=>assert.deepEqual(errors,[]));
  const phone=()=>page.viewportSize().width<760;
- const control=async name=>{if(phone())await button(page,'Menu').click();await button(page,name).click();};
- const openAppearance=async()=>{await control('Appearance');await page.locator('#theme-name').waitFor();await page.waitForFunction(()=>document.activeElement?.matches('.appearance h1'));};
- const opener=()=>page.waitForFunction(phone=>document.activeElement?.textContent===(phone?'Menu':'Appearance')&&document.activeElement.checkVisibility(),phone());
+ const control=async name=>{await moreTab(page).click();await button(page,name).click();};
+ const openAppearance=async()=>{await openOver(page,()=>control('Appearance'));await page.locator('#theme-name').waitFor();await page.waitForFunction(()=>document.activeElement?.matches('.appearance h1'));};
+ const opener=()=>page.waitForFunction(()=>document.activeElement?.matches(document.querySelector('.tab-bar').checkVisibility()?'[data-tab=more]':'#add-find,#collection-title')&&document.activeElement.checkVisibility());
  const color=()=>page.locator('.themed-app').evaluate(node=>getComputedStyle(node).backgroundColor);
  // Nothing about Appearance is on screen, or left for a screen reader, once it is closed.
  const quiet=async()=>{
@@ -39,7 +39,7 @@ async function appPage(t,width,{setup=true}={}){
 }
 // Where a keyboard can go: only the header and the open panel.
 const tabStops=page=>page.evaluate(()=>[...new Set([...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')]
- .filter(node=>!node.disabled&&node.checkVisibility()).map(node=>node.closest('.appearance')?'appearance':node.closest('.masthead,.skip-link')?'header':'covered'))].sort());
+ .filter(node=>!node.disabled&&node.checkVisibility()).map(node=>node.closest('.appearance')?'appearance':node.closest('.app-frame,.skip-link')?'header':'covered'))].sort());
 const headings=page=>page.getByRole('heading',{level:1}).allInnerTexts();
 
 // These two run first, while the database is empty and setup has not been answered.
@@ -48,10 +48,10 @@ for(const width of [1440,390])test(`Appearance over first sign-in setup returns 
  await page.goto(base);await page.getByRole('heading',{level:1,name:'Set up your collection',exact:true}).waitFor();
  const albums=page.getByRole('checkbox',{name:/Albums/}).first();await albums.check();
  await openAppearance();assert.deepEqual(await headings(page),['Appearance']);
- await button(page,'Back to setup').click();await opener();await quiet();
+ await button(page,'Back').click();await opener();await quiet();
  assert.deepEqual(await headings(page),['Set up your collection']);assert.equal(await albums.isChecked(),true);
  // It is still first sign-in: leaving goes to the collection, not to the Manage list.
- await button(page,'Back to inventory').click();
+ await button(page,'Back').click();
  await page.waitForFunction(()=>['collection-home-title','collection-title'].includes(document.activeElement?.id));
  assert.equal(await page.locator('#collection-management').isVisible(),false);assert.deepEqual(dialogs,[]);
 });
@@ -85,9 +85,9 @@ for(const width of [1440,390]){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await resize(width);
 
   // Closing after Preview is what used to leave its message on every other screen.
-  await button(page,'Back to collection').click();await opener();await quiet();assert.equal(await color(),plain);assert.deepEqual(await seen(),before);await shot('appearance-closed');
-  await page.locator('.copy-row').first().click();await page.locator('#record-title').waitFor();await quiet();await button(page,'Back to collection').click();
-  await button(page,'Add an item').click();await page.locator('#find-title').waitFor();await quiet();await page.locator('.item-intake').getByRole('button',{name:/^Back to /}).click();
+  await button(page,'Back').click();await opener();await quiet();assert.equal(await color(),plain);assert.deepEqual(await seen(),before);await shot('appearance-closed');
+  await page.locator('.copy-row').first().click();await page.locator('#record-title').waitFor();await quiet();await button(page,'Back').click();
+  await addControl(page).click();await page.locator('#find-title').waitFor();await quiet();await page.getByRole('button',{name:'Back',exact:true}).click();
   // The draft and its preview are still there; the old message is not.
   await openAppearance();assert.equal(await apply.isEnabled(),true);assert.ok(await page.getByLabel('Theme preview',{exact:true}).isVisible());assert.equal(await page.getByText(/Preview ready/).count(),0);
   await page.getByLabel('Theme name',{exact:true}).fill('Edited draft');assert.equal(await apply.isDisabled(),true);
@@ -111,11 +111,11 @@ for(const width of [1440,390]){
   await openAppearance();await page.getByLabel('Start from',{exact:true}).selectOption({label:dark.name});await button(page,'Preview theme').click();
   await page.getByRole('status').filter({hasText:'Preview ready'}).waitFor();await button(page,'Apply theme').dblclick();
   await page.getByRole('status').filter({hasText:'Checking appearance…'}).waitFor();
-  await button(page,'Back to collection').click();await opener();await quiet();assert.equal(await color(),plain);
+  await button(page,'Back').click();await opener();await quiet();assert.equal(await color(),plain);
   // Coming back while it is being sent says so and offers nothing to send again.
   await openAppearance();await page.getByRole('status').filter({hasText:'Checking appearance…'}).waitFor();
   assert.equal(await button(page,'Apply theme').isDisabled(),true);assert.equal(await button(page,'Preview theme').isDisabled(),true);
-  await button(page,'Back to collection').click();await opener();
+  await button(page,'Back').click();await opener();
   const answered=page.waitForEvent(outcome==='dropped'?'requestfailed':'requestfinished',request=>request.method()==='POST'&&request.url().endsWith('/api/v1/appearance'));
   release();await answered;
   if(outcome==='saved')await page.waitForFunction(plain=>getComputedStyle(document.querySelector('.themed-app')).backgroundColor!==plain,plain);
@@ -134,12 +134,12 @@ for(const width of [1440,390]){
   }else{
    await alert.waitFor();await near(alert);await near(reload);assert.equal(await name.isDisabled(),true);assert.equal(await button(page,'Apply theme').isDisabled(),true);
    await shot(`appearance-${outcome}`);
-   await button(page,'Back to collection').click();await opener();await quiet();await openAppearance();await reload.click();
+   await button(page,'Back').click();await opener();await quiet();await openAppearance();await reload.click();
    await page.locator('#theme-name:enabled').waitFor();
    assert.equal(await name.inputValue(),outcome==='dropped'?dark.name:'Changed elsewhere');assert.equal(await alert.count(),0);
   }
   assert.equal(sends,1);assert.equal((await get('appearance')).theme.name,{saved:dark.name,dropped:dark.name,rejected:factory.name,conflict:'Changed elsewhere'}[outcome]);
-  await button(page,'Back to collection').click();await opener();await quiet();
+  await button(page,'Back').click();await opener();await quiet();
   // The saved theme is what every screen shows, then and after a reload.
   if(outcome==='saved'||outcome==='dropped'){
    const themed=await color();assert.notEqual(themed,plain);await page.reload();
@@ -152,7 +152,7 @@ for(const width of [1440,390]){
   const stamp=`${width} ${Date.now()}`;
   const box=await post('storage-locations',{name:'Synthetic theme box '+stamp}),copy=await post('inventory',{title:'Synthetic theme copy '+stamp,collection_type:'other'});
   await post(`inventory/${copy.id}/location`,{storage_location_id:box.id,expected_storage_revision:0});
-  const visit=async()=>{await openAppearance();await resize(width<760?1440:390);assert.deepEqual(await tabStops(page),['appearance','header']);await resize(width);await button(page,'Back to collection').click();await opener();await quiet();};
+  const visit=async()=>{await openAppearance();await resize(width<760?1440:390);assert.deepEqual(await tabStops(page),['appearance','header']);await resize(width);await button(page,'Back').click();await opener();await quiet();};
   await page.goto(base+'/?location='+box.id);await page.getByRole('heading',{name:box.name,exact:true}).waitFor();
   await button(page,'Check contents').click();
   const check=page.getByRole('region',{name:'Check location contents',exact:true});await check.getByRole('checkbox').check();await check.getByLabel('Extra item',{exact:true}).fill('Synthetic extra');
@@ -160,21 +160,29 @@ for(const width of [1440,390]){
 
   await button(page,'Open '+copy.title).click();await button(page,'Edit details').click();await page.locator('#copy-title').fill('Unsaved synthetic title');
   await visit();assert.ok(await page.locator('#copy-title').isVisible());assert.equal(await page.locator('#copy-title').inputValue(),'Unsaved synthetic title');
-  await openAppearance();await page.locator('a.brand').click();
-  assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Discard the unsaved changes/);await button(page,'Back to collection').click();await opener();
-  await button(page,'Back to item').click();await button(page,'Back to collection').click();
+  await openAppearance();
+  // On a phone the RelicRat link is on Home, which keeps the edits too.
+  if(width<760){await button(page,'Back').click();await opener();await mainTab(page,'Home').click();}
+  await page.locator('a.brand').click();
+  assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Discard the unsaved changes/);
+  if(width<760){await page.goBack();await page.locator('#copy-title').waitFor();}else{await button(page,'Back').click();await opener();}
+  await button(page,'Back').click();await button(page,'Back').click();
 
   await button(page,'Add an item to '+box.name).click();await page.locator('#intake-destination').selectOption('other');await page.locator('#find-title').fill('Unfinished synthetic item');
   await visit();assert.ok(await page.locator('#find-title').isVisible());assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');
   let sends=0,release;const held=new Promise(resolve=>{release=resolve;});
   await page.route(url=>url.pathname==='/api/v1/inventory',async route=>{if(route.request().method()!=='POST')return route.continue();sends++;await held;return route.fulfill({status:502,json:{detail:'Synthetic lost save'}});});
-  await button(page,'Save item').click();await button(page,'Saving…').waitFor();await visit();await button(page,'Saving…').waitFor();
-  await openAppearance();release();await page.locator('.item-intake [role=alert]').filter({hasText:'Saving needs confirmation'}).waitFor({state:'attached'});
+  await button(page,'Save item').click();await button(page,'Saving…').waitFor();
+  // Appearance does not cover it, while it runs or once it is unclear. On a phone the check is made with the phone turned sideways.
+  const refused=async()=>{await openOver(page,async()=>{await control('Appearance');await page.waitForTimeout(150);});await quiet();assert.equal(await page.locator('#find-title').isVisible(),true);};
+  await refused();await button(page,'Saving…').waitFor();release();await page.locator('.item-intake').getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();await refused();
+  // Back leaves it for the location, where Appearance opens.
+  await button(page,'Back').click();await openAppearance();
   dialogs.length=0;await control('Sign out');
   assert.equal(dialogs.length,1);assert.match(dialogs[0],/^confirm: Your last Add an item save is not confirmed/);
   // On a phone the declined Sign out leaves Menu open.
   if(width<760)await page.keyboard.press('Escape');
-  await button(page,'Back to collection').click();
+  await mainTab(page,'Add').click();
   await page.locator('.item-intake').getByRole('alert').filter({hasText:'Saving needs confirmation'}).waitFor();assert.equal(await page.locator('#find-title').inputValue(),'Unfinished synthetic item');assert.equal(sends,1);
   assert.equal((await get('inventory?limit=10&q='+encodeURIComponent('Unfinished synthetic item'))).length,0);
  });
@@ -189,19 +197,19 @@ for(const width of [1440,390]){
   await chooseLocation(page.getByLabel('Move selected copies to',{exact:true}),box.id);await button(page,'Review move').click();
   const tick=page.getByRole('checkbox',{name:'I reviewed these copies and their destination.',exact:true});await tick.check();
   await openAppearance();await resize(width);await openDisclosure(page,'Import or export a theme');
-  assert.deepEqual(await tabStops(page),['appearance','header']);await button(page,'Back to collection').click();
+  assert.deepEqual(await tabStops(page),['appearance','header']);await button(page,'Back').click();
   await page.getByRole('heading',{name:`Review move to ${title} box`,exact:true}).waitFor();assert.equal(await tick.isChecked(),true);assert.equal(await page.locator('.move-review').evaluate(node=>node.matches(':modal')),width<760);
   await resize(1440);await button(page,'Cancel selection').click();await resize(width);
 
   await showTools(page);await button(page,'Import CSV').click();
   await page.getByLabel('Export format',{exact:true}).selectOption('discogs');
-  await openAppearance();assert.equal(await page.locator('.csv-import').isVisible(),false);await button(page,'Back to import').click();await opener();await quiet();
+  await openAppearance();assert.equal(await page.locator('.csv-import').isVisible(),false);await button(page,'Back').click();await opener();await quiet();
   assert.deepEqual(await headings(page),['Import a collection']);assert.equal(await page.getByLabel('Export format',{exact:true}).inputValue(),'discogs');
-  await button(page,'Back to collection').click();await page.locator('.collection').waitFor();
+  await button(page,'Back').click();await page.locator('.collection').waitFor();
 
   await control('Manage collections');await button(page,'Start new collection').click();await page.getByRole('heading',{level:1,name:'New collection',exact:true}).waitFor();
   await openAppearance();assert.equal(await page.locator('#collection-management').isVisible(),false);await control('Close appearance');await opener();await quiet();
-  assert.deepEqual(await headings(page),['New collection']);await button(page,'Back to collections').click();await button(page,'Back to inventory').click();await page.locator('.collection').waitFor();assert.deepEqual(dialogs,[]);
+  assert.deepEqual(await headings(page),['New collection']);await button(page,'Back').click();await button(page,'Back').click();await page.locator('.collection').waitFor();assert.deepEqual(dialogs,[]);
  });
 
  test(`a saved appearance that cannot load is reported only in its panel at ${width}px`,async t=>{
@@ -211,6 +219,6 @@ for(const width of [1440,390]){
   await page.goto(base);await failed;await page.locator('#collection-title,#collection-home-title').first().waitFor();await page.waitForTimeout(150);await quiet();
   await control('Appearance');await page.locator('.appearance').getByRole('alert').waitFor();assert.equal(await page.locator('#theme-name').count(),0);
   fail=false;await button(page,'Reload appearance').click();await page.locator('#theme-name').waitFor();
-  await button(page,'Back to collection').click();await opener();await quiet();await openAppearance();
+  await button(page,'Back').click();await opener();await quiet();await openAppearance();
  });
 }

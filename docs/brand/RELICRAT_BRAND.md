@@ -86,11 +86,11 @@ These three files are the **required visual references**. Store them alongside t
 - Avoid ornamental compasses and decorative flourishes in the primary logo unless specifically approved.
 - Do not mistake a generated wordmark image for an editable vector logo.
 
-**Production status:** Typeface, lettering geometry, spacing, final casing, and SVG wordmark are **not yet finalized**. Previously explored serif fonts were not selected. Do not assert a particular font is approved.
+**Production status:** On 2026-12-29 the owner **approved** the drawn lettering in [`wordmark-PROPOSED.svg` and `wordmark-reversed-PROPOSED.svg`](README.md) for the RelicRat app. It is drawn as shapes and is not a typeface. Clear space, minimum size and other applications are **not yet finalized**. Previously explored serif fonts were not selected.
 
-### Application typography — Direction approved, families pending
+### Application typography — Headings approved, text family pending
 
-Use a contemporary, highly legible UI sans-serif for navigation, forms, tables, item metadata, and collection management. **Inter** and **DM Sans** are possible candidates, **not approved selections**. Choose based on readability, accessibility, and licensing after review.
+Use a contemporary, highly legible UI sans-serif for navigation, forms, tables, item metadata, and collection management. On 2026-12-29 the owner **approved Archivo for headings** in the app, bundled with it under the Open Font License. Body text uses the device's own sans-serif. **Inter** and **DM Sans** are possible candidates for it, **not approved selections**.
 
 Keep the expressive wordmark separate from ordinary product typography.
 
@@ -131,7 +131,7 @@ A simplified, distinctive **rat-head silhouette** that remains recognizable at s
 3. **Provenance seal:** monochrome, restrained emblem suitable for certificates, archival records, and subtle watermarks.
 4. **Small-size mark:** optimized and tested at **16, 32, and 64 px**; don't merely shrink the full illustration.
 
-**Status:** The silhouette direction is selected, but the exact vector geometry, optical corrections, and final icon are **not yet approved production assets**.
+**Status:** On 2026-12-29 the owner **approved the rat head from the existing app icon** for the app's top bar and sign-in page, beside the lettering. The provenance seal, other icon variants, and the full mascot artwork are **not yet approved production assets**.
 
 ## 7. Product interface principles
 
@@ -193,8 +193,9 @@ The application must feel like **modern, polished, efficient collection-manageme
 
 ## 11. Open decisions / production checklist
 
-- [ ] Approve final wordmark casing, letterforms, and SVG master.
-- [ ] Select and license-check open-source product typefaces.
+- [x] Approve wordmark casing, letterforms, and SVG for the app (owner, 2026-12-29).
+- [x] Select and license-check the heading typeface: Archivo, Open Font License (owner, 2026-12-29).
+- [ ] Select a body typeface, or confirm the system one.
 - [ ] Finalize measured brand HEX/RGB values and semantic UI colors.
 - [ ] Create canonical mascot turnaround and expression sheets.
 - [ ] Create approved silhouette, favicon, app icon, and provenance seal vectors.
