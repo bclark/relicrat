@@ -584,7 +584,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
   useEffect(()=>{if(grows&&items.length)browsed.current={of:filters+copySort,items};});
   const waitingRows=phone&&selecting&&!page&&!items.length&&(loading||!!listError)&&browsed.current.of===filters+copySort?browsed.current.items.slice(0,PAGE):[];
   const lastGroup=groupBy&&items.length?groupOf(items[items.length-1],groupBy):undefined;
-  const headings=useGroups(groupBy&&!selecting&&!listOff?(groupBy==='place'?'&group_by=place':'')+filters:null,numbersRefresh,
+  const headings=useGroups(groupBy&&!selecting&&!listOff?(groupBy==='place'?'&group_by=place':'')+filters:null,numbersRefresh,items.length,
     found=>groupCodeOpen?found.some(group=>groupCode(group.id)===groupCodeOpen):lastGroup===undefined||found.some(group=>group.id===lastGroup));
   const openedGroup=groupCodeOpen?headings.groups.find(group=>groupCode(group.id)===groupCodeOpen):undefined;
   useEffect(()=>{if(openedGroup&&groupNamed?.code!==groupCodeOpen)setGroupNamed({code:groupCodeOpen,id:openedGroup.id});},[openedGroup,groupNamed,groupCodeOpen]);
@@ -837,7 +837,7 @@ export default function InventoryClient({initial}: {initial:{route:Route;bad?:tr
             {!phone&&!selecting&&!nothingHere&&<button ref={moveSelectButton} type="button" className="quiet" disabled={busy||!!listError} onClick={startSelecting}>Select items to move</button>}
             {grouped?<GroupedCollection at={groupPlace} go={goGroup} closeGroup={()=>goGroup({...groupPlace,code:'',page:0})} key={listMode+filters} place={listMode==='place'} setEmpty={setEmptyGroups} within={place=>wordFilter+typeOnly+placeFilter(place||'unassigned')} type={typeFilter as ''|'record'|'comic'|'movie'} noun={typeFilter?types?.[typeFilter]?.grouping?.plural_label||'Groups':'Collection types'} filters={filters} filtered={!!(query||effectiveStorage)} refresh={refresh} busy={busy||!types} selected={selected} open={openCopy} retry={changed} chooseType={(value,customId)=>chooseCollection(customId?'custom:'+customId:value)}/>:<>
             {!!groupCodeOpen&&groupScope}
-            {!groupCodeOpen&&headings.error&&<p className="error" role="alert">The number of items in each group could not be loaded. {headings.error} <button type="button" className="text-button" onClick={headings.retry}>Try again</button></p>}
+            {!groupLost&&headings.error&&<p className="error" role="alert">The number of items in each group could not be loaded. {headings.error} <button type="button" className="text-button" onClick={headings.retry}>Try again</button></p>}
             <div role="status" className={`result-status${grows&&!locationBrowse?' heard-only':''}`}>{loading||groupWaits ? 'Loading items…' : listError ? 'Items unavailable' : grows ? `${more?'First ':''}${items.length} ${items.length===1?'item':'items'}${currentLocation?' directly here':''}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}${currentLocation?' directly here':''}${page||more?' on this page':''}${typeFilter ? ` · ${types?.[typeFilter]?.plural_label || typeFilter}` : ''}`}</div>
             {!!waitingRows.length&&!!listError&&<p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={list.retry}>Try again</button></p>}
             {groupLost?null:!waitingRows.length&&listError&&!items.length ? <p className="error" role="alert">{listError} <button type="button" className="text-button" onClick={list.retry}>Try again</button></p>

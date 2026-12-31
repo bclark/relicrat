@@ -363,3 +363,69 @@ test('turning the phone leaves no control that does nothing',async t=>{
  await startMoving(page);await page.locator('.copy-select-control input:enabled').first().check();await page.setViewportSize({width:412,height:915});await page.locator('.list-options-button').waitFor();
  await page.getByRole('heading',{name:'1 copy selected',exact:true}).waitFor();await page.getByRole('button',{name:'Cancel selection',exact:true}).tap();await page.locator('.list-options-button').waitFor();await openOptions(page);await page.getByRole('dialog',{name:'Options',exact:true}).waitFor();
 });
+
+// Group headings and collection counts as the page shows them and as the API has them, for a list that is all loaded.
+const headings=page=>page.locator('.list-group').evaluateAll(all=>all.map(head=>[head.querySelector('strong').innerText,head.querySelector('.list-group-count')?.innerText??null]));
+const wantedHeadings=async(get,query)=>{const all=[];for(;;){const part=await get(`collection-groups?limit=100&offset=${all.length}&${query}`);all.push(...part.map(group=>[group.label??'No place yet',`${group.copy_count} ${group.copy_count===1?'item':'items'}`]));if(part.length%100||!part.length)return all;}};
+async function grouped(t,by){
+ const it=await room(t,{count:0,name:'Depth'}),{page,post,put,place,tag}=it;
+ // 105 headings that are the only ones here, and a first one with enough items to fill the first read.
+ const name=n=>`${tag} ${String(n).padStart(3,'0')}`,boxes=[];
+ if(by==='place')for(let n=0;n<105;n+=15)boxes.push(...await Promise.all(Array.from({length:15},(_,at)=>post('storage-locations',{name:name(n+at),parent_id:place.id}))));
+ const comic=(title,issue)=>({title,collection_type:'comic',comic_details:{issue_number:String(issue),publisher:'Test Press'}});
+ const add=async(n,issue)=>{const item=await post('inventory',comic(by==='place'?`${name(n)} issue ${issue}`:name(n),issue));await put(item,by==='place'?boxes[n].id:place.id);return item;};
+ for(let n=0;n<105;n+=15)await Promise.all(Array.from({length:15},(_,at)=>add(n+at,1)));
+ for(let issue=2;issue<=50;issue+=7)await Promise.all(Array.from({length:7},(_,at)=>add(0,issue+at)));
+ const total=154,query=`collection_type=comic&include_nested=true&storage_location_id=${place.id}${by==='place'?'&group_by=place':''}`;
+ // A heading that comes before all others moves every later one on by one.
+ const early=async()=>{const title='Aaa '+tag,item=await post('inventory',comic(title,1));await put(item,by==='place'?(await post('storage-locations',{name:title,parent_id:place.id})).id:place.id);};
+ const reads=[],state={fail:false};
+ await page.route('**/api/v1/collection-groups?**',route=>{const url=new URL(route.request().url());if(url.searchParams.has('split_custom'))return route.continue();reads.push(url.searchParams.get('offset'));return state.fail?route.fulfill({status:503,json:{detail:'Synthetic outage'}}):route.continue();});
+ return {...it,add,early,total,reads,state,name,address:`/?screen=items&collection=comic&storage=${place.id}${by==='place'?'&show=place':''}`,wanted:()=>wantedHeadings(it.get,query),
+  alert:page.getByRole('alert').filter({hasText:'The number of items in each group could not be loaded. Synthetic outage'}),
+  // The list itself is read again and changes; only the headings fail.
+  outage:async()=>{state.fail=true;await it.late(11);await it.back();}};
+}
+for(const by of ['type','place'])test(`a failed refresh keeps the headings and counts of groups by ${by}, and Try again reads all of them afresh`,async t=>{
+ const {page,go,address,add,early,total,reads,state,name,wanted,alert,outage,late,back}=await grouped(t,by);
+ await go(address);await toEnd(page,total);const before=await wanted();await page.waitForFunction(count=>document.querySelectorAll('.list-group-count').length===count,105);assert.deepEqual(await headings(page),before);
+ // One more item under a heading, and a new heading before the first.
+ await add(2,2);await early();await outage();await alert.waitFor();await toEnd(page,total+2);
+ const shown=await headings(page);assert.deepEqual(shown.slice(1),before,'the earlier headings and counts stay');assert.equal(shown[0][1],null,'a heading that was never counted has no number');
+ state.fail=false;reads.length=0;await alert.getByRole('button',{name:'Try again',exact:true}).tap();await alert.waitFor({state:'detached'});
+ const after=await wanted();assert.equal(after.length,106);assert.deepEqual(after.find(([label])=>label===name(2)),[name(2),'2 items']);assert.deepEqual(await headings(page),after);assert.deepEqual(reads,['0','100'],'one reading from the start');
+ // The next refresh does the same without a press.
+ await add(104,2);await outage();await alert.waitFor();assert.deepEqual((await headings(page)).at(-1),[name(104),'1 item']);
+ state.fail=false;reads.length=0;await late(11);await back();await alert.waitFor({state:'detached'});assert.deepEqual(await headings(page),await wanted());assert.deepEqual(reads,['0','100']);
+ // Inside one group a number that could not be checked says so too.
+ await outage();await alert.waitFor();await page.locator('.list-group button',{hasText:name(2)}).tap();await page.locator('#list-group-title',{hasText:name(2)}).waitFor();await page.locator('.list-scope').getByText('2 items',{exact:true}).waitFor();assert.equal(await alert.count(),1);
+ // The items of the opened group lead to one more try, which fails as well.
+ await end(page,2).waitFor();await page.waitForTimeout(400);state.fail=false;await alert.getByRole('button',{name:'Try again',exact:true}).tap();await alert.waitFor({state:'detached'});await page.locator('.list-scope').getByText('2 items',{exact:true}).waitFor();
+});
+
+for(const by of ['type','place'])test(`after a failed refresh, loading more of a list reads its groups by ${by} afresh`,async t=>{
+ const {page,go,address,add,early,total,reads,state,wanted,alert,outage}=await grouped(t,by);
+ // Only the first group is on screen, so its hundred earlier headings already reach every row that is loaded next.
+ await go(address);assert.equal(await rows(page).count(),40);await page.waitForFunction(()=>document.querySelectorAll('.list-group-count').length===1);
+ await outage();await alert.waitFor();assert.equal((await headings(page))[0][1],'50 items');
+ await add(3,2);state.fail=false;reads.length=0;await toEnd(page,total+1);await alert.waitFor({state:'detached'});await page.waitForFunction(()=>document.querySelectorAll('.list-group-count').length===105);
+ assert.deepEqual(await headings(page),await wanted());assert.equal(reads[0],'0');assert.equal(reads.filter(offset=>offset==='100').length,1);
+ // Reading on after a failure halfway through one reading joins no two readings either.
+ state.fail=true;await go(address);await alert.waitFor();await early();state.fail=false;await toEnd(page,total+2);await alert.waitFor({state:'detached'});await page.waitForFunction(()=>document.querySelectorAll('.list-group-count').length===106);assert.deepEqual(await headings(page),await wanted());
+});
+
+test('a failed refresh keeps the numbers on the collections, and another search or place never shows them',async t=>{
+ const {page,go,add,address,late,back,at}=await room(t,{count:12});let fail=false;const numbers=()=>page.locator('.list-chip').allInnerTexts().then(all=>all.map(text=>text.replace(/\s+/g,' ')));
+ await page.route('**/api/v1/collection-groups?**',route=>fail&&/split_custom/.test(route.request().url())?route.fulfill({status:503,json:{detail:'Synthetic outage'}}):route.continue());
+ await go(address);assert.deepEqual(await numbers(),['All 12','Other finds 12']);await add('One more');
+ fail=true;await late(11);await back();const alert=page.getByRole('alert').filter({hasText:'Item counts could not be loaded. Synthetic outage'}),again=alert.getByRole('button',{name:'Try again',exact:true});await alert.waitFor();assert.deepEqual(await numbers(),['All 12','Other finds 12']);
+ // Trying again without success changes nothing.
+ const failed=page.waitForResponse(response=>/split_custom/.test(response.url()));await again.tap();await failed;await page.waitForTimeout(200);assert.deepEqual(await numbers(),['All 12','Other finds 12']);assert.equal(await alert.count(),1);
+ fail=false;await again.tap();await alert.waitFor({state:'detached'});assert.deepEqual(await numbers(),['All 13','Other finds 13']);
+ // Every frame is looked at from here on.
+ await page.evaluate(()=>{window.seen=[];const look=()=>{const text=[...document.querySelectorAll('.list-chip')].map(chip=>chip.innerText).join('|');if(window.seen.at(-1)!==text)window.seen.push(text);requestAnimationFrame(look);};look();});
+ fail=true;await page.locator('#query').fill('One more');await pressSearch(page);await alert.waitFor();await end(page,1).waitFor();assert.ok((await numbers()).every(text=>!/\d/.test(text)),String(await numbers()));
+ await again.tap();await page.waitForTimeout(300);assert.ok((await numbers()).every(text=>!/\d/.test(text)));await page.evaluate(()=>{window.seen=[];});await page.waitForTimeout(100);
+ await filterPlace(page,seed.shelf.id);await page.waitForTimeout(300);assert.ok((await page.evaluate(()=>window.seen)).every(text=>!/\d/.test(text)),'no number of another search or place');
+ fail=false;await again.tap();await alert.waitFor({state:'detached'});assert.equal((await numbers())[0],'All 0');
+});

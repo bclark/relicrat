@@ -149,14 +149,25 @@ export type Group={id:string|null;label:string|null;path?:string[];copy_count:nu
 type GroupAnswer={value?:string|null;label:string|null;copy_count:number;storage_location_id?:string|null;path?:string[]};
 const LOTS=100;
 
-// Reads headings in the order of the list, only as far as `reached` says they are needed.
-export function useGroups(path:string|null,refresh:number,reached:(groups:Group[])=>boolean){
-  const [state,setState]=useState<{path:string|null;refresh:number;groups:Group[];done:boolean;error:string}>({path:null,refresh:0,groups:[],done:false,error:''});
+type Headings={
+  path:string|null;
+  // The reading that the headings come from. A failed refresh leaves this alone, so they never count as fresh.
+  refresh:number;groups:Group[];done:boolean;error:string;
+  // What failed: this refresh, with this many items in the list. `turn` goes up each time, so the next try always starts.
+  failed:{refresh:number;loaded:number}|null;turn:number;
+};
+
+// Reads headings in the order of the list, only as far as `reached` says they are needed. `loaded` is how many items the
+// list has. After a failure the earlier headings stay, and Try again, a new refresh or more items lead to another try.
+export function useGroups(path:string|null,refresh:number,loaded:number,reached:(groups:Group[])=>boolean){
+  const [state,setState]=useState<Headings>({path:null,refresh:-1,groups:[],done:false,error:'',failed:null,turn:0});
   // While the same headings are read again the earlier ones stay, so the items under them do not jump.
   const same=path!==null&&state.path===path,current=same&&state.refresh===refresh,groups=same?state.groups:[];
-  const needed=path!==null&&!(current&&(state.done||state.error||reached(groups)));
+  const stopped=same&&state.failed?.refresh===refresh&&state.failed.loaded===loaded;
+  const needed=path!==null&&!stopped&&!(current&&(state.done||reached(groups)));
   useEffect(()=>{
     if(!needed)return;
+    // Only headings of this same reading are continued. Older ones are replaced, from the first one on.
     const controller=new AbortController(),found=current?[...groups]:[],least=current?groups.length+1:groups.length;
     (async()=>{
       let done=false;
@@ -165,18 +176,18 @@ export function useGroups(path:string|null,refresh:number,reached:(groups:Group[
         found.push(...read.map(({storage_location_id,value,label,path,copy_count})=>({id:storage_location_id===undefined?value??null:storage_location_id,label,path,copy_count})));
         done=read.length<LOTS;
       }while(!done&&found.length<least);
-      if(!controller.signal.aborted)setState({path,refresh,done,error:'',groups:found});
-    })().catch(problem=>{if(!controller.signal.aborted)setState({path,refresh,groups:current?groups:[],done:false,error:errorText(problem)});});
+      if(!controller.signal.aborted)setState(old=>({path,refresh,done,error:'',groups:found,failed:null,turn:old.turn}));
+    })().catch(problem=>{if(!controller.signal.aborted)setState(old=>({...old.path===path?old:{path,refresh:-1,groups:[],done:false},error:errorText(problem),failed:{refresh,loaded},turn:old.turn+1}));});
     return()=>controller.abort();
-  },[path,refresh,needed,current&&groups.length]);
-  return {groups,done:current&&state.done,error:current?state.error:'',retry:()=>setState(old=>({...old,error:''}))};
+  },[path,refresh,needed,current&&groups.length,state.turn]);
+  return {groups,done:current&&state.done,error:same?state.error:'',retry:()=>setState(old=>({...old,error:'',failed:null,turn:old.turn+1}))};
 }
 
 export type CollectionCount={value:string;label:string;count:number};
 const MANY=500;
 // How many items each collection has for this search and place. The total is null when there are too many collections to add up.
 export function useCollectionCounts(path:string|null,refresh:number){
-  const [state,setState]=useState<{path:string|null;counts:CollectionCount[];total:number|null;error:string}>({path:null,counts:[],total:null,error:''});
+  const [state,setState]=useState<{path:string|null;counts:CollectionCount[];total:number|null;ready:boolean;error:string}>({path:null,counts:[],total:null,ready:false,error:''});
   const [again,setAgain]=useState(0);
   useEffect(()=>{
     if(path===null)return;
@@ -190,11 +201,11 @@ export function useCollectionCounts(path:string|null,refresh:number){
         complete=read.length<LOTS;
       }
       const all=[...counts.values()];
-      if(!controller.signal.aborted)setState({path,counts:all,total:complete?all.reduce((sum,one)=>sum+one.count,0):null,error:''});
-    })().catch(problem=>{if(!controller.signal.aborted)setState(old=>({path,counts:old.path===path?old.counts:[],total:null,error:errorText(problem)}));});
+      if(!controller.signal.aborted)setState({path,counts:all,total:complete?all.reduce((sum,one)=>sum+one.count,0):null,ready:true,error:''});
+    })().catch(problem=>{if(!controller.signal.aborted)setState(old=>({...old.path===path?old:{path,counts:[],total:null,ready:false},error:errorText(problem)}));});
     return()=>controller.abort();
   },[path,refresh,again]);
   const current=state.path===path;
-  // Until the counts for a new search arrive the collections stay, without numbers.
-  return {counts:state.counts,ready:current&&!state.error,total:current?state.total:null,error:current?state.error:'',retry:()=>setAgain(value=>value+1)};
+  // Until the counts for a new search arrive the collections stay, without numbers. A failed refresh of the same ones keeps them.
+  return {counts:state.counts,ready:current&&state.ready,total:current?state.total:null,error:current?state.error:'',retry:()=>setAgain(value=>value+1)};
 }
